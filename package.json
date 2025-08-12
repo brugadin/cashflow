@@ -1,0 +1,42 @@
+{
+  "name": "cashflow",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+  "dev": "concurrently \"vite\" \"npm:server\"",
+    "build": "vite build && tsc -p server/tsconfig.json",
+    "preview": "vite preview",
+    "server": "tsx server/index.ts",
+  "start": "tsx server/index.ts",
+  "postinstall": "playwright install chromium"
+  },
+  "dependencies": {
+  "archiver": "^7.0.1",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.1",
+    "express": "^4.19.2",
+    "lucide-react": "^0.468.0",
+    "openai": "^5.12.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2",
+    "recharts": "^2.12.7",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.14.10",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.4.19",
+    "concurrently": "^8.2.2",
+  "playwright": "^1.46.0",
+    "postcss": "^8.4.39",
+    "tailwindcss": "^3.4.10",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.2"
+  }
+}
