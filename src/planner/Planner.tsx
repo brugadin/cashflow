@@ -422,6 +422,16 @@ export default function Planner(){
   const [safetyPlan, setSafetyPlan] = useState<{ summary:string; rationale:string; actions:any[] }|null>(null)
   const [planPreview, setPlanPreview] = useState<boolean>(false)
 
+  // UI simplification states
+  const [panel, setPanel] = useState<'balances'|'oneoff'|'recurring'>('balances')
+  const [showLegend, setShowLegend] = useState<boolean>(false)
+  const [plannedQuery, setPlannedQuery] = useState<string>('')
+  const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
+  const [showQuickStart, setShowQuickStart] = useState<boolean>(()=>{
+    try { return localStorage.getItem('planner_quickstart_dismissed') ? false : true } catch { return true }
+  })
+  const [mainTab, setMainTab] = useState<'safety'|'editor'|'settings'|'planned'|'snapshot'|'guide'>('safety')
+
   useEffect(()=>{ localStorage.removeItem('planner_accounts') }, [])
 
   // Load server-side config override if present
@@ -524,6 +534,7 @@ export default function Planner(){
   const minPersonal = Math.min(...projection.days.map(d=>d.personal))
   const minDate = projection.days[projection.days.findIndex(d=>d.personal===minPersonal)]?.date
   const riskColor = minPersonal < settings.overdraftLimit ? 'text-red-600' : minPersonal < settings.guardrailFloor ? 'text-amber-600' : 'text-emerald-700'
+  const showSafety = minPersonal < settings.overdraftLimit
 
   const allocSum = settings.alloc.ai + settings.alloc.tech + settings.alloc.global
   const allocWarn = allocSum !== 100 ? `Allocation totals ${allocSum}%.` : ''
@@ -547,9 +558,9 @@ export default function Planner(){
 
   return (
     <div className="min-h-screen bg-white text-gray-900 p-4 md:p-6 grid gap-6">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div className="sticky top-0 z-10 bg-white/90 backdrop-blur flex flex-col md:flex-row md:items-center md:justify-between gap-3 py-2 border-b">
         <h1 className="text-2xl font-semibold">Trip‑Aware Cashflow Planner</h1>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Input type="date" value={start} onChange={e=>setStart(e.target.value)} className="w-36" />
           <Input type="date" value={end} onChange={e=>setEnd(e.target.value)} className="w-36" />
           <div className="flex items-center gap-1 text-xs">
@@ -561,30 +572,45 @@ export default function Planner(){
             <Button size="sm" variant="outline" title="Set end to 12 months from start"
               onClick={()=>{ const s = new Date(start); const e = addMonths(s, 12); setEnd(iso(e)) }}>12m</Button>
           </div>
+          <div className="hidden md:block w-px h-6 bg-gray-200 mx-1" />
+          {/* Quick toggles in sticky header */}
+          <div className="text-xs flex items-center gap-2" title="Invest growth overlays">
+            <span className="opacity-70">Overlays:</span>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.base} onChange={e=>setShowInvestScens(s=>({...s, base:e.target.checked}))}/> Base</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.bull} onChange={e=>setShowInvestScens(s=>({...s, bull:e.target.checked}))}/> Bull</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.bear} onChange={e=>setShowInvestScens(s=>({...s, bear:e.target.checked}))}/> Bear</label>
+            <label className="flex items-center gap-1" title="Show legend under chart">
+              <input type="checkbox" checked={showLegend} onChange={e=>setShowLegend(e.target.checked)} /> Legend
+            </label>
+            <label className="flex items-center gap-1" title="Show profit lines in tooltip">
+              <input type="checkbox" checked={showProfitTooltip} onChange={e=>setShowProfitTooltip(e.target.checked)} /> Profits tooltip
+            </label>
+          </div>
+          <ExportCSVButton rows={chartData} />
+          <div className="hidden md:block w-px h-6 bg-gray-200 mx-1" />
           <Button variant="outline" onClick={resetAll}>Reset</Button>
-          <Button variant="outline" onClick={()=>applyPreset('minimal')}>Minimal</Button>
-          <Button variant="outline" onClick={()=>applyPreset('investing')}>Investing</Button>
-          <Button variant="outline" onClick={()=>applyPreset('detailed')}>Detailed</Button>
+          {/* Preset dropdown for fewer buttons */}
+          <div className="flex items-center gap-2 text-xs">
+            <span className="opacity-70">Preset:</span>
+            <Select onValueChange={(v:any)=> applyPreset(v)}>
+              <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="minimal">Minimal</SelectItem>
+                <SelectItem value="investing">Investing</SelectItem>
+                <SelectItem value="detailed">Detailed</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
+      {/* Chart always visible */}
+      <div className="grid grid-cols-1 gap-4">
+        <Card>
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-xl font-semibold">Projection</h2>
-              <div className="flex items-center gap-3 flex-wrap">
-                <label className="text-xs flex items-center gap-2">
-                  <input type="checkbox" checked={showProfitTooltip} onChange={e=>setShowProfitTooltip(e.target.checked)} /> Profits in tooltip
-                </label>
-                <div className="text-xs flex items-center gap-2" title="Quick toggle for invest growth overlays">
-                  <span className="opacity-70">Invest overlays:</span>
-                  <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.base} onChange={e=>setShowInvestScens(s=>({...s, base:e.target.checked}))}/> Base</label>
-                  <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.bull} onChange={e=>setShowInvestScens(s=>({...s, bull:e.target.checked}))}/> Bull</label>
-                  <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.bear} onChange={e=>setShowInvestScens(s=>({...s, bear:e.target.checked}))}/> Bear</label>
-                </div>
-                <ExportCSVButton rows={chartData} />
-              </div>
+        <div className="flex items-center gap-3 flex-wrap" />
             </div>
             <div className="h-56 md:h-80">
               <ResponsiveContainer width="100%" height="100%">
@@ -592,7 +618,7 @@ export default function Planner(){
                   <XAxis dataKey="date" hide/>
                   <YAxis />
                   <Tooltip content={<CompactTooltip includeProfits={showProfitTooltip} />} />
-                  <Legend />
+          {showLegend && <Legend />}
                   <ReferenceLine y={settings.overdraftLimit} strokeDasharray="3 3" label="Overdraft" />
                   <ReferenceLine y={settings.guardrailFloor} strokeDasharray="3 3" label="Guardrail" />
                   <Line type="monotone" dataKey="personal" name="Personal" dot={false} strokeWidth={2} />
@@ -643,159 +669,173 @@ export default function Planner(){
         </Card>
 
   {/* Safety Advisor */}
-        {(minPersonal < settings.overdraftLimit) && (
-          <Card>
-            <CardContent className="p-4 space-y-2">
-              <h3 className="font-semibold">Safety advisor</h3>
-              <div className="text-sm text-red-700">Forecast dips below overdraft by {fmtEUR(settings.overdraftLimit - minPersonal)}.</div>
-              <div className="grid grid-cols-1 gap-2">
-                {!settings.stagger && (
-                  <Button variant="outline" onClick={()=>{
-                    setSettings(s=>ensureSettings({ ...s, stagger: true }))
-                    fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'enable_stagger' })}).catch(()=>{})
-                  }}>Enable staggered debits</Button>
-                )}
-                <Button variant="outline" onClick={()=>{
-                  const newGuard = Math.min(-500, settings.overdraftLimit + 500) // keep <= -500
-                  setSettings(s=>ensureSettings({ ...s, guardrailFloor: newGuard }))
-                  fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'raise_guardrail', value:newGuard })}).catch(()=>{})
-                }}>Raise guardrail to {fmtEUR(Math.min(-500, settings.overdraftLimit + 500))}</Button>
-                <Button onClick={()=>{
-                  const deficit = (settings.overdraftLimit - minPersonal) + 200
-                  const today = iso(new Date())
-                  addOneOff({ date: today, type:'transfer', amount: Math.max(50, Math.round(deficit)), from:'shared', to:'personal', label:'Buffer top‑up' })
-                  fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'buffer_transfer', amount: Math.max(50, Math.round(deficit)) })}).catch(()=>{})
-                }}>Add buffer transfer from Shared → Personal</Button>
-                <label className="text-xs flex items-center gap-2">
-                  <input type="checkbox" checked={settings.autoProtectFloor} onChange={e=> setSettings(s=>ensureSettings({ ...s, autoProtectFloor: e.target.checked }))} /> Auto‑protect overdraft during simulation
-                </label>
-              </div>
-              <div className="text-xs text-gray-500">Quick actions to keep you above your floor. You can undo transfers in the overview below.</div>
+        {/* Tabs below the chart */}
+        <Card>
+          <CardContent className="p-4 space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {(['safety','editor','settings','planned','snapshot','guide'] as const).map(t => (
+                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'main_tab_changed', tab:t })}).catch(()=>{}) }}>
+                  {t==='safety'?'Safety':t==='editor'?'Editor':t==='settings'?'Settings':t==='planned'?'Planned':t==='snapshot'?'Weekly': 'Guide'}
+                </Button>
+              ))}
+            </div>
 
-              {/* LLM-driven recurring adjustments */}
-              <div className="mt-2 border-t pt-2">
-                <div className="font-semibold mb-1">Recurring adjustments (AI)</div>
-                <div className="grid grid-cols-3 gap-2 text-xs mb-2">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={priorities.reduceWants} onChange={e=> setPriorities(p=>({ ...p, reduceWants: e.target.checked }))} /> Reduce Wants
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={priorities.smoothEOM} onChange={e=> setPriorities(p=>({ ...p, smoothEOM: e.target.checked }))} /> Smooth EOM
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={priorities.keepETF} onChange={e=> setPriorities(p=>({ ...p, keepETF: e.target.checked }))} /> Keep ETF (prefer shift over cut)
-                  </label>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={async ()=>{
-                    const risk = { minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor }
-                    const resp = await fetch('/api/optimizer/recurring-adjustments', {
-                      method:'POST', headers:{ 'Content-Type':'application/json' },
-                      body: JSON.stringify({ planned, settings, priorities, riskSummary: risk })
-                    })
-                    const js = await resp.json().catch(()=>null)
-                    setLlmProposals(js?.proposals || [])
-                    setLlmSummary(js?.summary || '')
-                    setApplyPreview(true)
-                    fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'recurring_llm_proposed', count: (js?.proposals||[]).length })}).catch(()=>{})
-                  }}>Get proposals</Button>
-                  <Button onClick={async ()=>{
-                    // Get holistic safety plan with reasoning
-                    const resp = await fetch('/api/optimizer/safety-plan', {
-                      method:'POST', headers:{ 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ days: chartData.map(d=>({ date:d.date, personal:d.personal, shared:d.shared, invest:d.invest })), planned, settings, priorities })
-                    })
-                    const js = await resp.json().catch(()=>null)
-                    setSafetyPlan(js || null)
-                    setPlanPreview(true)
-                    fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_plan_generated', actions: js?.actions?.length||0 })}).catch(()=>{})
-                  }}>Get safety plan</Button>
-                  {applyPreview && (
-                    <Button onClick={()=>{
-                      // Apply proposals to planned list
-                      setPlanned(curr=>{
-                        let next = sanitizePlanned(curr)
-                        for (const p of (llmProposals||[])){
-                          if (p.action==='update' && p.id){
-                            next = next.map(x=> x.id===p.id ? { ...x, amount: (p.changes?.amount ?? x.amount), recurrence: { ...x.recurrence, ...(p.changes?.recurrence||{}) }, active: typeof p.changes?.active==='boolean'? p.changes.active : x.active } : x)
-                          } else if (p.action==='remove' && p.id){
-                            next = next.filter(x=> x.id!==p.id)
-                          } else if (p.action==='add'){
-                            const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
-                            next = [...next, sanitizePlanned([{ id, active:true, type:'expense', amount: p.changes?.amount||0, account:'personal', label: p.label||'Planned', start: iso(new Date()), recurrence: p.changes?.recurrence || { kind:'none' } }])[0]]
-                          }
-                        }
-                        return next
-                      })
-                      setApplyPreview(false)
-                      fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'recurring_llm_applied' })}).catch(()=>{})
-                    }}>Apply</Button>
-                  )}
-                  {applyPreview && (
-                    <Button variant="outline" onClick={()=> setApplyPreview(false)}>Cancel</Button>
-                  )}
-                </div>
-                {llmSummary && <div className="text-xs text-gray-600 mt-2">{llmSummary}</div>}
-                {Array.isArray(llmProposals) && llmProposals.length>0 && (
-                  <div className="mt-2 border rounded text-xs divide-y">
-                    {llmProposals.map((p:any, idx:number)=> (
-                      <div key={idx} className="p-2 grid grid-cols-12 gap-2 items-center">
-                        <div className="col-span-3 font-medium truncate" title={p.label || p.id}>{p.label || p.id}</div>
-                        <div className="col-span-2">{p.action}</div>
-                        <div className="col-span-5 text-gray-600 truncate" title={JSON.stringify(p.changes||{})}>{p.reason || '—'}</div>
-                        <div className="col-span-2 text-right">{p?.estimatedImpact?.minPersonalDelta ? `Δ min: ${fmtEUR(p.estimatedImpact.minPersonalDelta)}` : ''}</div>
-                      </div>
-                    ))}
-                  </div>
+            {/* SAFETY TAB */}
+            {mainTab==='safety' && (
+              <div className="space-y-2">
+                <h3 className="font-semibold">Safety advisor</h3>
+                {showSafety ? (
+                  <>
+                    <div className="text-sm text-red-700">Forecast dips below overdraft by {fmtEUR(settings.overdraftLimit - minPersonal)}.</div>
+                    <div className="grid grid-cols-1 gap-2">
+                      {!settings.stagger && (
+                        <Button variant="outline" onClick={()=>{
+                          setSettings(s=>ensureSettings({ ...s, stagger: true }))
+                          fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'enable_stagger' })}).catch(()=>{})
+                        }}>Enable staggered debits</Button>
+                      )}
+                      <Button variant="outline" onClick={()=>{
+                        const newGuard = Math.min(-500, settings.overdraftLimit + 500)
+                        setSettings(s=>ensureSettings({ ...s, guardrailFloor: newGuard }))
+                        fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'raise_guardrail', value:newGuard })}).catch(()=>{})
+                      }}>Raise guardrail to {fmtEUR(Math.min(-500, settings.overdraftLimit + 500))}</Button>
+                      <Button onClick={()=>{
+                        const deficit = (settings.overdraftLimit - minPersonal) + 200
+                        const today = iso(new Date())
+                        addOneOff({ date: today, type:'transfer', amount: Math.max(50, Math.round(deficit)), from:'shared', to:'personal', label:'Buffer top‑up' })
+                        fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'buffer_transfer', amount: Math.max(50, Math.round(deficit)) })}).catch(()=>{})
+                      }}>Add buffer transfer from Shared → Personal</Button>
+                      <label className="text-xs flex items-center gap-2">
+                        <input type="checkbox" checked={settings.autoProtectFloor} onChange={e=> setSettings(s=>ensureSettings({ ...s, autoProtectFloor: e.target.checked }))} /> Auto‑protect overdraft during simulation
+                      </label>
+                    </div>
+                    <div className="text-xs text-gray-500">Quick actions to keep you above your floor. You can undo transfers in Planned.</div>
+                  </>
+                ) : (
+                  <div className="text-sm text-emerald-700">Your plan stays above the overdraft and guardrail thresholds.</div>
                 )}
-                {planPreview && safetyPlan && (
-                  <div className="mt-3 p-2 border rounded bg-white">
-                    <div className="text-sm font-semibold mb-1">Safety plan (LLM)</div>
-                    <div className="text-xs text-gray-700 mb-1">{safetyPlan.summary}</div>
-                    <details className="text-xs mb-2"><summary className="cursor-pointer">Why</summary><div className="p-2 text-gray-600 whitespace-pre-wrap">{safetyPlan.rationale}</div></details>
-                    <div className="text-xs border rounded divide-y">
-                      {safetyPlan.actions.map((a:any, i:number)=> (
-                        <div key={i} className="p-2 grid grid-cols-12 gap-2 items-center">
-                          <div className="col-span-3 font-medium truncate">{a.kind}</div>
-                          <div className="col-span-7 text-gray-600 truncate" title={JSON.stringify(a)}>{a.reason || ''}</div>
-                          <div className="col-span-2 text-right">
-                            <Button size="sm" variant="outline" onClick={()=>{
-                              if (a.kind==='enable_stagger'){
-                                setSettings(s=>ensureSettings({ ...s, stagger: true }))
-                              } else if (a.kind==='raise_guardrail' && typeof a.value==='number'){
-                                setSettings(s=>ensureSettings({ ...s, guardrailFloor: a.value }))
-                              } else if (a.kind==='buffer_transfer' && typeof a.amount==='number'){
-                                addOneOff({ date: iso(new Date()), type:'transfer', amount: a.amount, from: (a.from as any)||'shared', to:(a.to as any)||'personal', label:'LLM buffer' })
-                              } else if (a.kind==='recurring_update' && a.recurring){
-                                setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===a.recurring.id ? { ...x, amount: (a.recurring?.changes?.amount ?? x.amount), recurrence: { ...x.recurrence, ...(a.recurring?.changes?.recurrence||{}) }, active: typeof a.recurring?.changes?.active==='boolean'? a.recurring.changes.active : x.active } : x))
-                              } else if (a.kind==='recurring_remove' && a.recurring?.id){
-                                setPlanned(curr=> sanitizePlanned(curr).filter(x=> x.id!==a.recurring.id))
-                              } else if (a.kind==='recurring_add' && a.recurring){
-                                const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
-                                const rec = a.recurring?.changes?.recurrence || { kind:'none' }
-                                setPlanned(curr=> [...sanitizePlanned(curr), sanitizePlanned([{ id, active:true, type:'expense', amount: a.recurring?.changes?.amount||0, account:'personal', label:a.recurring?.label||'Planned', start: iso(new Date()), recurrence: rec }])[0]])
-                              } else if (a.kind==='recurring_pause' && a.recurring?.id){
-                                // Mark inactive until (soft pause)
-                                setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===a.recurring.id ? { ...x, active:false } : x))
-                              }
-                            }}>Apply</Button>
-                          </div>
+
+                {/* LLM-driven recurring adjustments */}
+                <div className="mt-2 border-t pt-2">
+                  <div className="font-semibold mb-1">Recurring adjustments (AI)</div>
+                  <div className="grid grid-cols-3 gap-2 text-xs mb-2">
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={priorities.reduceWants} onChange={e=> setPriorities(p=>({ ...p, reduceWants: e.target.checked }))} /> Reduce Wants
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={priorities.smoothEOM} onChange={e=> setPriorities(p=>({ ...p, smoothEOM: e.target.checked }))} /> Smooth EOM
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={priorities.keepETF} onChange={e=> setPriorities(p=>({ ...p, keepETF: e.target.checked }))} /> Keep ETF (prefer shift over cut)
+                    </label>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button variant="outline" onClick={async ()=>{
+                      const risk = { minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor }
+                      const resp = await fetch('/api/optimizer/recurring-adjustments', {
+                        method:'POST', headers:{ 'Content-Type':'application/json' },
+                        body: JSON.stringify({ planned, settings, priorities, riskSummary: risk })
+                      })
+                      const js = await resp.json().catch(()=>null)
+                      setLlmProposals(js?.proposals || [])
+                      setLlmSummary(js?.summary || '')
+                      setApplyPreview(true)
+                      fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'recurring_llm_proposed', count: (js?.proposals||[]).length })}).catch(()=>{})
+                    }}>Get proposals</Button>
+                    <Button onClick={async ()=>{
+                      const resp = await fetch('/api/optimizer/safety-plan', {
+                        method:'POST', headers:{ 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ days: chartData.map(d=>({ date:d.date, personal:d.personal, shared:d.shared, invest:d.invest })), planned, settings, priorities })
+                      })
+                      const js = await resp.json().catch(()=>null)
+                      setSafetyPlan(js || null)
+                      setPlanPreview(true)
+                      fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_plan_generated', actions: js?.actions?.length||0 })}).catch(()=>{})
+                    }}>Get safety plan</Button>
+                    {applyPreview && (
+                      <Button onClick={()=>{
+                        setPlanned(curr=>{
+                          let next = sanitizePlanned(curr)
+                          for (const p of (llmProposals||[])){
+                            if (p.action==='update' && p.id){
+                              next = next.map(x=> x.id===p.id ? { ...x, amount: (p.changes?.amount ?? x.amount), recurrence: { ...x.recurrence, ...(p.changes?.recurrence||{}) }, active: typeof p.changes?.active==='boolean'? p.changes.active : x.active } : x)
+                            } else if (p.action==='remove' && p.id){
+                              next = next.filter(x=> x.id!==p.id)
+                            } else if (p.action==='add'){
+                              const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
+                              next = [...next, sanitizePlanned([{ id, active:true, type:'expense', amount: p.changes?.amount||0, account:'personal', label: p.label||'Planned', start: iso(new Date()), recurrence: p.changes?.recurrence || { kind:'none' } }])[0]]
+                            }
+                          }
+                          return next
+                        })
+                        setApplyPreview(false)
+                        fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'recurring_llm_applied' })}).catch(()=>{})
+                      }}>Apply</Button>
+                    )}
+                    {applyPreview && (
+                      <Button variant="outline" onClick={()=> setApplyPreview(false)}>Cancel</Button>
+                    )}
+                  </div>
+                  {llmSummary && <div className="text-xs text-gray-600 mt-2">{llmSummary}</div>}
+                  {Array.isArray(llmProposals) && llmProposals.length>0 && (
+                    <div className="mt-2 border rounded text-xs divide-y">
+                      {llmProposals.map((p:any, idx:number)=> (
+                        <div key={idx} className="p-2 grid grid-cols-12 gap-2 items-center">
+                          <div className="col-span-3 font-medium truncate" title={p.label || p.id}>{p.label || p.id}</div>
+                          <div className="col-span-2">{p.action}</div>
+                          <div className="col-span-5 text-gray-600 truncate" title={JSON.stringify(p.changes||{})}>{p.reason || '—'}</div>
+                          <div className="col-span-2 text-right">{p?.estimatedImpact?.minPersonalDelta ? `Δ min: ${fmtEUR(p.estimatedImpact.minPersonalDelta)}` : ''}</div>
                         </div>
                       ))}
                     </div>
-                    <div className="flex gap-2 mt-2">
-                      <Button size="sm" onClick={()=> setPlanPreview(false)}>Done</Button>
+                  )}
+                  {planPreview && safetyPlan && (
+                    <div className="mt-3 p-2 border rounded bg-white">
+                      <div className="text-sm font-semibold mb-1">Safety plan (LLM)</div>
+                      <div className="text-xs text-gray-700 mb-1">{safetyPlan.summary}</div>
+                      <details className="text-xs mb-2"><summary className="cursor-pointer">Why</summary><div className="p-2 text-gray-600 whitespace-pre-wrap">{safetyPlan.rationale}</div></details>
+                      <div className="text-xs border rounded divide-y">
+                        {safetyPlan.actions.map((a:any, i:number)=> (
+                          <div key={i} className="p-2 grid grid-cols-12 gap-2 items-center">
+                            <div className="col-span-3 font-medium truncate">{a.kind}</div>
+                            <div className="col-span-7 text-gray-600 truncate" title={JSON.stringify(a)}>{a.reason || ''}</div>
+                            <div className="col-span-2 text-right">
+                              <Button size="sm" variant="outline" onClick={()=>{
+                                if (a.kind==='enable_stagger'){
+                                  setSettings(s=>ensureSettings({ ...s, stagger: true }))
+                                } else if (a.kind==='raise_guardrail' && typeof a.value==='number'){
+                                  setSettings(s=>ensureSettings({ ...s, guardrailFloor: a.value }))
+                                } else if (a.kind==='buffer_transfer' && typeof a.amount==='number'){
+                                  addOneOff({ date: iso(new Date()), type:'transfer', amount: a.amount, from: (a.from as any)||'shared', to:(a.to as any)||'personal', label:'LLM buffer' })
+                                } else if (a.kind==='recurring_update' && a.recurring){
+                                  setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===a.recurring.id ? { ...x, amount: (a.recurring?.changes?.amount ?? x.amount), recurrence: { ...x.recurrence, ...(a.recurring?.changes?.recurrence||{}) }, active: typeof a.recurring?.changes?.active==='boolean'? a.recurring.changes.active : x.active } : x))
+                                } else if (a.kind==='recurring_remove' && a.recurring?.id){
+                                  setPlanned(curr=> sanitizePlanned(curr).filter(x=> x.id!==a.recurring.id))
+                                } else if (a.kind==='recurring_add' && a.recurring){
+                                  const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
+                                  const rec = a.recurring?.changes?.recurrence || { kind:'none' }
+                                  setPlanned(curr=> [...sanitizePlanned(curr), sanitizePlanned([{ id, active:true, type:'expense', amount: a.recurring?.changes?.amount||0, account:'personal', label:a.recurring?.label||'Planned', start: iso(new Date()), recurrence: rec }])[0]])
+                                } else if (a.kind==='recurring_pause' && a.recurring?.id){
+                                  setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===a.recurring.id ? { ...x, active:false } : x))
+                                }
+                              }}>Apply</Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex gap-2 mt-2">
+                        <Button size="sm" onClick={()=> setPlanPreview(false)}>Done</Button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </CardContent>
-          </Card>
-        )}
+            )}
 
-  <Card>
-          <CardContent className="p-4 space-y-3">
-            <h3 className="font-semibold">Settings</h3>
+            {/* SETTINGS TAB */}
+            {mainTab==='settings' && (
+              <div className="space-y-3">
+                <h3 className="font-semibold">Settings</h3>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <Label>Overdraft limit</Label>
@@ -815,7 +855,7 @@ export default function Planner(){
                 <div className="text-xs text-gray-500 mt-1">Helps avoid many expenses landing on the same day right after income.</div>
               </div>
             </div>
-            <details className="mt-3">
+                <details className="mt-3">
               <summary className="cursor-pointer font-semibold">Advanced: portfolio & visibility</summary>
               <div className="mt-2">
                 <h4 className="font-semibold">Portfolio split</h4>
@@ -881,35 +921,64 @@ export default function Planner(){
                 </div>
                 <div className="text-xs text-gray-500 mt-1">Invest growth overlays are controlled from the chart header.</div>
               </div>
-            </details>
-          </CardContent>
-        </Card>
+                </details>
+              </div>
+            )}
 
-        <Card>
-          <CardContent className="p-4 space-y-3">
-            <h3 className="font-semibold">Starting balances</h3>
-            <div className="grid grid-cols-2 gap-2">
-              {Object.keys(accounts).map((k)=> (
-                <div key={k}>
-                  <Label className="capitalize">{k.replace(/_/g,' ')}</Label>
-                  <Input type="number" value={(accounts as any)[k]}
-                    onChange={e=> setAccounts(a=> ({ ...a, [k]: Number(e.target.value)||0 }))} />
-                </div>
-              ))}
+            {/* EDITOR TAB */}
+            {mainTab==='editor' && (
+              <div className="space-y-3">
+                <h3 className="font-semibold">Editor</h3>
+            <div className="flex gap-2 text-sm">
+              <Button size="sm" variant={panel==='balances'?'secondary':'outline'} onClick={()=>{ setPanel('balances'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'balances' })}).catch(()=>{}) }}>Balances</Button>
+              <Button size="sm" variant={panel==='oneoff'?'secondary':'outline'} onClick={()=>{ setPanel('oneoff'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'oneoff' })}).catch(()=>{}) }}>One‑off</Button>
+              <Button size="sm" variant={panel==='recurring'?'secondary':'outline'} onClick={()=>{ setPanel('recurring'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'recurring' })}).catch(()=>{}) }}>Recurring</Button>
             </div>
 
-            <AddOneOffForm onAdd={(o)=> addOneOff(o)} />
-            <AddPlannedForm onAdd={(p)=> addPlanned(p)} />
-          </CardContent>
-        </Card>
-      </div>
+            {panel==='balances' && (
+              <div className="grid grid-cols-2 gap-2">
+                {Object.keys(accounts).map((k)=> (
+                  <div key={k}>
+                    <Label className="capitalize">{k.replace(/_/g,' ')}</Label>
+                    <Input type="number" value={(accounts as any)[k]}
+                      onChange={e=> setAccounts(a=> ({ ...a, [k]: Number(e.target.value)||0 }))} />
+                  </div>
+                ))}
+              </div>
+            )}
 
-      <Card>
-        <CardContent className="p-4">
-          <h3 className="font-semibold mb-2">Planned items overview</h3>
+            {panel==='oneoff' && (
+              <div>
+                <AddOneOffForm onAdd={(o)=> addOneOff(o)} />
+              </div>
+            )}
+
+            {panel==='recurring' && (
+              <div>
+                <AddPlannedForm onAdd={(p)=> addPlanned(p)} />
+              </div>
+            )}
+              </div>
+            )}
+
+            {/* PLANNED TAB */}
+            {mainTab==='planned' && (
+              <div className="">
+                <h3 className="font-semibold mb-2">Planned items overview</h3>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <Input className="w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
+            <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
+          </div>
           <div className="text-xs border rounded divide-y">
-            {planned.length===0 && <div className="p-2 text-gray-500">No planned items yet.</div>}
-            {planned.map((p)=> (
+            {planned
+              .filter(p=> !plannedActiveOnly || p.active)
+              .filter(p=>{
+                const q = plannedQuery.trim().toLowerCase()
+                if (!q) return true
+                const dest = p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')
+                return [p.label, p.type, String(p.amount), dest, recurrenceSummary(p)].some(x=> String(x).toLowerCase().includes(q))
+              })
+              .map((p)=> (
               <div key={p.id} className="p-2 grid grid-cols-12 gap-2 items-center">
                 <div className="col-span-3 font-medium truncate" title={p.label}>{p.label}</div>
                 <div className="col-span-2">{p.type} · €{p.amount}</div>
@@ -923,25 +992,54 @@ export default function Planner(){
                 </div>
               </div>
             ))}
+            {planned.length===0 && <div className="p-2 text-gray-500">No planned items yet.</div>}
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-4">
-          <h3 className="font-semibold mb-2">Weekly snapshot</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-sm">
-            {weekly.map((w,i)=> (
-              <div key={i} className="border rounded p-2">
-                <div className="font-medium mb-1">{w.week}</div>
-                <div>Personal: {fmtEUR(w.personalStart)} → {fmtEUR(w.personalEnd)}</div>
-                <div>Shared: {fmtEUR(w.sharedStart)} → {fmtEUR(w.sharedEnd)}</div>
-                <div>Invest (end): {fmtEUR(w.investEnd)}</div>
               </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+            )}
+
+            {/* SNAPSHOT TAB */}
+            {mainTab==='snapshot' && (
+              <div className="p-1">
+                <div className="font-semibold mb-2">Weekly snapshot</div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-sm">
+                  {weekly.map((w,i)=> (
+                    <div key={i} className="border rounded p-2">
+                      <div className="font-medium mb-1">{w.week}</div>
+                      <div>Personal: {fmtEUR(w.personalStart)} → {fmtEUR(w.personalEnd)}</div>
+                      <div>Shared: {fmtEUR(w.sharedStart)} → {fmtEUR(w.sharedEnd)}</div>
+                      <div>Invest (end): {fmtEUR(w.investEnd)}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* GUIDE TAB */}
+            {mainTab==='guide' && (
+              <div className="space-y-2">
+                <h3 className="font-semibold">Quick start</h3>
+                {showQuickStart ? (
+                  <>
+                    <ol className="list-decimal ml-5 text-sm space-y-1">
+                      <li>Pick your planning dates above.</li>
+                      <li>Enter starting balances in Editor → Balances.</li>
+                      <li>Add key recurring items in Editor → Recurring.</li>
+                      <li>Review the projection; use Safety advisor if risk appears.</li>
+                      <li>Optional: export CSV or adjust advanced visibility.</li>
+                    </ol>
+                    <div>
+                      <Button size="sm" variant="outline" onClick={()=>{ setShowQuickStart(false); try{ localStorage.setItem('planner_quickstart_dismissed','1') }catch{}; fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'quickstart_dismissed' })}).catch(()=>{}) }}>Dismiss</Button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-sm text-gray-600">You can re-open this guide anytime. Use the Editor tab to manage balances and plans.</div>
+                )}
+              </div>
+            )}
+
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }
