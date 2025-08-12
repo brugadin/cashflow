@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { Download } from 'lucide-react'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, ReferenceLine } from 'recharts'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
 
 // The user's provided Planner code with minimal adjustments to imports and icons.
 // Note: Lucide icons Settings, Plus, Trash2 aren't used here to keep footprint small; swap or add as needed.
@@ -328,6 +328,17 @@ const COLORS = {
   investBear: '#9ca3af',
 } as const
 
+const PIE_COLORS: Record<string, string> = {
+  personal: '#0ea5e9', // sky-500
+  shared: '#f59e0b',   // amber-500
+  invest: '#16a34a',   // green-600
+  dr_flights: '#ef4444', // red-500
+  dr_resort: '#8b5cf6',  // violet-500
+  dr_car: '#f97316',     // orange-500
+  dr_excursions: '#22c55e', // green-500
+  ski_fund: '#06b6d4',   // cyan-500
+}
+
 function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: OneOff[], start: Date, end: Date, settings: SettingsState){
   const balances: AccountsMap = JSON.parse(JSON.stringify(accounts))
   const txs: OneOff[] = []
@@ -431,6 +442,7 @@ export default function Planner(){
     try { return localStorage.getItem('planner_quickstart_dismissed') ? false : true } catch { return true }
   })
   const [mainTab, setMainTab] = useState<'safety'|'editor'|'settings'|'planned'|'snapshot'|'guide'>('safety')
+  const [chartTab, setChartTab] = useState<'projection'|'balances'>('projection')
 
   useEffect(()=>{ localStorage.removeItem('planner_accounts') }, [])
 
@@ -494,6 +506,17 @@ export default function Planner(){
     }
     return out
   }, [projection.days])
+
+  // Balances at the end date for the pie chart
+  const endBalancesData = useMemo(()=>{
+    const last = projection.days[projection.days.length - 1] as any
+    if (!last) return [] as { key:string; name:string; value:number; color:string }[]
+    const keys: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+    const rows = keys.map((k)=> ({ key: k, name: k.replace(/_/g,' '), value: Math.max(0, Number(last[k]||0)), color: PIE_COLORS[k] || '#94a3b8' }))
+    // Hide tiny/zero segments
+    return rows.filter(r=> r.value > 0.01)
+  }, [projection.days])
+  const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
   // send lightweight telemetry on settings change and one-off additions
   useEffect(()=>{
@@ -604,67 +627,107 @@ export default function Planner(){
         </div>
       </div>
 
-      {/* Chart always visible */}
+      {/* Chart + Balances (responsive with tabs on mobile) */}
       <div className="grid grid-cols-1 gap-4">
         <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xl font-semibold">Projection</h2>
-        <div className="flex items-center gap-3 flex-wrap" />
+          <CardContent className="p-4 space-y-3">
+            {/* Mobile tabs */}
+            <div className="md:hidden flex items-center gap-2">
+              <Button size="sm" variant={chartTab==='projection'?'secondary':'outline'} onClick={()=> setChartTab('projection')}>Projection</Button>
+              <Button size="sm" variant={chartTab==='balances'?'secondary':'outline'} onClick={()=> setChartTab('balances')}>Balances</Button>
             </div>
-            <div className="h-56 md:h-80">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData} margin={{ left: 12, right: 12, top: 10, bottom: 10 }}>
-                  <XAxis dataKey="date" hide/>
-                  <YAxis />
-                  <Tooltip content={<CompactTooltip includeProfits={showProfitTooltip} />} />
-          {showLegend && <Legend />}
-                  <ReferenceLine y={settings.overdraftLimit} strokeDasharray="3 3" label="Overdraft" />
-                  <ReferenceLine y={settings.guardrailFloor} strokeDasharray="3 3" label="Guardrail" />
-                  <Line type="monotone" dataKey="personal" name="Personal" dot={false} strokeWidth={2} />
-                  <Line type="monotone" dataKey="shared" name="Shared" dot={false} strokeWidth={2} />
-                  <Line type="monotone" dataKey="invest" name="Invest (contrib only)" dot={false} strokeWidth={2} />
-                  {showInvestScens.base && (
-                    <Line type="monotone" dataKey="invest_base" name="Invest overlay (base)" dot={false} stroke={COLORS.investBase} strokeDasharray="4 2" strokeOpacity={0.7} />
-                  )}
-                  {showInvestScens.bull && (
-                    <Line type="monotone" dataKey="invest_bull" name="Invest overlay (bull)" dot={false} stroke={COLORS.investBull} strokeOpacity={0.7} />
-                  )}
-                  {showInvestScens.bear && (
-                    <Line type="monotone" dataKey="invest_bear" name="Invest overlay (bear)" dot={false} stroke={COLORS.investBear} strokeDasharray="6 3" strokeOpacity={0.7} />
-                  )}
-                  {showCats.ai && showScens.base && (
-                    <Line type="monotone" dataKey="ai_base_profit" name="AI base profit" dot={false} stroke={COLORS.ai.base} />
-                  )}
-                  {showCats.ai && showScens.bull && (
-                    <Line type="monotone" dataKey="ai_bull_profit" name="AI bull profit" dot={false} stroke={COLORS.ai.bull} />
-                  )}
-                  {showCats.ai && showScens.bear && (
-                    <Line type="monotone" dataKey="ai_bear_profit" name="AI bear profit" dot={false} stroke={COLORS.ai.bear} strokeDasharray="6 3" />
-                  )}
-                  {showCats.tech && showScens.base && (
-                    <Line type="monotone" dataKey="tech_base_profit" name="Tech base profit" dot={false} stroke={COLORS.tech.base} />
-                  )}
-                  {showCats.tech && showScens.bull && (
-                    <Line type="monotone" dataKey="tech_bull_profit" name="Tech bull profit" dot={false} stroke={COLORS.tech.bull} />
-                  )}
-                  {showCats.tech && showScens.bear && (
-                    <Line type="monotone" dataKey="tech_bear_profit" name="Tech bear profit" dot={false} stroke={COLORS.tech.bear} strokeDasharray="6 3" />
-                  )}
-                  {showCats.global && showScens.base && (
-                    <Line type="monotone" dataKey="global_base_profit" name="Global base profit" dot={false} stroke={COLORS.global.base} />
-                  )}
-                  {showCats.global && showScens.bull && (
-                    <Line type="monotone" dataKey="global_bull_profit" name="Global bull profit" dot={false} stroke={COLORS.global.bull} />
-                  )}
-                  {showCats.global && showScens.bear && (
-                    <Line type="monotone" dataKey="global_bear_profit" name="Global bear profit" dot={false} stroke={COLORS.global.bear} strokeDasharray="6 3" />
-                  )}
-                </LineChart>
-              </ResponsiveContainer>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              {/* Projection (left) */}
+              <div className={`${chartTab==='projection' ? 'block' : 'hidden'} md:block`}>
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="text-xl font-semibold">Projection</h2>
+                  <div className="flex items-center gap-3 flex-wrap" />
+                </div>
+                <div className="h-56 md:h-80">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} margin={{ left: 12, right: 12, top: 10, bottom: 10 }}>
+                      <XAxis dataKey="date" hide/>
+                      <YAxis />
+                      <Tooltip content={<CompactTooltip includeProfits={showProfitTooltip} />} />
+                      {showLegend && <Legend />}
+                      <ReferenceLine y={settings.overdraftLimit} strokeDasharray="3 3" label="Overdraft" />
+                      <ReferenceLine y={settings.guardrailFloor} strokeDasharray="3 3" label="Guardrail" />
+                      <Line type="monotone" dataKey="personal" name="Personal" dot={false} strokeWidth={2} />
+                      <Line type="monotone" dataKey="shared" name="Shared" dot={false} strokeWidth={2} />
+                      <Line type="monotone" dataKey="invest" name="Invest (contrib only)" dot={false} strokeWidth={2} />
+                      {showInvestScens.base && (
+                        <Line type="monotone" dataKey="invest_base" name="Invest overlay (base)" dot={false} stroke={COLORS.investBase} strokeDasharray="4 2" strokeOpacity={0.7} />
+                      )}
+                      {showInvestScens.bull && (
+                        <Line type="monotone" dataKey="invest_bull" name="Invest overlay (bull)" dot={false} stroke={COLORS.investBull} strokeOpacity={0.7} />
+                      )}
+                      {showInvestScens.bear && (
+                        <Line type="monotone" dataKey="invest_bear" name="Invest overlay (bear)" dot={false} stroke={COLORS.investBear} strokeDasharray="6 3" strokeOpacity={0.7} />
+                      )}
+                      {showCats.ai && showScens.base && (
+                        <Line type="monotone" dataKey="ai_base_profit" name="AI base profit" dot={false} stroke={COLORS.ai.base} />
+                      )}
+                      {showCats.ai && showScens.bull && (
+                        <Line type="monotone" dataKey="ai_bull_profit" name="AI bull profit" dot={false} stroke={COLORS.ai.bull} />
+                      )}
+                      {showCats.ai && showScens.bear && (
+                        <Line type="monotone" dataKey="ai_bear_profit" name="AI bear profit" dot={false} stroke={COLORS.ai.bear} strokeDasharray="6 3" />
+                      )}
+                      {showCats.tech && showScens.base && (
+                        <Line type="monotone" dataKey="tech_base_profit" name="Tech base profit" dot={false} stroke={COLORS.tech.base} />
+                      )}
+                      {showCats.tech && showScens.bull && (
+                        <Line type="monotone" dataKey="tech_bull_profit" name="Tech bull profit" dot={false} stroke={COLORS.tech.bull} />
+                      )}
+                      {showCats.tech && showScens.bear && (
+                        <Line type="monotone" dataKey="tech_bear_profit" name="Tech bear profit" dot={false} stroke={COLORS.tech.bear} strokeDasharray="6 3" />
+                      )}
+                      {showCats.global && showScens.base && (
+                        <Line type="monotone" dataKey="global_base_profit" name="Global base profit" dot={false} stroke={COLORS.global.base} />
+                      )}
+                      {showCats.global && showScens.bull && (
+                        <Line type="monotone" dataKey="global_bull_profit" name="Global bull profit" dot={false} stroke={COLORS.global.bull} />
+                      )}
+                      {showCats.global && showScens.bear && (
+                        <Line type="monotone" dataKey="global_bear_profit" name="Global bear profit" dot={false} stroke={COLORS.global.bear} strokeDasharray="6 3" />
+                      )}
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className={`mt-2 text-sm ${riskColor}`}>Min personal: {fmtEUR(minPersonal)} on {minDate}</div>
+                <div className="text-xs text-gray-500 mt-1">Tip: Overdraft and Guardrail lines are reference thresholds; keep balances above them.</div>
+              </div>
+
+              {/* Balances pie (right) */}
+              <div className={`${chartTab==='balances' ? 'block' : 'hidden'} md:block`}>
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="text-xl font-semibold">Balances at end ({end})</h2>
+                </div>
+                <div className="h-56 md:h-80">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={endBalancesData}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={60}
+                        outerRadius={90}
+                        paddingAngle={1}
+                        labelLine={false}
+                        label={({ name, percent }: any) => `${name} ${(percent*100).toFixed(0)}%`}
+                      >
+                        {endBalancesData.map((entry, index) => (
+                          <Cell key={`cell-${entry.key}-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(v:any, n:any)=> [fmtEUR(Number(v)), n]} />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-2 text-sm">Total: <span className="font-medium">{fmtEUR(endTotal)}</span></div>
+              </div>
             </div>
-            <div className={`mt-2 text-sm ${riskColor}`}>Min personal: {fmtEUR(minPersonal)} on {minDate}</div>
-            <div className="text-xs text-gray-500 mt-1">Tip: Overdraft and Guardrail lines are reference thresholds; keep balances above them.</div>
           </CardContent>
         </Card>
 
