@@ -2,7 +2,7 @@
 
 [![Deploy Static Web App](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml/badge.svg)](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml)
 
-Production (Azure Static Web Apps): https://ambitious-beach-0a7bda503.2.azurestaticapps.net
+Production (Azure Static Web Apps): https://cashflow.brugadin.com (alias of ambitious-beach-0a7bda503.2.azurestaticapps.net)
 
 - React + Vite frontend with your Planner
 - Express backend for telemetry, config, and AI suggestions (LLM-enabled)
@@ -60,14 +60,21 @@ Then open http://localhost:8787.
 
 The static frontend is deployed via GitHub Actions to Azure Static Web Apps on every push to `main`.
 
-### Custom Domain (optional)
+### Custom Domain
 
-1. Add a CNAME in your DNS pointing (e.g. `app.example.com`) to `ambitious-beach-0a7bda503.2.azurestaticapps.net`.
-2. In Azure CLI:
+Active domain: `cashflow.brugadin.com`
+
+To add/replace:
+1. Create/Update DNS CNAME `cashflow` -> `ambitious-beach-0a7bda503.2.azurestaticapps.net`.
+2. Add in Azure:
 ```
-az staticwebapp hostname set --name cashflow-swa --resource-group mealplan --hostname app.example.com
+az staticwebapp hostname set --name cashflow-swa --resource-group mealplan --hostname cashflow.brugadin.com
 ```
-3. Wait for validation + SSL.
+3. (Optional) Verify:
+```
+az staticwebapp hostname list --name cashflow-swa --resource-group mealplan -o table
+```
+4. SSL cert auto-provisions (few minutes). Use `az staticwebapp hostname get` to inspect status.
 
 ### Regenerate Deployment Token (if compromised)
 ```

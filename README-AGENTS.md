@@ -54,6 +54,8 @@ Artifacts path: artifacts/sim/<timestamp> — includes PNGs, HTML snapshots, vid
 - Autopilot (from Admin): open /admin and click “Autopilot (vision-driven)”.
 - Vision requires OPENAI_API_KEY set in .env; otherwise, fallback info suggestion is used.
 
+Production URL: https://cashflow.brugadin.com (enforced authenticated access).
+
 ## Authentication (Azure Static Web Apps + Entra ID)
 Microsoft Entra ID (Azure AD) authentication enforced via `public/staticwebapp.config.json`.
 
@@ -125,3 +127,4 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
  - [2025-08-13] Persistence: overdraft settings (limit, guardrail, auto‑protect) now saved to server config (key: planner_settings) and restored on load; they persist across sessions/devices. — v0.6
  - [2025-08-13] Decoupled balances start from view filter; simulation and KPIs (Next dip, Min personal) now derive from balances start. Updated Safety Plan LLM payload to use full projection days (balancesStart→end). Minor UI hint added near date controls. — v0.7
  - [2025-08-13] Entra ID auth added for Static Web App: protected /admin + /api/*, AAD app registration + secret automation, single-tenant issuer configured. — v0.8
+ - [2025-08-13] Enforced global auth (/*) and added custom domain cashflow.brugadin.com. — v0.9

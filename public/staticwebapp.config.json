@@ -21,6 +21,11 @@
       "route": "/api/*",
       "allowedRoles": ["authenticated"],
       "statusCode": 200
+    },
+    {
+      "route": "/*",
+      "allowedRoles": ["authenticated"],
+      "statusCode": 200
     }
   ],
   "navigationFallback": {
