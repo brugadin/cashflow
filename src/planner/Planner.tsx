@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { Download } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
+import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
+import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 
 // The user's provided Planner code with minimal adjustments to imports and icons.
 // Note: Lucide icons Settings, Plus, Trash2 aren't used here to keep footprint small; swap or add as needed.
@@ -391,11 +393,40 @@ export default function Planner(){
   const [start, setStart] = useState<string>(iso(startDefault))
   const [end, setEnd] = useState<string>(iso(endDefault))
 
+  // v2 migration: run once per session to map legacy keys to tacp.v2.*
+  useEffect(()=>{
+    try{
+      if (!localStorage.getItem('tacp.v2.migratedAt')){
+        const v1Accounts = localStorage.getItem('planner_accounts_v2') || localStorage.getItem('planner_accounts')
+        const v1Planned = localStorage.getItem('planner_planned')
+        const v1Settings = localStorage.getItem('planner_settings')
+        if (v1Accounts) localStorage.setItem('tacp.v2.accounts', v1Accounts)
+        if (v1Planned) localStorage.setItem('tacp.v2.planned', v1Planned)
+        if (v1Settings) localStorage.setItem('tacp.v2.settings', v1Settings)
+        // Map known destination accounts into initial goals as a convenience
+        const accs = v1Accounts ? JSON.parse(v1Accounts) : {}
+        const seedGoals = [
+          { id:'g-dr-flights', name:'DR Flights', accountId:'dr_flights', targetAmount: 2500 },
+          { id:'g-dr-resort', name:'DR Resort', accountId:'dr_resort', targetAmount: 1200 },
+          { id:'g-dr-car', name:'DR Car', accountId:'dr_car', targetAmount: 700 },
+          { id:'g-dr-exc', name:'DR Excursions', accountId:'dr_excursions', targetAmount: 600 },
+          { id:'g-ski', name:'Ski Fund', accountId:'ski_fund', targetAmount: 2000 },
+        ].map(g=> ({ id:g.id, name:g.name, targetAmount:g.targetAmount, startingBalance: Number(accs[g.accountId]||0), priority:3, accountId: g.accountId as any, allowBorrowFrom: true }))
+        if (!localStorage.getItem('tacp.v2.goals')) localStorage.setItem('tacp.v2.goals', JSON.stringify(seedGoals))
+        localStorage.setItem('tacp.v2.migratedAt', new Date().toISOString())
+      }
+    }catch{}
+  }, [])
+
   const [accounts, setAccounts] = useState<AccountsMap>(()=>{
+    const savedV2 = localStorage.getItem('tacp.v2.accounts')
+    if (savedV2) return JSON.parse(savedV2)
     const saved = localStorage.getItem('planner_accounts_v2')
     return saved ? JSON.parse(saved) : defaultAccounts
   })
   const [planned, setPlanned] = useState<Planned[]>(()=>{
+    const savedV2 = localStorage.getItem('tacp.v2.planned')
+    if (savedV2) try{ return sanitizePlanned(JSON.parse(savedV2)) }catch{}
     const saved = localStorage.getItem('planner_planned')
     try{ return sanitizePlanned(saved ? JSON.parse(saved) : defaultPlanned) } catch{ return sanitizePlanned(defaultPlanned) }
   })
@@ -434,14 +465,44 @@ export default function Planner(){
   const [planPreview, setPlanPreview] = useState<boolean>(false)
 
   // UI simplification states
-  const [panel, setPanel] = useState<'balances'|'oneoff'|'recurring'>('balances')
+  const [panel, setPanel] = useState<'balances'|'oneoff'|'recurring'|'goals'>('balances')
   const [showLegend, setShowLegend] = useState<boolean>(false)
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
-  const [mainTab, setMainTab] = useState<'safety'|'editor'|'settings'|'planned'|'snapshot'>('safety')
-  const [chartTab, setChartTab] = useState<'projection'|'balances'>('projection')
+  const [mainTab, setMainTab] = useState<'safety'|'editor'|'settings'|'planned'|'snapshot'>((()=>{
+    const t = sessionStorage.getItem('planner.initialTab') as any
+    return t === 'planned' ? 'planned' : t === 'settings' ? 'settings' : 'safety'
+  })())
+  const [chartTab, setChartTab] = useState<'projection'|'balances'|'allocation'>('projection')
 
-  useEffect(()=>{ localStorage.removeItem('planner_accounts') }, [])
+  // goals state (read-only here; editing is on Goals page)
+  const [goals, setGoals] = useState<any[]>(()=>{
+    try{ return JSON.parse(localStorage.getItem('tacp.v2.goals')||'[]') }catch{ return [] }
+  })
+  useEffect(()=>{
+    const id = setInterval(()=>{
+      try{ setGoals(JSON.parse(localStorage.getItem('tacp.v2.goals')||'[]')) }catch{}
+    }, 1500)
+    return ()=> clearInterval(id)
+  }, [])
+
+  // persist v2 keys alongside legacy for one session
+  useEffect(()=>{ localStorage.setItem('tacp.v2.accounts', JSON.stringify(accounts)); localStorage.setItem('planner_accounts_v2', JSON.stringify(accounts)) }, [accounts])
+  useEffect(()=>{ localStorage.setItem('tacp.v2.planned', JSON.stringify(sanitizePlanned(planned))); localStorage.setItem('planner_planned', JSON.stringify(sanitizePlanned(planned))) }, [planned])
+  useEffect(()=>{ /* settings set below already targets legacy; mirror to v2 in that effect */ }, [])
+
+  // derive planned with goals auto-contributions injected
+  useEffect(()=>{
+    try{
+      const adaptedPlanned = sanitizePlanned(planned) as unknown as GoalPlanned[]
+      const adaptedGoals = (goals||[]) as unknown as GoalModel[]
+      const next = syncGoalsIntoPlanned(adaptedPlanned, adaptedGoals, start) as unknown as Planned[]
+       if (JSON.stringify(next) !== JSON.stringify(planned)){
+         setPlanned(next)
+       }
+     }catch{}
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [JSON.stringify(goals), start])
 
   // Load server-side config override if present
   useEffect(()=>{
@@ -465,7 +526,7 @@ export default function Planner(){
   useEffect(()=>{ localStorage.setItem('planner_accounts_v2', JSON.stringify(accounts)) }, [accounts])
   useEffect(()=>{ localStorage.setItem('planner_planned', JSON.stringify(sanitizePlanned(planned))) }, [planned])
   useEffect(()=>{ localStorage.setItem('planner_oneoffs', JSON.stringify(oneOffs)) }, [oneOffs])
-  useEffect(()=>{ localStorage.setItem('planner_settings', JSON.stringify(ensureSettings(settings))) }, [settings])
+  useEffect(()=>{ localStorage.setItem('planner_settings', JSON.stringify(ensureSettings(settings))); localStorage.setItem('tacp.v2.settings', JSON.stringify(ensureSettings(settings))) }, [settings])
   useEffect(()=>{ localStorage.setItem('planner_showCats', JSON.stringify(showCats)) }, [showCats])
   useEffect(()=>{ localStorage.setItem('planner_showScens', JSON.stringify(showScens)) }, [showScens])
   useEffect(()=>{ localStorage.setItem('planner_showInvestScens', JSON.stringify(showInvestScens)) }, [showInvestScens])
@@ -551,8 +612,14 @@ export default function Planner(){
   function removeOneOff(id: string){ setOneOffs(curr=>curr.filter(x=>x.id!==id)) }
   function resetAll(){ setAccounts(defaultAccounts); setPlanned(defaultPlanned); setOneOffs([]); setSettings(defaultSettings) }
 
+  // KPI bar and banners
   const minPersonal = Math.min(...projection.days.map(d=>d.personal))
   const minDate = projection.days[projection.days.findIndex(d=>d.personal===minPersonal)]?.date
+  const nextDip = minPersonal < settings.guardrailFloor ? minDate : null
+  const goalsOnTrack = goals.filter((g:any)=>{
+    try { return goalIsOnTrack(g, start, accounts) !== false } catch { return true }
+  }).length
+  const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
   const riskColor = minPersonal < settings.overdraftLimit ? 'text-red-600' : minPersonal < settings.guardrailFloor ? 'text-amber-600' : 'text-emerald-700'
   const showSafety = minPersonal < settings.overdraftLimit
 
@@ -581,6 +648,14 @@ export default function Planner(){
       <div className="sticky top-0 z-10 bg-white/90 backdrop-blur flex flex-col md:flex-row md:items-center md:justify-between gap-3 py-2 border-b">
         <h1 className="text-2xl font-semibold">Trip‑Aware Cashflow Planner</h1>
         <div className="flex flex-wrap items-center gap-2">
+          {/* KPI bar */}
+          <div className="hidden md:flex items-center gap-2 mr-3 text-xs">
+            <Chip label={`Next dip: ${nextDip||'—'}`} tone={nextDip? 'warn':'ok'} />
+            <Chip label={`Min personal: ${fmtEUR(minPersonal)} ${minDate? '('+minDate+')':''}`} tone={minPersonal<settings.overdraftLimit? 'risk' : minPersonal<settings.guardrailFloor? 'warn' : 'ok'} />
+            <Chip label={`Goals on‑track: ${goalsOnTrack}`} tone={'calm'} />
+            {nextDip && <Button size="sm" onClick={()=> setMainTab('safety')}>Protect next dip</Button>}
+          </div>
+          {/* existing controls */}
           <Input type="date" value={start} onChange={e=>setStart(e.target.value)} className="w-36" />
           <Input type="date" value={end} onChange={e=>setEnd(e.target.value)} className="w-36" />
           <div className="flex items-center gap-1 text-xs">
@@ -624,6 +699,10 @@ export default function Planner(){
         </div>
       </div>
 
+      {banner && (
+        <div className={`text-sm px-3 py-2 rounded-md ${banner.kind==='risk' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</div>
+      )}
+
       {/* Chart + Balances (responsive with tabs on mobile) */}
       <div className="grid grid-cols-1 gap-4">
         <Card>
@@ -631,7 +710,7 @@ export default function Planner(){
             {/* Mobile tabs */}
             <div className="md:hidden flex items-center gap-2">
               <Button size="sm" variant={chartTab==='projection'?'secondary':'outline'} onClick={()=> setChartTab('projection')}>Projection</Button>
-              <Button size="sm" variant={chartTab==='balances'?'secondary':'outline'} onClick={()=> setChartTab('balances')}>Balances</Button>
+              <Button size="sm" variant={chartTab==='balances'?'secondary':'outline'} onClick={()=> setChartTab('balances')}>Allocation</Button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
               {/* Projection (left) */}
@@ -695,11 +774,12 @@ export default function Planner(){
                 <div className="text-xs text-gray-500 mt-1">Tip: Overdraft and Guardrail lines are reference thresholds; keep balances above them.</div>
               </div>
 
-              {/* Balances pie (right) */}
+              {/* Allocation (right) */}
               <div className={`${chartTab==='balances' ? 'block' : 'hidden'} md:block`}>
                 <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-xl font-semibold">Balances at end ({end})</h2>
+                  <h2 className="text-xl font-semibold">Allocation</h2>
                 </div>
+                {/* existing donut renamed semantically */}
                 <div className="h-56 md:h-80">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -723,6 +803,21 @@ export default function Planner(){
                   </ResponsiveContainer>
                 </div>
                 <div className="mt-2 text-sm">Total: <span className="font-medium">{fmtEUR(endTotal)}</span></div>
+                {/* Goal progress list placeholder (basic) */}
+                <div className="mt-3 space-y-2">
+                  <div className="font-semibold text-sm">Goals</div>
+                  {goals.map((g:any)=>{
+                    const req = (()=>{ try{ return goalRequiredMonthly(g, start, accounts) }catch{return null} })()
+                    const eta = (()=>{ try{ return goalEstimateEta(g, start, accounts) }catch{return null} })()
+                    return (
+                      <div key={g.id} className="text-xs flex items-center gap-2">
+                        <div className="w-28 truncate">{g.name}</div>
+                        <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden"><div className="h-full bg-blue-600" style={{ width: `${Math.min(100, Math.round(((accounts[g.accountId]||g.startingBalance||0)/Math.max(1,g.targetAmount))*100))}%` }} /></div>
+                        <div className="w-28 text-right text-gray-600">{eta ? `ETA ${eta}` : (g.targetDate? `Due ${g.targetDate}` : '')}</div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             </div>
           </CardContent>
@@ -765,6 +860,39 @@ export default function Planner(){
                         addOneOff({ date: today, type:'transfer', amount: Math.max(50, Math.round(deficit)), from:'shared', to:'personal', label:'Buffer top‑up' })
                         fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'buffer_transfer', amount: Math.max(50, Math.round(deficit)) })}).catch(()=>{})
                       }}>Add buffer transfer from Shared → Personal</Button>
+                      {/* Goal-aware options */}
+                      <div className="mt-2 border-t pt-2">
+                        <div className="font-medium text-sm mb-1">Goal-aware options</div>
+                        <div className="grid gap-2">
+                          {/* Borrow from goal within cap */}
+                          {(goals as any[]).filter(g=> g.allowBorrowFrom).map((g:any)=>{
+                            const deficit = (settings.overdraftLimit - minPersonal) + 200
+                            const cap = clampBorrowAmount(g, accounts as any, Math.max(0, deficit))
+                            if (cap <= 0) return null
+                            return (
+                              <div key={g.id} className="flex items-center gap-2 text-xs">
+                                <div className="flex-1 truncate">Borrow from {g.name} (max {fmtEUR(cap)})</div>
+                                <Button size="sm" variant="outline" onClick={()=>{
+                                  const amt = Math.round(cap)
+                                  if (amt<=0) return
+                                  addOneOff({ date: iso(new Date()), type:'transfer', amount: amt, from: g.accountId as any, to: 'personal', label: `Borrow from goal: ${g.name}` })
+                                  fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'borrow_goal', goalId:g.id, amount: amt })}).catch(()=>{})
+                                }}>Borrow</Button>
+                              </div>
+                            )
+                          })}
+                          {/* Pause auto-contributions this month */}
+                          {planned.some(p=> String(p.id).startsWith('goal-auto-')) && (
+                            <div className="flex items-center gap-2 text-xs">
+                              <div className="flex-1">Pause goal auto‑contributions</div>
+                              <Button size="sm" variant="outline" onClick={()=>{
+                                setPlanned(curr=> curr.map(p=> String(p.id).startsWith('goal-auto-') ? { ...p, active: false } : p))
+                                fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'pause_goal_auto' })}).catch(()=>{})
+                              }}>Pause</Button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                       <label className="text-xs flex items-center gap-2">
                         <input type="checkbox" checked={settings.autoProtectFloor} onChange={e=> setSettings(s=>ensureSettings({ ...s, autoProtectFloor: e.target.checked }))} /> Auto‑protect overdraft during simulation
                       </label>
@@ -793,7 +921,7 @@ export default function Planner(){
                     <Button variant="outline" onClick={async ()=>{
                       const risk = { minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor }
                       const resp = await fetch('/api/optimizer/recurring-adjustments', {
-                        method:'POST', headers:{ 'Content-Type':'application/json' },
+                        method:'POST', headers:{ 'Content-Type': 'application/json' },
                         body: JSON.stringify({ planned, settings, priorities, riskSummary: risk })
                       })
                       const js = await resp.json().catch(()=>null)
@@ -993,6 +1121,7 @@ export default function Planner(){
               <Button size="sm" variant={panel==='balances'?'secondary':'outline'} onClick={()=>{ setPanel('balances'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'balances' })}).catch(()=>{}) }}>Balances</Button>
               <Button size="sm" variant={panel==='oneoff'?'secondary':'outline'} onClick={()=>{ setPanel('oneoff'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'oneoff' })}).catch(()=>{}) }}>One‑off</Button>
               <Button size="sm" variant={panel==='recurring'?'secondary':'outline'} onClick={()=>{ setPanel('recurring'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'recurring' })}).catch(()=>{}) }}>Recurring</Button>
+              <Button size="sm" variant={panel==='goals'?'secondary':'outline'} onClick={()=>{ setPanel('goals'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'goals' })}).catch(()=>{}) }}>Goals</Button>
             </div>
 
             {panel==='balances' && (
@@ -1016,6 +1145,16 @@ export default function Planner(){
             {panel==='recurring' && (
               <div>
                 <AddPlannedForm onAdd={(p)=> addPlanned(p)} />
+              </div>
+            )}
+            {panel==='goals' && (
+              <div>
+                <GoalsEditor goals={goals as any[]} onChange={(next)=>{
+                  try {
+                    localStorage.setItem('tacp.v2.goals', JSON.stringify(next));
+                    setGoals(next)
+                  } catch {}
+                }} accounts={accounts as any} />
               </div>
             )}
               </div>
@@ -1341,6 +1480,135 @@ function CompactTooltip({ active, payload, label, includeProfits=false }: any){
         </div>
       ))}
       {uniq.length>6 && <div className="mt-1 text-[10px] text-muted-foreground">(+{uniq.length-6} more…)</div>}
+    </div>
+  )
+}
+
+function Chip({ label, tone }:{ label:string; tone:'risk'|'warn'|'ok'|'calm' }){
+  const cls = tone==='risk' ? 'bg-red-50 text-red-700' : tone==='warn' ? 'bg-amber-50 text-amber-700' : tone==='ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700'
+  return <span className={`text-xs px-2 py-1 rounded-full ${cls}`}>{label}</span>
+}
+
+// --- Goals Editor Panel ---
+type EditableGoal = {
+  id: string
+  name: string
+  accountId: string
+  startingBalance: number
+  targetAmount: number
+  targetDate?: string
+  priority: 1|2|3|4|5
+  autoContribution?: { amount: number; cadence: 'weekly'|'monthly'; day: number|'LBD' }
+  allowBorrowFrom: boolean
+  borrowLimitPct?: number
+}
+
+function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onChange: (g: EditableGoal[])=>void; accounts: Record<string, number> }){
+  const [list, setList] = useState<EditableGoal[]>(()=> JSON.parse(JSON.stringify(goals||[])))
+
+  useEffect(()=>{ setList(JSON.parse(JSON.stringify(goals||[]))) }, [JSON.stringify(goals)])
+
+  const update = (id: string, patch: Partial<EditableGoal>) => setList(curr=> curr.map(g=> g.id===id ? { ...g, ...patch } : g))
+  const remove = (id: string) => setList(curr=> curr.filter(g=> g.id!==id))
+  const add = () => setList(curr=> [...curr, { id: 'g-'+Date.now(), name: 'New Goal', accountId: 'dr_flights', startingBalance: 0, targetAmount: 1000, priority: 3, allowBorrowFrom: true, autoContribution: { amount: 0, cadence: 'monthly', day: 27 } }])
+
+  const save = () => {
+    onChange(list)
+  }
+
+  return (
+    <div className="grid gap-3">
+      <div className="flex items-center justify-between">
+        <div className="font-semibold">Goals</div>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={add}>Add goal</Button>
+          <Button size="sm" onClick={save}>Save changes</Button>
+        </div>
+      </div>
+      {list.length===0 && <div className="text-sm text-gray-500">No goals yet. Click Add goal to create one.</div>}
+  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {list.map((g)=>{
+          const bal = typeof accounts[g.accountId]==='number' ? accounts[g.accountId] : g.startingBalance
+          return (
+            <Card key={g.id} className="rounded-2xl shadow-sm">
+              <CardContent className="p-4 grid gap-3">
+                <div className="flex items-center justify-between">
+                  <div className="font-medium">{g.name || 'Goal'}</div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={()=> remove(g.id)}>Remove</Button>
+                  </div>
+                </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-end">
+                  <div>
+                    <Label>Name</Label>
+          <Input className="w-full" value={g.name} onChange={e=> update(g.id, { name: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Account</Label>
+          <Input className="w-full" value={g.accountId} onChange={e=> update(g.id, { accountId: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Starting balance</Label>
+          <Input className="w-full" type="number" value={g.startingBalance} onChange={e=> update(g.id, { startingBalance: Number(e.target.value)||0 })} />
+                  </div>
+                  <div>
+                    <Label>Priority (1-5)</Label>
+          <Input className="w-full" type="number" value={g.priority} onChange={e=> update(g.id, { priority: Math.min(5, Math.max(1, Number(e.target.value)||3)) as any })} />
+                  </div>
+                </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-end">
+                  <div>
+                    <Label>Target amount</Label>
+          <Input className="w-full" type="number" value={g.targetAmount} onChange={e=> update(g.id, { targetAmount: Number(e.target.value)||0 })} />
+                  </div>
+                  <div>
+                    <Label>Target date (optional)</Label>
+          <Input className="w-full" type="date" value={g.targetDate||''} onChange={e=> update(g.id, { targetDate: e.target.value||undefined })} />
+                  </div>
+                </div>
+                <div>
+                  <div className="font-medium text-sm">Auto‑contribution</div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+                    <div>
+                      <Label>Amount</Label>
+            <Input className="w-full" type="number" value={g.autoContribution?.amount||0} onChange={e=> update(g.id, { autoContribution: { ...(g.autoContribution||{ cadence:'monthly', day:27, amount:0 }), amount: Number(e.target.value)||0 } })} />
+                    </div>
+                    <div>
+                      <Label>Cadence</Label>
+                      <Select value={g.autoContribution?.cadence||'monthly'} onValueChange={(v:any)=> update(g.id, { autoContribution: { ...(g.autoContribution||{ amount:0, day:27 }), cadence: v } })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="monthly">monthly</SelectItem>
+                          <SelectItem value="weekly">weekly</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Day</Label>
+            <Input className="w-full" value={String(g.autoContribution?.day ?? 27)} onChange={e=>{
+                        const val = e.target.value
+                        const day: any = val==='LBD' ? 'LBD' : Number(val)||27
+                        update(g.id, { autoContribution: { ...(g.autoContribution||{ amount:0, cadence:'monthly' }), day } })
+                      }} />
+                    </div>
+                  </div>
+                </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+                  <div className="col-span-2 flex items-center gap-2">
+                    <Label className="mr-2">Allow borrow from this goal</Label>
+                    <Button size="sm" variant={g.allowBorrowFrom?'secondary':'outline'} onClick={()=> update(g.id, { allowBorrowFrom: !g.allowBorrowFrom })}>{g.allowBorrowFrom? 'On':'Off'}</Button>
+                  </div>
+                  <div>
+                    <Label>Borrow cap (%)</Label>
+          <Input className="w-full" type="number" value={Math.round((g.borrowLimitPct ?? 0.3)*100)} onChange={e=> update(g.id, { borrowLimitPct: Math.max(0, Math.min(100, Number(e.target.value)||30))/100 })} />
+                  </div>
+                </div>
+                <div className="text-xs text-gray-500">Live balance: {fmtEUR(bal)} · Editing here updates Goals instantly.</div>
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
     </div>
   )
 }

@@ -1,0 +1,45 @@
+name: Simulate UI and upload artifacts
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+  schedule:
+    - cron: '30 6 * * 1'
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build app
+        run: npm run build
+      - name: Start server
+        run: |
+          PORT=8787 npx tsx server/index.ts &
+          echo $! > server.pid
+      - name: Wait for server
+        run: |
+          for i in {1..45}; do
+            if curl -sf http://localhost:8787/api/health >/dev/null; then echo ok; exit 0; fi; sleep 1;
+          done; echo 'Server did not start' >&2; exit 1
+      - name: Run simulation
+        env:
+          SIM_BASE_URL: http://localhost:8787
+        run: npm run simulate
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-artifacts
+          path: artifacts/sim/**
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -f server.pid ]; then kill $(cat server.pid) || true; fi
