@@ -1,0 +1,15 @@
+HTTP/1.1 200 OK
+Content-Length: 401
+Content-Type: text/html
+Date: Wed, 13 Aug 2025 18:03:21 GMT
+Accept-Ranges: bytes
+Cache-Control: public, must-revalidate, max-age=30
+ETag: "10111105"
+Last-Modified: Wed, 13 Aug 2025 17:59:52 GMT
+Strict-Transport-Security: max-age=10886400; includeSubDomains; preload
+Referrer-Policy: same-origin
+X-Content-Type-Options: nosniff
+X-XSS-Protection: 1; mode=block
+X-DNS-Prefetch-Control: off
+X-Frame-Options: DENY
+
