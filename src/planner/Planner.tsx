@@ -652,7 +652,6 @@ export default function Planner(){
           <div className="hidden md:flex items-center gap-2 mr-3 text-xs">
             <Chip label={`Next dip: ${nextDip||'—'}`} tone={nextDip? 'warn':'ok'} />
             <Chip label={`Min personal: ${fmtEUR(minPersonal)} ${minDate? '('+minDate+')':''}`} tone={minPersonal<settings.overdraftLimit? 'risk' : minPersonal<settings.guardrailFloor? 'warn' : 'ok'} />
-            <Chip label={`Goals on‑track: ${goalsOnTrack}`} tone={'calm'} />
             {nextDip && <Button size="sm" onClick={()=> setMainTab('safety')}>Protect next dip</Button>}
           </div>
           {/* existing controls */}
@@ -770,8 +769,7 @@ export default function Planner(){
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-                <div className={`mt-2 text-sm ${riskColor}`}>Min personal: {fmtEUR(minPersonal)} on {minDate}</div>
-                <div className="text-xs text-gray-500 mt-1">Tip: Overdraft and Guardrail lines are reference thresholds; keep balances above them.</div>
+                {/* Removed footer labels under the chart per feedback */}
               </div>
 
               {/* Allocation (right) */}
@@ -803,17 +801,31 @@ export default function Planner(){
                   </ResponsiveContainer>
                 </div>
                 <div className="mt-2 text-sm">Total: <span className="font-medium">{fmtEUR(endTotal)}</span></div>
-                {/* Goal progress list placeholder (basic) */}
+                {/* Goal progress list based on projection and current date filter */}
                 <div className="mt-3 space-y-2">
                   <div className="font-semibold text-sm">Goals</div>
                   {goals.map((g:any)=>{
-                    const req = (()=>{ try{ return goalRequiredMonthly(g, start, accounts) }catch{return null} })()
+                    const safeTarget = Number(g.targetAmount||0)
+                    const hasTarget = safeTarget > 0
+                    // Evaluate progress by the end of current filter or goal target, whichever comes first
+                    const evalISO = (g.targetDate && new Date(g.targetDate) < new Date(end)) ? g.targetDate : end
+                    const dayExact = projection.days.find((d:any)=> d.date === evalISO)
+                    const dayNear = dayExact || [...projection.days].reverse().find((d:any)=> d.date <= evalISO) || projection.days[projection.days.length-1]
+                    const predicted = Number(dayNear?.[g.accountId] ?? (accounts[g.accountId]||g.startingBalance||0))
+                    const pctNum = hasTarget ? Math.min(100, Math.max(0, Math.round((predicted/Math.max(1, safeTarget))*100))) : 0
+                    const pct = `${pctNum}%`
+                    const barColor = hasTarget && predicted >= safeTarget && g.targetDate && (new Date(g.targetDate) <= new Date(end)) ? 'bg-emerald-600' : 'bg-blue-600'
                     const eta = (()=>{ try{ return goalEstimateEta(g, start, accounts) }catch{return null} })()
+                    const rightText = g.targetDate
+                      ? `By ${evalISO}: ${pct}`
+                      : (eta ? `ETA ${eta}` : '')
                     return (
                       <div key={g.id} className="text-xs flex items-center gap-2">
-                        <div className="w-28 truncate">{g.name}</div>
-                        <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden"><div className="h-full bg-blue-600" style={{ width: `${Math.min(100, Math.round(((accounts[g.accountId]||g.startingBalance||0)/Math.max(1,g.targetAmount))*100))}%` }} /></div>
-                        <div className="w-28 text-right text-gray-600">{eta ? `ETA ${eta}` : (g.targetDate? `Due ${g.targetDate}` : '')}</div>
+                        <div className="w-28 truncate" title={g.name}>{g.name}</div>
+                        <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden" title={`${pct} (${fmtEUR(predicted)} of ${fmtEUR(safeTarget)})`}>
+                          <div className={`h-full ${barColor}`} style={{ width: pct }} />
+                        </div>
+                        <div className="w-32 text-right text-gray-600 truncate" title={rightText}>{rightText}</div>
                       </div>
                     )
                   })}
