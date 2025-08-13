@@ -19,6 +19,9 @@ This doc is the first read for any autonomous/code agent picking up this project
 ## Project layout (high signal files)
 - Frontend
   - src/planner/Planner.tsx — main planner logic + charts + telemetry hooks.
+  - src/planner/model.ts — canonical types, defaults, date/formatting helpers, CSV, sanitizers, recurrenceSummary.
+  - src/planner/sim.ts — pure simulation pipeline: expandPlanned, simulate, computeProfitSeries.
+  - src/planner/telemetry.ts — sendTelemetry helper and TelemetryEvent union (centralized event names).
   - src/pages/Admin.tsx — admin panels for telemetry, simulator, suggestions, autopilot.
   - src/components/ui/* — small UI primitives (Button, Input, Select, etc.).
 - Server
@@ -62,8 +65,30 @@ Artifacts path: artifacts/sim/<timestamp> — includes PNGs, HTML snapshots, vid
 - Avoid adding heavy dependencies unless justified.
 - Provide a short summary of changes in this README-AGENTS.md (“Change log” section).
 
+## Planner architecture v2 (contracts)
+- model.ts
+  - Types: AccountId, AccountsMap, Planned, OneOff, SettingsState, Recurrence.
+  - Defaults: defaultAccounts, defaultSettings, defaultPlanned.
+  - Helpers: iso(date) -> yyyy-mm-dd; fmtEUR(n) -> €#,###; addMonths(d, n); buildCsv(rows);
+    sanitizePlanned([...]) (normalizes entries); ensureSettings(obj) (fills defaults);
+    recurrenceSummary(planned) (human-readable cadence).
+- sim.ts
+  - simulate(accounts, planned, oneOffs, start:Date, end:Date, settings) -> { days[], etfInflowsByDate{} }.
+  - computeProfitSeries(days[], etfInflowsByDate, alloc, returns) -> keyed profits per day.
+- telemetry.ts
+  - sendTelemetry({ event: ..., ... }) centralizes POST to /api/telemetry.
+  - Event taxonomy (add here if you add new ones):
+    settings_changed, planned_changed, date_range_changed, ui_toggle, risk_status,
+    oneoff_added, planned_added, preset_applied, main_tab_changed, editor_panel_changed,
+    planned_duplicated, planned_edited, export_csv, safety_fix_applied,
+    recurring_llm_proposed, recurring_llm_applied, safety_plan_generated,
+    plan_backup_downloaded, plan_backup_restored.
+
+When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-first and testable.
+
 ## Change log (append here for each agent iteration)
 - [YYYY-MM-DD] Autopilot+vision enabled; Admin exposes agent prompt and artifacts ZIP. — v0.1
 - [2025-08-12] Added: quick date presets (3/6/12m), invest overlay toggles in chart header, starting balances editor, Add one‑off & Add planned forms, planned items overview. Preserved telemetry events. Enhanced headless sim to add realistic items and cover 6‑month horizon. — v0.2
  - [2025-08-12] Introduced Safety Advisor with auto‑protect overdraft. Added LLM‑driven recurring adjustments with user priorities (Reduce Wants, Smooth EOM, Keep ETF), preview and apply UI. Headless sim now records video and Playwright trace. — v0.3
  - [2025-08-13] Planned item editing: added Edit button in Planned tab with full-screen modal to edit all properties (type, amount, label, account/from/to, start, recurrence, active), plus duplicate and delete. UI matches existing inputs and selects. — v0.4
+ - [2025-08-13] Refactor: extracted src/planner/model.ts, src/planner/sim.ts, src/planner/telemetry.ts. Planner.tsx imports shared logic, and telemetry calls are centralized via sendTelemetry. README updated with module contracts and event taxonomy. — v0.5

@@ -8,6 +8,26 @@ import { Download } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
+import {
+  AccountId,
+  AccountsMap,
+  Planned,
+  OneOff,
+  SettingsState,
+  defaultAccounts,
+  defaultSettings,
+  defaultPlanned,
+  ensureSettings,
+  sanitizePlanned,
+  addMonths,
+  iso,
+  fmtEUR,
+  buildCsv,
+  recurrenceSummary,
+  Recurrence,
+} from '@/planner/model'
+import { simulate, computeProfitSeries } from '@/planner/sim'
+import { sendTelemetry } from '@/planner/telemetry'
 
 // The user's provided Planner code with minimal adjustments to imports and icons.
 // Note: Lucide icons Settings, Plus, Trash2 aren't used here to keep footprint small; swap or add as needed.
@@ -16,310 +36,6 @@ import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 const startDefault = new Date('2025-08-08T00:00:00')
 const endDefault = new Date('2026-08-31T00:00:00')
 
-function fmtEUR(n:number){
-  return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }).format(n)
-}
-function iso(d: Date){ return d.toISOString().slice(0,10) }
-function addDays(d: Date, n: number){ const x = new Date(d); x.setDate(x.getDate()+n); return x }
-function addMonths(d: Date, n: number){ const x = new Date(d); x.setMonth(x.getMonth()+n); return x }
-function endOfMonth(d: Date){ const x = new Date(d); x.setMonth(x.getMonth()+1, 0); x.setHours(0,0,0,0); return x }
-function lastBusinessDay(d: Date){ const eom = endOfMonth(d); const x = new Date(eom); while (x.getDay()===0 || x.getDay()===6){ x.setDate(x.getDate()-1)} return x }
-
-// Basic CSV builder (escaped + robust newlines)
-function buildCsv(rows: any[]): string {
-  if (!rows || rows.length === 0) return ''
-  const safe = (v:any) => {
-    const s = String(v ?? '')
-    if (s.includes('"') || s.includes(',') || s.includes('\n')) {
-      return '"' + s.replace(/"/g, '""') + '"'
-    }
-    return s
-  }
-  const header = Object.keys(rows[0]).join(',')
-  const body = rows.map(r => Object.values(r).map(safe).join(',')).join('\n')
-  return header + '\n' + body
-}
-
-// --- Types ---
-type AccountId = 'personal' | 'shared' | 'invest' | 'dr_flights' | 'dr_resort' | 'dr_car' | 'dr_excursions' | 'ski_fund'
-
-type ScenarioSet = { bear:number; base:number; bull:number }
-
-type Recurrence = {
-  kind: 'none' | 'weekly' | 'monthly_fixed' | 'monthly_eom' | 'monthly_lbd'
-  dayOfWeek?: number
-  day?: number
-  until?: string
-}
-
-type Planned = {
-  id: string
-  active: boolean
-  type: 'income' | 'expense' | 'transfer'
-  amount: number
-  from?: AccountId
-  to?: AccountId
-  account?: AccountId
-  label: string
-  start: string
-  recurrence: Recurrence
-}
-
-type OneOff = {
-  id: string
-  date: string
-  type: 'income' | 'expense' | 'transfer'
-  amount: number
-  from?: AccountId
-  to?: AccountId
-  account?: AccountId
-  label: string
-}
-
-type AccountsMap = Record<AccountId, number>
-
-type SettingsState = {
-  overdraftLimit: number
-  guardrailFloor: number
-  autoProtectFloor: boolean
-  stagger: boolean
-  wantsDay: number
-  etfDay: number
-  travelDay: number
-  alloc: { ai:number; tech:number; global:number }
-  returns: { ai: ScenarioSet; tech: ScenarioSet; global: ScenarioSet }
-}
-
-// --- Defaults from plan ---
-const defaultAccounts: AccountsMap = {
-  personal: 0,
-  shared: 0,
-  invest: 0,
-  dr_flights: 0,
-  dr_resort: 0,
-  dr_car: 0,
-  dr_excursions: 0,
-  ski_fund: 0,
-}
-
-const defaultSettings: SettingsState = {
-  overdraftLimit: -2000,
-  guardrailFloor: -1200,
-  autoProtectFloor: true,
-  stagger: true,
-  wantsDay: 27,
-  etfDay: 27,
-  travelDay: 29,
-  alloc: { ai: 40, tech: 30, global: 30 },
-  returns: {
-    ai:     { bear: -0.25, base: 0.12, bull: 0.25 },
-    tech:   { bear: -0.15, base: 0.08, bull: 0.18 },
-    global: { bear: -0.10, base: 0.06, bull: 0.12 },
-  },
-}
-
-const defaultPlanned: Planned[] = [
-  { id: 'salary', active: true, type: 'income', amount: 5130, account: 'personal', label: 'Salary (net)', start: '2025-08-25', recurrence: { kind: 'monthly_fixed', day: 25 } },
-  { id: 'user2shared', active: true, type: 'transfer', amount: 2500, from: 'personal', to: 'shared', label: 'Transfer to Shared', start: '2025-08-26', recurrence: { kind: 'monthly_fixed', day: 26 } },
-  { id: 'justyna2shared', active: true, type: 'income', amount: 2500, account: 'shared', label: 'Justyna → Shared (LBD)', start: '2025-08-30', recurrence: { kind: 'monthly_lbd' } },
-  { id: 'subs', active: true, type: 'expense', amount: 34.98, account: 'personal', label: 'Spotify+PayPal', start: '2025-08-18', recurrence: { kind: 'monthly_fixed', day: 18 } },
-  { id: 'health', active: true, type: 'expense', amount: 166, account: 'personal', label: 'Health insurance', start: '2025-08-31', recurrence: { kind: 'monthly_eom' } },
-  { id: 'wants', active: true, type: 'expense', amount: 330, account: 'personal', label: 'Wants (monthly)', start: '2025-08-27', recurrence: { kind: 'monthly_fixed', day: 27 } },
-  { id: 'groceries', active: true, type: 'expense', amount: 175, account: 'personal', label: 'Groceries (weekly)', start: '2025-08-10', recurrence: { kind: 'weekly', dayOfWeek: 0 } },
-  { id: 'mortgage', active: true, type: 'expense', amount: 2190, account: 'shared', label: 'Mortgage', start: '2025-09-01', recurrence: { kind: 'monthly_fixed', day: 1 } },
-  { id: 'internet', active: true, type: 'expense', amount: 56, account: 'shared', label: 'Internet (KPN)', start: '2025-08-05', recurrence: { kind: 'monthly_fixed', day: 5 } },
-  { id: 'loan', active: true, type: 'expense', amount: 514.06, account: 'shared', label: 'Loan (EOM)', start: '2025-08-31', recurrence: { kind: 'monthly_eom' } },
-  { id: 'childcare', active: true, type: 'expense', amount: 2227.16, account: 'shared', label: 'Childcare (29th)', start: '2025-08-29', recurrence: { kind: 'monthly_fixed', day: 29 } },
-  { id: 'etfAug', active: true, type: 'transfer', amount: 800, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-08-27', recurrence: { kind: 'none' } },
-  { id: 'etfSep', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-09-27', recurrence: { kind: 'monthly_fixed', day: 27, until: '2025-10-27' } },
-  { id: 'etfOct', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'etfNov', active: true, type: 'transfer', amount: 300, from: 'personal', to: 'invest', label: 'ETF buy (trimmed)', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'etfDec', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-12-27', recurrence: { kind: 'monthly_fixed', day: 27, until: '2026-02-27' } },
-  { id: 'etfMar', active: true, type: 'transfer', amount: 1000, from: 'personal', to: 'invest', label: 'ETF buy', start: '2026-03-27', recurrence: { kind: 'none' } },
-  { id: 'dr_flights1', active: true, type: 'transfer', amount: 300, from: 'personal', to: 'dr_flights', label: 'Save: DR Flights', start: '2025-08-27', recurrence: { kind: 'none' } },
-  { id: 'dr_flights2', active: true, type: 'transfer', amount: 1100, from: 'personal', to: 'dr_flights', label: 'Save: DR Flights', start: '2025-09-27', recurrence: { kind: 'none' } },
-  { id: 'dr_flights3', active: true, type: 'transfer', amount: 600, from: 'personal', to: 'dr_flights', label: 'Save: DR Flights', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'dr_resort1', active: true, type: 'transfer', amount: 350, from: 'personal', to: 'dr_resort', label: 'Save: DR Resort', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'dr_resort2', active: true, type: 'transfer', amount: 350, from: 'personal', to: 'dr_resort', label: 'Save: DR Resort', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'dr_car1', active: true, type: 'transfer', amount: 250, from: 'personal', to: 'dr_car', label: 'Save: DR Car', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'dr_car2', active: true, type: 'transfer', amount: 250, from: 'personal', to: 'dr_car', label: 'Save: DR Car', start: '2025-12-27', recurrence: { kind: 'none' } },
-  { id: 'dr_exc1', active: true, type: 'transfer', amount: 150, from: 'personal', to: 'dr_excursions', label: 'Save: DR Excursions', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'dr_exc2', active: true, type: 'transfer', amount: 150, from: 'personal', to: 'dr_excursions', label: 'Save: DR Excursions', start: '2025-12-27', recurrence: { kind: 'none' } },
-  { id: 'ski1', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'ski2', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'ski3', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2025-12-27', recurrence: { kind: 'none' } },
-  { id: 'ski4', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2026-01-27', recurrence: { kind: 'none' } },
-  { id: 'ski5', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2026-02-27', recurrence: { kind: 'none' } },
-  { id: 'cc', active: true, type: 'expense', amount: 324, account: 'personal', label: 'Credit Card payoff', start: '2025-09-04', recurrence: { kind: 'none' } },
-]
-
-function ensureSettings(raw:any): SettingsState {
-  const d = defaultSettings
-  const s = raw ?? {}
-  return {
-    overdraftLimit: typeof s.overdraftLimit === 'number' ? s.overdraftLimit : d.overdraftLimit,
-    guardrailFloor: typeof s.guardrailFloor === 'number' ? s.guardrailFloor : d.guardrailFloor,
-  autoProtectFloor: typeof s.autoProtectFloor === 'boolean' ? s.autoProtectFloor : d.autoProtectFloor,
-    stagger: typeof s.stagger === 'boolean' ? s.stagger : d.stagger,
-    wantsDay: typeof s.wantsDay === 'number' ? s.wantsDay : d.wantsDay,
-    etfDay: typeof s.etfDay === 'number' ? s.etfDay : d.etfDay,
-    travelDay: typeof s.travelDay === 'number' ? s.travelDay : d.travelDay,
-    alloc: {
-      ai: typeof s?.alloc?.ai === 'number' ? s.alloc.ai : d.alloc.ai,
-      tech: typeof s?.alloc?.tech === 'number' ? s.alloc.tech : d.alloc.tech,
-      global: typeof s?.alloc?.global === 'number' ? s.alloc.global : d.alloc.global,
-    },
-    returns: {
-      ai: {
-        bear: typeof s?.returns?.ai?.bear === 'number' ? s.returns.ai.bear : d.returns.ai.bear,
-        base: typeof s?.returns?.ai?.base === 'number' ? s.returns.ai.base : d.returns.ai.base,
-        bull: typeof s?.returns?.ai?.bull === 'number' ? s.returns.ai.bull : d.returns.ai.bull,
-      },
-      tech: {
-        bear: typeof s?.returns?.tech?.bear === 'number' ? s.returns.tech.bear : d.returns.tech.bear,
-        base: typeof s?.returns?.tech?.base === 'number' ? s.returns.tech.base : d.returns.tech.base,
-        bull: typeof s?.returns?.tech?.bull === 'number' ? s.returns.tech.bull : d.returns.tech.bull,
-      },
-      global: {
-        bear: typeof s?.returns?.global?.bear === 'number' ? s.returns.global.bear : d.returns.global.bear,
-        base: typeof s?.returns?.global?.base === 'number' ? s.returns.global.base : d.returns.global.base,
-        bull: typeof s?.returns?.global?.bull === 'number' ? s.returns.global.bull : d.returns.global.bull,
-      },
-    },
-  }
-}
-
-function sanitizePlanned(list:any[]): Planned[] {
-  const arr = Array.isArray(list) ? list : []
-  return arr.map((p:any)=> ({
-    id: String(p.id ?? `pl-${Date.now()}`),
-    active: typeof p.active === 'boolean' ? p.active : true,
-    type: (p.type === 'income' || p.type === 'expense' || p.type === 'transfer') ? p.type : 'expense',
-    amount: Number(p.amount ?? 0),
-    from: p.from, to: p.to, account: p.account,
-    label: String(p.label ?? 'Planned'),
-    start: String(p.start ?? iso(new Date())),
-    recurrence: p.recurrence && typeof p.recurrence.kind === 'string' ? p.recurrence : { kind: 'none' },
-  }))
-}
-
-function monthDate(year:number, month:number, day:number){
-  return new Date(year, month, day, 0, 0, 0, 0)
-}
-
-function dailyFactor(annual:number){ return Math.pow(1 + annual, 1/365) }
-
-function computeProfitSeries(
-  days: {date:string}[],
-  etfInflowsByDate: Record<string, number>,
-  alloc: { ai:number; tech:number; global:number },
-  returns: { ai: ScenarioSet; tech: ScenarioSet; global: ScenarioSet }
-){
-  const keys = ['ai','tech','global'] as const
-  const totalAlloc = Math.max(alloc.ai + alloc.tech + alloc.global, 1)
-  const af = { ai: alloc.ai/totalAlloc, tech: alloc.tech/totalAlloc, global: alloc.global/totalAlloc } as const
-  const value:any = { ai:{bear:0,base:0,bull:0}, tech:{bear:0,base:0,bull:0}, global:{bear:0,base:0,bull:0} }
-  const contrib:any = { ai:0, tech:0, global:0 }
-  const f:any = {
-    ai: { bear: dailyFactor(returns.ai.bear), base: dailyFactor(returns.ai.base), bull: dailyFactor(returns.ai.bull) },
-    tech: { bear: dailyFactor(returns.tech.bear), base: dailyFactor(returns.tech.base), bull: dailyFactor(returns.tech.bull) },
-    global: { bear: dailyFactor(returns.global.bear), base: dailyFactor(returns.global.base), bull: dailyFactor(returns.global.bull) },
-  }
-  const out: Record<string, any> = {}
-  for (const d of days){
-    for (const k of keys){
-      value[k].bear *= f[k].bear
-      value[k].base *= f[k].base
-      value[k].bull *= f[k].bull
-    }
-    const inflow = etfInflowsByDate[d.date] || 0
-    if (inflow>0){
-      const aiAmt = inflow * af.ai; const techAmt = inflow * af.tech; const glAmt = inflow * af.global
-      contrib.ai += aiAmt; contrib.tech += techAmt; contrib.global += glAmt
-      value.ai.bear += aiAmt; value.ai.base += aiAmt; value.ai.bull += aiAmt
-      value.tech.bear += techAmt; value.tech.base += techAmt; value.tech.bull += techAmt
-      value.global.bear += glAmt; value.global.base += glAmt; value.global.bull += glAmt
-    }
-    out[d.date] = {
-      ai_bear_profit: value.ai.bear - contrib.ai,
-      ai_base_profit: value.ai.base - contrib.ai,
-      ai_bull_profit: value.ai.bull - contrib.ai,
-      tech_bear_profit: value.tech.bear - contrib.tech,
-      tech_base_profit: value.tech.base - contrib.tech,
-      tech_bull_profit: value.tech.bull - contrib.tech,
-      global_bear_profit: value.global.bear - contrib.global,
-      global_base_profit: value.global.base - contrib.global,
-      global_bull_profit: value.global.bull - contrib.global,
-    }
-  }
-  return out
-}
-
-function expandPlanned(p: Planned, start: Date, end: Date, settings: SettingsState): OneOff[] {
-  if (!p.active) return []
-  const out: OneOff[] = []
-  const rec = p.recurrence ?? { kind: 'none' as const }
-  const until = rec.until ? new Date(rec.until) : end
-  const startOfWindow = new Date(start)
-  startOfWindow.setHours(0,0,0,0)
-
-  const push = (d: Date) => {
-    if (d < start || d > end) return
-    out.push({ id: `${p.id}-${iso(d)}`, date: iso(d), type: p.type, amount: p.amount, from: p.from, to: p.to, account: p.account, label: p.label })
-  }
-
-  const classify = (pl: Planned) => ({
-    isETF: pl.type === 'transfer' && pl.to === 'invest',
-    isTravel: pl.type === 'transfer' && ['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(pl.to as string),
-    isWants: /^Wants/.test(pl.label)
-  })
-
-  const applyStagger = (d: Date) => {
-    if (!settings.stagger) return d
-    const { isETF, isTravel, isWants } = classify(p)
-    const mm = d.getMonth()
-    const yy = d.getFullYear()
-    if (isETF) return monthDate(yy, mm, settings.etfDay)
-    if (isTravel) return monthDate(yy, mm, settings.travelDay)
-    if (isWants) return monthDate(yy, mm, settings.wantsDay)
-    return d
-  }
-
-  switch (rec.kind) {
-    case 'none': {
-      let d = new Date(p.start)
-      d = applyStagger(d)
-      push(d)
-      return out
-    }
-    case 'weekly': {
-      let d = new Date(Math.max(new Date(p.start).getTime(), start.getTime()))
-      const wantDow = rec.dayOfWeek ?? 0
-      while (d.getDay() !== wantDow) d = addDays(d, 1)
-      while (d <= until) { push(d); d = addDays(d, 7) }
-      return out
-    }
-    case 'monthly_fixed': {
-      let iter = new Date(startOfWindow); iter.setDate(1)
-      while (iter <= until) {
-        const d = new Date(iter.getFullYear(), iter.getMonth(), rec.day || 1)
-        push(applyStagger(d))
-        iter.setMonth(iter.getMonth()+1, 1)
-      }
-      return out
-    }
-    case 'monthly_eom': {
-      let iter = new Date(startOfWindow); iter.setDate(1)
-      while (iter <= until) { const d = endOfMonth(iter); push(d); iter.setMonth(iter.getMonth()+1, 1) }
-      return out
-    }
-    case 'monthly_lbd': {
-      let iter = new Date(startOfWindow); iter.setDate(1)
-      while (iter <= until) { const d = lastBusinessDay(iter); push(d); iter.setMonth(iter.getMonth()+1, 1) }
-      return out
-    }
-  }
-}
 
 const COLORS = {
   ai: { base: '#7e22ce', bull: '#a855f7', bear: '#581c87' },
@@ -341,53 +57,7 @@ const PIE_COLORS: Record<string, string> = {
   ski_fund: '#06b6d4',   // cyan-500
 }
 
-function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: OneOff[], start: Date, end: Date, settings: SettingsState){
-  const balances: AccountsMap = JSON.parse(JSON.stringify(accounts))
-  const txs: OneOff[] = []
-  planned.forEach(p => txs.push(...expandPlanned(p, start, end, settings)))
-  txs.push(...oneOffs)
-  txs.sort((a,b)=> a.date.localeCompare(b.date))
-
-  const days: any[] = []
-  const etfInflowsByDate: Record<string, number> = {}
-
-  let i = 0; let cursor = new Date(start)
-  while (cursor <= end){
-    const dayIso = iso(cursor)
-    while (i < txs.length && txs[i].date === dayIso){
-      const t = txs[i]
-      const isETF = t.type === 'transfer' && t.from === 'personal' && t.to === 'invest'
-      if (isETF) {
-        const planAmt = t.amount
-        const headroom = balances.personal - settings.guardrailFloor
-        const actual = Math.max(0, Math.min(planAmt, headroom))
-        if (actual > 0){
-          balances.personal -= actual; balances.invest += actual
-          etfInflowsByDate[dayIso] = (etfInflowsByDate[dayIso] || 0) + actual
-        }
-      } else if (t.type === 'income' && t.account){
-        balances[t.account] += t.amount
-      } else if (t.type === 'expense' && t.account){
-        balances[t.account] -= t.amount
-      } else if (t.type === 'transfer' && t.from && t.to){
-        balances[t.from] -= t.amount; balances[t.to] += t.amount
-      }
-      i++
-    }
-    // Auto-protect: if personal falls below overdraft, top-up from shared when enabled
-    if (settings.autoProtectFloor && balances.personal < settings.overdraftLimit){
-      const needed = settings.overdraftLimit - balances.personal + 100 // small buffer
-      const canMove = Math.max(0, Math.min(needed, balances.shared))
-      if (canMove > 0){
-        balances.shared -= canMove
-        balances.personal += canMove
-      }
-    }
-    days.push({ date: dayIso, ...balances })
-    cursor = addDays(cursor, 1)
-  }
-  return { days, txs, etfInflowsByDate }
-}
+// simulate and computeProfitSeries now imported from '@/planner/sim'
 
 export default function Planner(){
   const [start, setStart] = useState<string>(iso(startDefault))
@@ -479,8 +149,8 @@ export default function Planner(){
     const a = document.createElement('a')
     const dt = new Date().toISOString().slice(0,10)
     a.href = url; a.download = `cashflow-plan-${dt}.json`; a.click()
-    URL.revokeObjectURL(url)
-    fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'plan_backup_downloaded' })}).catch(()=>{})
+  URL.revokeObjectURL(url)
+  sendTelemetry({ event:'plan_backup_downloaded' })
   }
   const restorePlanFromFile = () => {
     const input = document.createElement('input')
@@ -507,7 +177,7 @@ export default function Planner(){
             localStorage.setItem('tacp.v2.goals', JSON.stringify(nextGoals))
             setGoals(nextGoals)
           }catch{}
-          fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'plan_backup_restored', planned: nextPlanned.length, oneOffs: nextOneOffs.length })}).catch(()=>{})
+          sendTelemetry({ event:'plan_backup_restored', planned: nextPlanned.length, oneOffs: nextOneOffs.length })
           alert('Plan restored successfully.')
         }catch(err){
           alert('Failed to restore: invalid JSON file.')
@@ -632,36 +302,34 @@ export default function Planner(){
   const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
   // send lightweight telemetry on settings change and one-off additions
+  useEffect(()=>{ sendTelemetry({ event:'settings_changed', settings }) }, [settings])
   useEffect(()=>{
-    fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'settings_changed', settings })}).catch(()=>{})
-  }, [settings])
-  useEffect(()=>{
-    fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'planned_changed', plannedCount: planned.length })}).catch(()=>{})
+    sendTelemetry({ event:'planned_changed', plannedCount: planned.length })
   }, [planned.length])
   useEffect(()=>{
-    fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'date_range_changed', start, end })}).catch(()=>{})
+    sendTelemetry({ event:'date_range_changed', start, end })
   }, [start, end])
   useEffect(()=>{
-    fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'ui_toggle', showCats, showScens, showInvestScens, showProfitTooltip })}).catch(()=>{})
+    sendTelemetry({ event:'ui_toggle', showCats, showScens, showInvestScens, showProfitTooltip })
   }, [showCats, showScens, showInvestScens, showProfitTooltip])
 
   // Post current risk zone for analysis
   useEffect(()=>{
     const minPersonal = Math.min(...projection.days.map((d:any)=>d.personal))
     const riskZone = minPersonal < settings.overdraftLimit ? 'overdraft' : minPersonal < settings.guardrailFloor ? 'guardrail' : 'ok'
-    fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'risk_status', minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor, riskZone })}).catch(()=>{})
+  sendTelemetry({ event:'risk_status', minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor, riskZone })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projection.days])
 
   function addOneOff(o: Partial<OneOff>){
     const id = `oo-${Date.now()}`
     setOneOffs(curr=>[...curr, { id, date: o.date!, type: o.type!, amount: Number(o.amount)||0, from: o.from as AccountId, to: o.to as AccountId, account: o.account as AccountId, label: o.label||'One‑off' }])
-  fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'oneoff_added', o })}).catch(()=>{})
+  sendTelemetry({ event:'oneoff_added', o })
   }
   function addPlanned(p: Partial<Planned>){
     const id = `pl-${Date.now()}`
     setPlanned(curr=>[...sanitizePlanned(curr), { id, active: true, type: p.type!, amount: Number(p.amount)||0, from: p.from as AccountId, to: p.to as AccountId, account: p.account as AccountId, label: p.label || 'Planned', start: p.start || start, recurrence: p.recurrence || { kind: 'none' } }])
-  fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'planned_added', p })}).catch(()=>{})
+  sendTelemetry({ event:'planned_added', p })
   }
   function removePlanned(id: string){ setPlanned(curr=>curr.filter(x=>x.id!==id)) }
   function removeOneOff(id: string){ setOneOffs(curr=>curr.filter(x=>x.id!==id)) }
@@ -695,7 +363,7 @@ export default function Planner(){
       setShowScens({bear:true, base:true, bull:true})
       setShowInvestScens({bear:true, base:true, bull:true})
     }
-  fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'preset_applied', name })}).catch(()=>{})
+  sendTelemetry({ event:'preset_applied', name })
   }
 
   return (
@@ -896,7 +564,7 @@ export default function Planner(){
           <CardContent className="p-4 space-y-3">
             <div className="flex flex-wrap gap-2">
               {(['safety','editor','settings','planned','snapshot'] as const).map(t => (
-                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'main_tab_changed', tab:t })}).catch(()=>{}) }}>
+                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }}>
                   {t==='safety'?'Safety':t==='editor'?'Editor':t==='settings'?'Settings':t==='planned'?'Planned':'Weekly'}
                 </Button>
               ))}
@@ -913,19 +581,19 @@ export default function Planner(){
                       {!settings.stagger && (
                         <Button variant="outline" onClick={()=>{
                           setSettings(s=>ensureSettings({ ...s, stagger: true }))
-                          fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'enable_stagger' })}).catch(()=>{})
+                          sendTelemetry({ event:'safety_fix_applied', fix:'enable_stagger' })
                         }}>Enable staggered debits</Button>
                       )}
                       <Button variant="outline" onClick={()=>{
                         const newGuard = Math.min(-500, settings.overdraftLimit + 500)
                         setSettings(s=>ensureSettings({ ...s, guardrailFloor: newGuard }))
-                        fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'raise_guardrail', value:newGuard })}).catch(()=>{})
+                        sendTelemetry({ event:'safety_fix_applied', fix:'raise_guardrail', value:newGuard })
                       }}>Raise guardrail to {fmtEUR(Math.min(-500, settings.overdraftLimit + 500))}</Button>
                       <Button onClick={()=>{
                         const deficit = (settings.overdraftLimit - minPersonal) + 200
                         const today = iso(new Date())
                         addOneOff({ date: today, type:'transfer', amount: Math.max(50, Math.round(deficit)), from:'shared', to:'personal', label:'Buffer top‑up' })
-                        fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'buffer_transfer', amount: Math.max(50, Math.round(deficit)) })}).catch(()=>{})
+                        sendTelemetry({ event:'safety_fix_applied', fix:'buffer_transfer', amount: Math.max(50, Math.round(deficit)) })
                       }}>Add buffer transfer from Shared → Personal</Button>
                       {/* Goal-aware options */}
                       <div className="mt-2 border-t pt-2">
@@ -943,7 +611,7 @@ export default function Planner(){
                                   const amt = Math.round(cap)
                                   if (amt<=0) return
                                   addOneOff({ date: iso(new Date()), type:'transfer', amount: amt, from: g.accountId as any, to: 'personal', label: `Borrow from goal: ${g.name}` })
-                                  fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'borrow_goal', goalId:g.id, amount: amt })}).catch(()=>{})
+                                  sendTelemetry({ event:'safety_fix_applied', fix:'borrow_goal', goalId:g.id, amount: amt })
                                 }}>Borrow</Button>
                               </div>
                             )
@@ -954,7 +622,7 @@ export default function Planner(){
                               <div className="flex-1">Pause goal auto‑contributions</div>
                               <Button size="sm" variant="outline" onClick={()=>{
                                 setPlanned(curr=> curr.map(p=> String(p.id).startsWith('goal-auto-') ? { ...p, active: false } : p))
-                                fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_fix_applied', fix:'pause_goal_auto' })}).catch(()=>{})
+                                sendTelemetry({ event:'safety_fix_applied', fix:'pause_goal_auto' })
                               }}>Pause</Button>
                             </div>
                           )}
@@ -995,7 +663,7 @@ export default function Planner(){
                       setLlmProposals(js?.proposals || [])
                       setLlmSummary(js?.summary || '')
                       setApplyPreview(true)
-                      fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'recurring_llm_proposed', count: (js?.proposals||[]).length })}).catch(()=>{})
+                      sendTelemetry({ event:'recurring_llm_proposed', count: (js?.proposals||[]).length })
                     }}>Get proposals</Button>
                     <Button onClick={async ()=>{
                       const resp = await fetch('/api/optimizer/safety-plan', {
@@ -1005,7 +673,7 @@ export default function Planner(){
                       const js = await resp.json().catch(()=>null)
                       setSafetyPlan(js || null)
                       setPlanPreview(true)
-                      fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'safety_plan_generated', actions: js?.actions?.length||0 })}).catch(()=>{})
+                      sendTelemetry({ event:'safety_plan_generated', actions: js?.actions?.length||0 })
                     }}>Get safety plan</Button>
                     {applyPreview && (
                       <Button onClick={()=>{
@@ -1024,7 +692,7 @@ export default function Planner(){
                           return next
                         })
                         setApplyPreview(false)
-                        fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'recurring_llm_applied' })}).catch(()=>{})
+                        sendTelemetry({ event:'recurring_llm_applied' })
                       }}>Apply</Button>
                     )}
                     {applyPreview && (
@@ -1195,10 +863,10 @@ export default function Planner(){
               <div className="space-y-3">
                 <h3 className="font-semibold">Editor</h3>
             <div className="flex gap-2 text-sm">
-              <Button size="sm" variant={panel==='balances'?'secondary':'outline'} onClick={()=>{ setPanel('balances'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'balances' })}).catch(()=>{}) }}>Balances</Button>
-              <Button size="sm" variant={panel==='oneoff'?'secondary':'outline'} onClick={()=>{ setPanel('oneoff'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'oneoff' })}).catch(()=>{}) }}>One‑off</Button>
-              <Button size="sm" variant={panel==='recurring'?'secondary':'outline'} onClick={()=>{ setPanel('recurring'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'recurring' })}).catch(()=>{}) }}>Recurring</Button>
-              <Button size="sm" variant={panel==='goals'?'secondary':'outline'} onClick={()=>{ setPanel('goals'); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'editor_panel_changed', panel:'goals' })}).catch(()=>{}) }}>Goals</Button>
+              <Button size="sm" variant={panel==='balances'?'secondary':'outline'} onClick={()=>{ setPanel('balances'); sendTelemetry({ event:'editor_panel_changed', panel:'balances' }) }}>Balances</Button>
+              <Button size="sm" variant={panel==='oneoff'?'secondary':'outline'} onClick={()=>{ setPanel('oneoff'); sendTelemetry({ event:'editor_panel_changed', panel:'oneoff' }) }}>One‑off</Button>
+              <Button size="sm" variant={panel==='recurring'?'secondary':'outline'} onClick={()=>{ setPanel('recurring'); sendTelemetry({ event:'editor_panel_changed', panel:'recurring' }) }}>Recurring</Button>
+              <Button size="sm" variant={panel==='goals'?'secondary':'outline'} onClick={()=>{ setPanel('goals'); sendTelemetry({ event:'editor_panel_changed', panel:'goals' }) }}>Goals</Button>
             </div>
 
             {panel==='balances' && (
@@ -1281,12 +949,12 @@ export default function Planner(){
                 const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
                 const copy: Planned = { ...base, id, label: base.label + ' (copy)' }
                 setPlanned(curr=> [...sanitizePlanned(curr), copy])
-                fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'planned_duplicated', id: base.id })}).catch(()=>{})
+                sendTelemetry({ event:'planned_duplicated', id: base.id })
                 setEditPlanned(null)
               }}
               onSave={(updated)=>{
                 setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===updated.id ? sanitizePlanned([updated])[0] : x))
-                fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'planned_edited', id: updated.id })}).catch(()=>{})
+                sendTelemetry({ event:'planned_edited', id: updated.id })
                 setEditPlanned(null)
               }}
             />
@@ -1320,391 +988,6 @@ export default function Planner(){
   )
 }
 
-function recurrenceSummary(p: Planned){
-  const r = p.recurrence
-  if (!r) return 'once'
-  if (r.kind==='none') return `once on ${p.start}`
-  if (r.kind==='weekly') return `weekly on ${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][r.dayOfWeek ?? 0]}`
-  if (r.kind==='monthly_fixed') return `monthly on day ${r.day || 1}`
-  if (r.kind==='monthly_eom') return 'monthly end of month'
-  if (r.kind==='monthly_lbd') return 'monthly last business day'
-  return r.kind
-}
-
-function EditPlannedDialog({ item, onSave, onClose, onDelete, onDuplicate }:{ item: Planned; onSave:(p:Planned)=>void; onClose:()=>void; onDelete:()=>void; onDuplicate:()=>void }){
-  const [type, setType] = useState<Planned['type']>(item.type)
-  const [label, setLabel] = useState<string>(item.label)
-  const [amount, setAmount] = useState<number>(item.amount)
-  const [start, setStart] = useState<string>(item.start)
-  const [active, setActive] = useState<boolean>(item.active)
-  const [account, setAccount] = useState<AccountId | undefined>(item.account)
-  const [from, setFrom] = useState<AccountId | undefined>(item.from)
-  const [to, setTo] = useState<AccountId | undefined>(item.to)
-  const [recKind, setRecKind] = useState<Recurrence['kind']>(item.recurrence?.kind || 'none')
-  const [dayOfWeek, setDayOfWeek] = useState<number>(item.recurrence?.dayOfWeek ?? 0)
-  const [day, setDay] = useState<number>(item.recurrence?.day ?? 1)
-  const [until, setUntil] = useState<string>(item.recurrence?.until || '')
-
-  const accountsList: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
-
-  const save = () => {
-    const rec: Recurrence = recKind==='weekly'
-      ? { kind:'weekly', dayOfWeek }
-      : recKind==='monthly_fixed' ? { kind:'monthly_fixed', day }
-      : recKind==='none' ? { kind:'none' }
-      : { kind: recKind }
-    if (until) (rec as any).until = until
-    const next: Planned = {
-      id: item.id,
-      active,
-      type,
-      amount: Number(amount)||0,
-      label: label || 'Planned',
-      start: start || item.start,
-      recurrence: rec,
-      // normalize account vs from/to
-      account: type!=='transfer' ? (account as any) : undefined,
-      from: type==='transfer' ? (from as any) : undefined,
-      to: type==='transfer' ? (to as any) : undefined,
-    }
-    onSave(next)
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <Card className="relative z-10 w-full max-w-xl rounded-2xl shadow-lg">
-        <CardContent className="p-4 grid gap-3">
-          <div className="flex items-center justify-between">
-            <div className="font-semibold">Edit planned</div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={onDuplicate}>Duplicate</Button>
-              <Button size="sm" variant="outline" onClick={onDelete}>Delete</Button>
-              <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2 items-end">
-            <div>
-              <Label>Label</Label>
-              <Input value={label} onChange={e=>setLabel(e.target.value)} />
-            </div>
-            <div>
-              <Label>Active</Label>
-              <div>
-                <Button size="sm" variant={active?'secondary':'outline'} onClick={()=> setActive(v=>!v)}>{active? 'On':'Off'}</Button>
-              </div>
-            </div>
-            <div>
-              <Label>Type</Label>
-              <Select value={type} onValueChange={(v:any)=> setType(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="income">income</SelectItem>
-                  <SelectItem value="expense">expense</SelectItem>
-                  <SelectItem value="transfer">transfer</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Amount</Label>
-              <Input type="number" value={amount} onChange={e=>setAmount(Number(e.target.value)||0)} />
-            </div>
-            <div>
-              <Label>Start</Label>
-              <Input type="date" value={start} onChange={e=>setStart(e.target.value)} />
-            </div>
-          </div>
-          {type!=='transfer' ? (
-            <div>
-              <Label>Account</Label>
-              <Select value={account as any || 'personal'} onValueChange={(v:any)=> setAccount(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {accountsList.map(a=> (<SelectItem key={a} value={a}>{a}</SelectItem>))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <Label>From</Label>
-                <Select value={from as any || 'personal'} onValueChange={(v:any)=> setFrom(v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {accountsList.map(a=> (<SelectItem key={a} value={a}>{a}</SelectItem>))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>To</Label>
-                <Select value={to as any || 'shared'} onValueChange={(v:any)=> setTo(v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {accountsList.map(a=> (<SelectItem key={a} value={a}>{a}</SelectItem>))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          )}
-          <div>
-            <Label>Recurrence</Label>
-            <Select value={recKind} onValueChange={(v:any)=> setRecKind(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">none</SelectItem>
-                <SelectItem value="weekly">weekly</SelectItem>
-                <SelectItem value="monthly_fixed">monthly (day)</SelectItem>
-                <SelectItem value="monthly_eom">monthly (EOM)</SelectItem>
-                <SelectItem value="monthly_lbd">monthly (last business day)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {recKind==='weekly' && (
-            <div>
-              <Label>Day of week</Label>
-              <Select value={String(dayOfWeek)} onValueChange={(v:any)=> setDayOfWeek(Number(v))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {['0 Sun','1 Mon','2 Tue','3 Wed','4 Thu','5 Fri','6 Sat'].map(s=> (
-                    <SelectItem key={s} value={s.split(' ')[0]}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {recKind==='monthly_fixed' && (
-            <div>
-              <Label>Day of month</Label>
-              <Input type="number" value={day} onChange={e=>setDay(Number(e.target.value)||1)} />
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-2 items-end">
-            <div>
-              <Label>Until (optional)</Label>
-              <Input type="date" value={until} onChange={e=>setUntil(e.target.value)} />
-            </div>
-            <div className="text-right">
-              <Button onClick={save}>Save</Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
-
-function AddOneOffForm({ onAdd }:{ onAdd: (o: Partial<OneOff>)=>void }){
-  const [date, setDate] = useState<string>(iso(new Date()))
-  const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
-  const [amount, setAmount] = useState<number>(0)
-  const [label, setLabel] = useState<string>('One‑off')
-  const [account, setAccount] = useState<AccountId>('personal')
-  const [from, setFrom] = useState<AccountId>('personal')
-  const [to, setTo] = useState<AccountId>('shared')
-  return (
-    <div className="grid gap-2">
-      <h4 className="font-semibold mt-2">Add one‑off</h4>
-      <div className="grid grid-cols-2 gap-2 items-end">
-        <div>
-          <Label>Date</Label>
-          <Input type="date" value={date} onChange={e=>setDate(e.target.value)} />
-        </div>
-        <div>
-          <Label>Type</Label>
-          <Select value={type} onValueChange={(v:any)=> setType(v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="income">income</SelectItem>
-              <SelectItem value="expense">expense</SelectItem>
-              <SelectItem value="transfer">transfer</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Amount</Label>
-          <Input type="number" value={amount} onChange={e=>setAmount(Number(e.target.value)||0)} />
-        </div>
-        <div>
-          <Label>Label</Label>
-          <Input value={label} onChange={e=>setLabel(e.target.value)} />
-        </div>
-        {type!=='transfer' ? (
-          <div className="col-span-2">
-            <Label>Account</Label>
-            <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {(['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'] as AccountId[]).map(a=> (
-                  <SelectItem key={a} value={a}>{a}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : (
-          <>
-            <div>
-              <Label>From</Label>
-              <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {(['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'] as AccountId[]).map(a=> (
-                    <SelectItem key={a} value={a}>{a}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>To</Label>
-              <Select value={to} onValueChange={(v:any)=> setTo(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {(['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'] as AccountId[]).map(a=> (
-                    <SelectItem key={a} value={a}>{a}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </>
-        )}
-      </div>
-      <div>
-        <Button onClick={()=>{
-          if (!date || !amount) return
-          if (type==='transfer') onAdd({ date, type, amount, from, to, label })
-          else onAdd({ date, type, amount, account, label })
-        }}>Add one‑off</Button>
-      </div>
-    </div>
-  )
-}
-
-function AddPlannedForm({ onAdd }:{ onAdd: (p: Partial<Planned>)=>void }){
-  const [start, setStart] = useState<string>(iso(new Date()))
-  const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
-  const [amount, setAmount] = useState<number>(0)
-  const [label, setLabel] = useState<string>('Planned')
-  const [account, setAccount] = useState<AccountId>('personal')
-  const [from, setFrom] = useState<AccountId>('personal')
-  const [to, setTo] = useState<AccountId>('shared')
-  const [recKind, setRecKind] = useState<Recurrence['kind']>('monthly_fixed')
-  const [dayOfWeek, setDayOfWeek] = useState<number>(0)
-  const [day, setDay] = useState<number>(1)
-  const [until, setUntil] = useState<string>('')
-  return (
-    <div className="grid gap-2">
-      <h4 className="font-semibold mt-2">Add planned (recurring)</h4>
-      <div className="grid grid-cols-2 gap-2 items-end">
-        <div>
-          <Label>Start</Label>
-          <Input type="date" value={start} onChange={e=>setStart(e.target.value)} />
-        </div>
-        <div>
-          <Label>Type</Label>
-          <Select value={type} onValueChange={(v:any)=> setType(v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="income">income</SelectItem>
-              <SelectItem value="expense">expense</SelectItem>
-              <SelectItem value="transfer">transfer</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Amount</Label>
-          <Input type="number" value={amount} onChange={e=>setAmount(Number(e.target.value)||0)} />
-        </div>
-        <div>
-          <Label>Label</Label>
-          <Input value={label} onChange={e=>setLabel(e.target.value)} />
-        </div>
-        {type!=='transfer' ? (
-          <div className="col-span-2">
-            <Label>Account</Label>
-            <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {(['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'] as AccountId[]).map(a=> (
-                  <SelectItem key={a} value={a}>{a}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : (
-          <>
-            <div>
-              <Label>From</Label>
-              <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {(['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'] as AccountId[]).map(a=> (
-                    <SelectItem key={a} value={a}>{a}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>To</Label>
-              <Select value={to} onValueChange={(v:any)=> setTo(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {(['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'] as AccountId[]).map(a=> (
-                    <SelectItem key={a} value={a}>{a}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </>
-        )}
-        <div className="col-span-2">
-          <Label>Recurrence</Label>
-          <Select value={recKind} onValueChange={(v:any)=> setRecKind(v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">none</SelectItem>
-              <SelectItem value="weekly">weekly</SelectItem>
-              <SelectItem value="monthly_fixed">monthly (day)</SelectItem>
-              <SelectItem value="monthly_eom">monthly (EOM)</SelectItem>
-              <SelectItem value="monthly_lbd">monthly (last business day)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        {recKind==='weekly' && (
-          <div className="col-span-2">
-            <Label>Day of week</Label>
-            <Select value={String(dayOfWeek)} onValueChange={(v:any)=> setDayOfWeek(Number(v))}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {['0 Sun','1 Mon','2 Tue','3 Wed','4 Thu','5 Fri','6 Sat'].map(s=> (
-                  <SelectItem key={s} value={s.split(' ')[0]}>{s}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        {recKind==='monthly_fixed' && (
-          <div className="col-span-2">
-            <Label>Day of month</Label>
-            <Input type="number" value={day} onChange={e=>setDay(Number(e.target.value)||1)} />
-          </div>
-        )}
-        <div className="col-span-2">
-          <Label>Until (optional)</Label>
-          <Input type="date" value={until} onChange={e=>setUntil(e.target.value)} />
-        </div>
-      </div>
-      <div>
-        <Button onClick={()=>{
-          if (!start || !amount) return
-          const rec: Recurrence = recKind==='weekly' ? { kind:'weekly', dayOfWeek } : recKind==='monthly_fixed' ? { kind:'monthly_fixed', day } : recKind==='none' ? { kind:'none' } : { kind: recKind }
-          if (until) (rec as any).until = until
-          if (type==='transfer') onAdd({ start, type, amount, from, to, label, recurrence: rec })
-          else onAdd({ start, type, amount, account, label, recurrence: rec })
-        }}>Add planned</Button>
-      </div>
-    </div>
-  )
-}
-
 function ExportCSVButton({ rows }:{ rows:any[] }){
   return (
     <Button variant="outline" onClick={()=>{
@@ -1715,7 +998,7 @@ function ExportCSVButton({ rows }:{ rows:any[] }){
       const a = document.createElement('a')
       a.href = url; a.download = 'projection.csv'; a.click()
       URL.revokeObjectURL(url)
-  fetch('/api/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'export_csv', rows: rows.length })}).catch(()=>{})
+      sendTelemetry({ event: 'export_csv', rows: rows.length })
     }}><Download className="w-4 h-4 mr-2"/>Export CSV</Button>
   )
 }
@@ -1868,6 +1151,307 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
             </Card>
           )
         })}
+      </div>
+    </div>
+  )
+}
+
+// --- One-off creator ---
+function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
+  const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
+  const [amount, setAmount] = useState<number>(0)
+  const [label, setLabel] = useState<string>('')
+  const [date, setDate] = useState<string>(iso(new Date()))
+  const [account, setAccount] = useState<AccountId>('personal')
+  const [from, setFrom] = useState<AccountId>('personal')
+  const [to, setTo] = useState<AccountId>('shared')
+  const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
+      <div>
+        <Label>Type</Label>
+        <Select value={type} onValueChange={(v:any)=> setType(v)}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="income">income</SelectItem>
+            <SelectItem value="expense">expense</SelectItem>
+            <SelectItem value="transfer">transfer</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div>
+        <Label>Amount</Label>
+        <Input type="number" value={amount} onChange={e=> setAmount(Number(e.target.value)||0)} />
+      </div>
+      <div>
+        <Label>Label</Label>
+        <Input value={label} onChange={e=> setLabel(e.target.value)} />
+      </div>
+      <div>
+        <Label>Date</Label>
+        <Input type="date" value={date} onChange={e=> setDate(e.target.value)} />
+      </div>
+      {type!== 'transfer' ? (
+        <div>
+          <Label>Account</Label>
+          <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : (
+        <>
+          <div>
+            <Label>From</Label>
+            <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>To</Label>
+            <Select value={to} onValueChange={(v:any)=> setTo(v)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </>
+      )}
+      <div className="md:ml-auto">
+        <Button onClick={()=>{
+          const payload: Partial<OneOff> = { type, amount, label: label||'One‑off', date }
+          if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
+          onAdd(payload)
+          setAmount(0); setLabel('')
+        }}>Add</Button>
+      </div>
+    </div>
+  )
+}
+
+// --- Planned creator ---
+function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
+  const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
+  const [amount, setAmount] = useState<number>(0)
+  const [label, setLabel] = useState<string>('')
+  const [startDate, setStartDate] = useState<string>(iso(new Date()))
+  const [account, setAccount] = useState<AccountId>('personal')
+  const [from, setFrom] = useState<AccountId>('personal')
+  const [to, setTo] = useState<AccountId>('shared')
+  const [recurrenceKind, setRecurrenceKind] = useState<Recurrence['kind']>('none')
+  const [dayOfWeek, setDayOfWeek] = useState<number>(0)
+  const [day, setDay] = useState<number>(27)
+  const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-7 gap-2 items-end">
+      <div>
+        <Label>Type</Label>
+        <Select value={type} onValueChange={(v:any)=> setType(v)}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="income">income</SelectItem>
+            <SelectItem value="expense">expense</SelectItem>
+            <SelectItem value="transfer">transfer</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div>
+        <Label>Amount</Label>
+        <Input type="number" value={amount} onChange={e=> setAmount(Number(e.target.value)||0)} />
+      </div>
+      <div>
+        <Label>Label</Label>
+        <Input value={label} onChange={e=> setLabel(e.target.value)} />
+      </div>
+      <div>
+        <Label>Start</Label>
+        <Input type="date" value={startDate} onChange={e=> setStartDate(e.target.value)} />
+      </div>
+      {type!== 'transfer' ? (
+        <div>
+          <Label>Account</Label>
+          <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : (
+        <>
+          <div>
+            <Label>From</Label>
+            <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>To</Label>
+            <Select value={to} onValueChange={(v:any)=> setTo(v)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </>
+      )}
+      <div>
+        <Label>Recurrence</Label>
+        <Select value={recurrenceKind} onValueChange={(v:any)=> setRecurrenceKind(v)}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">none</SelectItem>
+            <SelectItem value="weekly">weekly</SelectItem>
+            <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
+            <SelectItem value="monthly_eom">monthly_eom</SelectItem>
+            <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      {recurrenceKind==='weekly' && (
+        <div>
+          <Label>Day of week</Label>
+          <Input type="number" value={dayOfWeek} onChange={e=> setDayOfWeek(Math.min(6, Math.max(0, Number(e.target.value)||0)))} />
+        </div>
+      )}
+      {recurrenceKind==='monthly_fixed' && (
+        <div>
+          <Label>Day</Label>
+          <Input type="number" value={day} onChange={e=> setDay(Math.min(31, Math.max(1, Number(e.target.value)||1)))} />
+        </div>
+      )}
+      <div className="md:ml-auto">
+        <Button onClick={()=>{
+          const rec: Recurrence = recurrenceKind==='weekly' ? { kind:'weekly', dayOfWeek } : recurrenceKind==='monthly_fixed' ? { kind:'monthly_fixed', day } : { kind: recurrenceKind }
+          const payload: Partial<Planned> = { type, amount, label: label||'Planned', start: startDate, recurrence: rec }
+          if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
+          onAdd(payload)
+          setAmount(0); setLabel('')
+        }}>Add</Button>
+      </div>
+    </div>
+  )
+}
+
+// --- Planned editor dialog ---
+function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ item: Planned; onClose:()=>void; onDelete:()=>void; onDuplicate:()=>void; onSave:(p:Planned)=>void }){
+  const [draft, setDraft] = useState<Planned>(()=> JSON.parse(JSON.stringify(item)))
+  useEffect(()=>{ setDraft(JSON.parse(JSON.stringify(item))) }, [item?.id])
+  const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  const update = (patch: Partial<Planned>) => setDraft(d=> ({ ...d, ...patch }))
+  const setRecurrenceKind = (k: Recurrence['kind']) => update({ recurrence: { kind: k } as any })
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
+      <div className="bg-white rounded-lg shadow-lg w-[720px] max-w-full p-4">
+        <div className="flex items-center justify-between mb-2">
+          <div className="font-semibold">Edit planned</div>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={onDuplicate}>Duplicate</Button>
+            <Button size="sm" variant="outline" onClick={onDelete}>Delete</Button>
+            <Button size="sm" onClick={()=> onSave(sanitizePlanned([draft])[0])}>Save</Button>
+            <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2 items-end">
+            <div>
+              <Label>Type</Label>
+              <Select value={draft.type} onValueChange={(v:any)=> update({ type: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="income">income</SelectItem>
+                  <SelectItem value="expense">expense</SelectItem>
+                  <SelectItem value="transfer">transfer</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Amount</Label>
+              <Input type="number" value={draft.amount} onChange={e=> update({ amount: Number(e.target.value)||0 })} />
+            </div>
+            <div className="col-span-2">
+              <Label>Label</Label>
+              <Input value={draft.label} onChange={e=> update({ label: e.target.value })} />
+            </div>
+            <div>
+              <Label>Start</Label>
+              <Input type="date" value={draft.start} onChange={e=> update({ start: e.target.value })} />
+            </div>
+            <div>
+              <Label>Active</Label>
+              <Button size="sm" variant={draft.active?'secondary':'outline'} onClick={()=> update({ active: !draft.active })}>{draft.active?'On':'Off'}</Button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 items-end">
+            {draft.type!=='transfer' ? (
+              <div>
+                <Label>Account</Label>
+                <Select value={draft.account as any} onValueChange={(v:any)=> update({ account: v, from: undefined, to: undefined })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <Label>From</Label>
+                  <Select value={draft.from as any} onValueChange={(v:any)=> update({ from: v, account: undefined })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>To</Label>
+                  <Select value={draft.to as any} onValueChange={(v:any)=> update({ to: v, account: undefined })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
+            <div className="col-span-2">
+              <Label>Recurrence</Label>
+              <Select value={draft.recurrence?.kind||'none'} onValueChange={(v:any)=> setRecurrenceKind(v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">none</SelectItem>
+                  <SelectItem value="weekly">weekly</SelectItem>
+                  <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
+                  <SelectItem value="monthly_eom">monthly_eom</SelectItem>
+                  <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {draft.recurrence?.kind==='weekly' && (
+              <div className="col-span-2">
+                <Label>Day of week</Label>
+                <Input type="number" value={draft.recurrence.dayOfWeek||0} onChange={e=> update({ recurrence: { ...draft.recurrence, kind:'weekly', dayOfWeek: Math.min(6, Math.max(0, Number(e.target.value)||0)) } })} />
+              </div>
+            )}
+            {draft.recurrence?.kind==='monthly_fixed' && (
+              <div className="col-span-2">
+                <Label>Day</Label>
+                <Input type="number" value={draft.recurrence.day||1} onChange={e=> update({ recurrence: { ...draft.recurrence, kind:'monthly_fixed', day: Math.min(31, Math.max(1, Number(e.target.value)||1)) } })} />
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   )

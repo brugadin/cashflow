@@ -1,0 +1,32 @@
+// Minimal telemetry helper to centralize calls and stabilize event names.
+
+export type TelemetryEvent =
+  | { event: 'settings_changed'; settings: any }
+  | { event: 'planned_changed'; plannedCount: number }
+  | { event: 'date_range_changed'; start: string; end: string }
+  | { event: 'ui_toggle'; showCats: any; showScens: any; showInvestScens: any; showProfitTooltip: boolean }
+  | { event: 'risk_status'; minPersonal: number; overdraftLimit: number; guardrailFloor: number; riskZone: string }
+  | { event: 'oneoff_added'; o: any }
+  | { event: 'planned_added'; p: any }
+  | { event: 'preset_applied'; name: string }
+  | { event: 'main_tab_changed'; tab: string }
+  | { event: 'editor_panel_changed'; panel: string }
+  | { event: 'planned_duplicated'; id: string }
+  | { event: 'planned_edited'; id: string }
+  | { event: 'export_csv'; rows: number }
+  | { event: 'safety_fix_applied'; fix: string; [k: string]: any }
+  | { event: 'recurring_llm_proposed'; count: number }
+  | { event: 'recurring_llm_applied' }
+  | { event: 'safety_plan_generated'; actions: number }
+  | { event: 'plan_backup_downloaded' }
+  | { event: 'plan_backup_restored'; planned: number; oneOffs: number }
+
+export async function sendTelemetry(payload: TelemetryEvent) {
+  try {
+    await fetch('/api/telemetry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload as any),
+    })
+  } catch {}
+}
