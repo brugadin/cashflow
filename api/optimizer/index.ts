@@ -6,7 +6,7 @@ app.http('optimizer-simulate', {
   route: 'optimizer/simulate',
   authLevel: 'anonymous',
   handler: async (req: HttpRequest): Promise<HttpResponseInit> => {
-    const body = await req.json().catch(()=> ({} as any))
+  const body: any = await req.json().catch(()=> ({}))
     const { start, end, settings, plannedCount } = body
     const durationDays = Math.max(1, Math.ceil((new Date(end).getTime() - new Date(start).getTime()) / 86400000))
     const interactions = Math.round(plannedCount * 1.5 + durationDays * 0.3)
@@ -39,7 +39,7 @@ app.http('optimizer-suggest', {
   route: 'optimizer/suggest',
   authLevel: 'anonymous',
   handler: async (req: HttpRequest): Promise<HttpResponseInit> => {
-    const body = await req.json().catch(()=> ({} as any))
+  const body: any = await req.json().catch(()=> ({}))
     const { telemetry = [], settings = {} } = body
     try {
       const suggestions = await suggestFeatures({ telemetry, settings })
@@ -55,7 +55,7 @@ app.http('optimizer-recurring', {
   route: 'optimizer/recurring-adjustments',
   authLevel: 'anonymous',
   handler: async (req: HttpRequest): Promise<HttpResponseInit> => {
-    const body = await req.json().catch(()=> ({} as any))
+  const body: any = await req.json().catch(()=> ({}))
     const { planned = [], settings = {}, priorities = {}, riskSummary = null } = body
     try {
       const out = await suggestRecurringAdjustments({ planned, settings, priorities, riskSummary })
@@ -71,7 +71,7 @@ app.http('optimizer-safety', {
   route: 'optimizer/safety-plan',
   authLevel: 'anonymous',
   handler: async (req: HttpRequest): Promise<HttpResponseInit> => {
-    const body = await req.json().catch(()=> ({} as any))
+  const body: any = await req.json().catch(()=> ({}))
     const { days = [], planned = [], settings = {}, priorities = {} } = body
     try {
       const out = await suggestSafetyPlan({ days, planned, settings, priorities })

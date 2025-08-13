@@ -5,11 +5,13 @@ app.http('config', {
   methods: ['GET','PUT'],
   route: 'config/{key}',
   authLevel: 'anonymous',
-  handler: async (req: HttpRequest, ctx: InvocationContext): Promise<HttpResponseInit> => {
+  handler: async (req: HttpRequest, _ctx: InvocationContext): Promise<HttpResponseInit> => {
     const db = getDb()
-    const key = ctx.bindingData['key'] as string
+    // SWA functions v4: pull last segment after /config/
+    const segments = new URL(req.url).pathname.split('/')
+    const key = segments[segments.length - 1]
     if (req.method === 'PUT') {
-      const body = await req.json().catch(()=> ({} as any))
+      const body: any = await req.json().catch(()=> ({}))
       db.setConfig(key, body?.value)
       return { status: 200, jsonBody: { ok: true } }
     }

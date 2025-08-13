@@ -10,13 +10,13 @@ app.http('suggestions', {
     const url = new URL(req.url)
     const path = url.pathname
     if (req.method === 'POST' && /\/suggestions$/.test(path)) {
-      const body = await req.json().catch(()=> ({} as any))
-      db.insertSuggestion(body.kind || 'tweak', body)
+      const body: any = await req.json().catch(()=> ({}))
+      db.insertSuggestion(body?.kind || 'tweak', body)
       return { status: 200, jsonBody: { ok: true } }
     }
     if (req.method === 'PUT' && /\/suggestions\/apply$/.test(path)) {
-      const body = await req.json().catch(()=> ({} as any))
-      const { key, value } = body || {}
+      const body: any = await req.json().catch(()=> ({}))
+      const { key, value } = body || { key: undefined, value: undefined }
       if (!key) return { status: 400, jsonBody: { error: 'key required' } }
       db.setConfig(key, value)
       return { status: 200, jsonBody: { ok: true } }
