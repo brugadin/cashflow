@@ -54,6 +54,36 @@ Artifacts path: artifacts/sim/<timestamp> — includes PNGs, HTML snapshots, vid
 - Autopilot (from Admin): open /admin and click “Autopilot (vision-driven)”.
 - Vision requires OPENAI_API_KEY set in .env; otherwise, fallback info suggestion is used.
 
+## Authentication (Azure Static Web Apps + Entra ID)
+Microsoft Entra ID (Azure AD) authentication enforced via `public/staticwebapp.config.json`.
+
+Protected routes:
+- `/admin` (authenticated)
+- `/api/*` (authenticated)
+
+App settings required in the Static Web App (already referenced by config):
+- `AAD_CLIENT_ID`
+- `AAD_CLIENT_SECRET`
+
+Automated provisioning (script outline):
+```
+az ad app create \
+  --display-name cashflow-swa-auth \
+  --web-redirect-uris https://ambitious-beach-0a7bda503.2.azurestaticapps.net/.auth/login/aad/callback \
+  --enable-id-token-issuance true \
+  --sign-in-audience AzureADMyOrg
+
+APP_ID=$(az ad app list --filter "displayName eq 'cashflow-swa-auth'" --query "[0].appId" -o tsv)
+CLIENT_SECRET=$(az ad app credential reset --id $APP_ID --append --display-name "swa-ci" --years 1 --query password -o tsv)
+
+az staticwebapp appsettings set --name cashflow-swa --resource-group mealplan \
+  --setting-names AAD_CLIENT_ID=$APP_ID AAD_CLIENT_SECRET=$CLIENT_SECRET
+```
+
+Issuer locked to tenant: `https://login.microsoftonline.com/<tenant-id>/v2.0` (single-tenant). For multi-tenant, switch to `/common/` issuer and update app registration audience accordingly.
+
+Login flow: accessing `/admin` redirects to `/.auth/login/aad` and returns with SWA auth cookies.
+
 ## Next agent: how to proceed
 - Read the consolidated prompt shown in Admin, which includes:
   - Artifacts directory path with screenshots/HTML.
@@ -94,3 +124,4 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
  - [2025-08-13] Refactor: extracted src/planner/model.ts, src/planner/sim.ts, src/planner/telemetry.ts. Planner.tsx imports shared logic, and telemetry calls are centralized via sendTelemetry. README updated with module contracts and event taxonomy. — v0.5
  - [2025-08-13] Persistence: overdraft settings (limit, guardrail, auto‑protect) now saved to server config (key: planner_settings) and restored on load; they persist across sessions/devices. — v0.6
  - [2025-08-13] Decoupled balances start from view filter; simulation and KPIs (Next dip, Min personal) now derive from balances start. Updated Safety Plan LLM payload to use full projection days (balancesStart→end). Minor UI hint added near date controls. — v0.7
+ - [2025-08-13] Entra ID auth added for Static Web App: protected /admin + /api/*, AAD app registration + secret automation, single-tenant issuer configured. — v0.8
