@@ -547,7 +547,7 @@ export default function Planner(){
         <Card>
           <CardContent className="p-4 space-y-3">
             <div className="flex flex-wrap gap-2">
-              {(['planned','editor','snapshot'] as const).map(t => (
+              {(['planned','snapshot','editor'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }}>
                   {t==='planned'?'Planned':t==='editor'?'Editor':'Weekly'}
                 </Button>
@@ -839,9 +839,9 @@ export default function Planner(){
             {mainTab==='planned' && (
               <div className="">
                 <h3 className="font-semibold mb-2">Planned items overview</h3>
-          <div className="flex flex-wrap items-center gap-2 mb-2">
-            <Input className="w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
-            <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
+          <div className="flex flex-wrap items-center gap-2 mb-2 w-full">
+            <Input className="flex-1 min-w-[180px] w-full sm:w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
+            <label className="text-sm flex items-center gap-2 w-auto"><input type="checkbox" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
           </div>
           <div className="text-xs border rounded divide-y">
             {planned
@@ -853,14 +853,14 @@ export default function Planner(){
                 return [p.label, p.type, String(p.amount), dest, recurrenceSummary(p)].some(x=> String(x).toLowerCase().includes(q))
               })
               .map((p)=> (
-              <div key={p.id} className="p-2 grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-3 font-medium truncate" title={p.label}>{p.label}</div>
-                <div className="col-span-2">{p.type} · €{p.amount}</div>
-                <div className="col-span-3 text-gray-600">{recurrenceSummary(p)}</div>
-                <div className="col-span-2 text-gray-600 truncate" title={p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}>
+              <div key={p.id} className="p-2 flex flex-col gap-1 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
+                <div className="font-medium truncate sm:col-span-3" title={p.label}>{p.label}</div>
+                <div className="text-gray-700 text-sm sm:col-span-2">{p.type} · €{p.amount}</div>
+                <div className="text-gray-600 text-xs sm:text-sm sm:col-span-3">{recurrenceSummary(p)}</div>
+                <div className="text-gray-600 truncate text-xs sm:text-sm sm:col-span-2" title={p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}>
                   {p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}
                 </div>
-                <div className="col-span-2 flex gap-2 justify-end">
+                <div className="flex flex-wrap gap-2 pt-1 sm:pt-0 sm:col-span-2 sm:justify-end">
                   <Button size="sm" variant="outline" onClick={()=> setEditPlanned(p)}>Edit</Button>
                   <Button size="sm" variant={p.active?'secondary':'outline'} onClick={()=> setPlanned(curr=> curr.map(x=> x.id===p.id ? { ...x, active: !x.active } : x))}>{p.active?'Active':'Off'}</Button>
                   <Button size="sm" variant="outline" onClick={()=> removePlanned(p.id)}>Remove</Button>
