@@ -32,10 +32,14 @@ export async function runUISimulation(opts?: { baseUrl?: string; outDir?: string
   ensureDir(outDir)
 
   const browser = await chromium.launch({ headless: true })
-  const ctx = await browser.newContext({
-    viewport: { width: 1366, height: 900 },
-    recordVideo: { dir: outDir },
-  })
+
+  // helper to interact with main tabs
+  async function clickMainTab(page: Page, name: 'Safety'|'Editor'|'Settings'|'Planned'|'Weekly'){
+    await page.getByRole('button', { name }).first().click({ timeout: 1500 }).catch(()=>{})
+  }
+
+  // Desktop/tablet flow
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, recordVideo: { dir: outDir } })
   await ctx.tracing.start({ screenshots: true, snapshots: true, sources: true })
   const page = await ctx.newPage()
 
@@ -94,17 +98,8 @@ export async function runUISimulation(opts?: { baseUrl?: string; outDir?: string
   await safeClick(page, 'label:has-text("Profits in tooltip") input')
   screenshots.push(await snap(page, outDir, 'planner-after-clicks'))
 
-  // Scroll to forms and try to add a small one-off and a planned item
-  await page.evaluate(()=> window.scrollTo(0, document.body.scrollHeight))
-  // Add one-off: small grocery expense today
-  try{
-    await page.getByText('Add one‑off', { exact: false }).scrollIntoViewIfNeeded({ timeout: 1000 })
-    const amountInput = page.locator('text=Add one‑off').locator('xpath=..').locator('input[type="number"]').first()
-    await amountInput.fill('45')
-    const labelInput = page.locator('text=Add one‑off').locator('xpath=..').locator('input:not([type])').first()
-    await labelInput.fill('Groceries (one-off)')
-    await page.getByRole('button', { name: 'Add one‑off' }).click({ timeout: 1500 })
-  }catch{}
+  // Explicitly test main tabs and their functionality
+  await clickMainTab(page, 'Safety')
 
   // Try LLM recurring adjustments if Safety advisor (risk) is shown
   try{
@@ -127,14 +122,27 @@ export async function runUISimulation(opts?: { baseUrl?: string; outDir?: string
   screenshots.push(await snap(page, outDir, 'planner-after-llm-safety-plan'))
   }catch{}
 
-  // Add planned: small gym subscription monthly on 15th
+  // Editor tab: add one-off and a planned recurring item
+  await clickMainTab(page, 'Editor')
+  await page.evaluate(()=> window.scrollTo(0, document.body.scrollHeight)).catch(()=>{})
   try{
+    // switch to One‑off panel
+    await page.getByRole('button', { name: 'One‑off' }).first().click({ timeout: 1000 }).catch(()=>{})
+    await page.getByText('Add one‑off', { exact: false }).scrollIntoViewIfNeeded({ timeout: 1000 })
+    const amountInput = page.locator('text=Add one‑off').locator('xpath=..').locator('input[type="number"]').first()
+    await amountInput.fill('45')
+    const labelInput = page.locator('text=Add one‑off').locator('xpath=..').locator('input:not([type])').first()
+    await labelInput.fill('Groceries (one-off)')
+    await page.getByRole('button', { name: 'Add one‑off' }).click({ timeout: 1500 })
+  }catch{}
+  try{
+    // switch to Recurring panel
+    await page.getByRole('button', { name: 'Recurring' }).first().click({ timeout: 1000 }).catch(()=>{})
     await page.getByText('Add planned (recurring)', { exact: false }).scrollIntoViewIfNeeded({ timeout: 1000 })
     const amountInput2 = page.locator('text=Add planned (recurring)').locator('xpath=..').locator('input[type="number"]').first()
     await amountInput2.fill('50')
     const labelInput2 = page.locator('text=Add planned (recurring)').locator('xpath=..').locator('input:not([type])').first()
     await labelInput2.fill('Gym subscription')
-    // Set recurrence to monthly (day) and day=15 if possible
     await page.getByText('Recurrence', { exact: false }).first().scrollIntoViewIfNeeded({ timeout: 500 })
     await page.getByRole('combobox').filter({ hasText: /monthly/ }).first().click({ timeout: 1000 }).catch(()=>{})
     await page.getByRole('option').getByText('monthly (day)').click({ timeout: 1000 }).catch(()=>{})
@@ -142,6 +150,26 @@ export async function runUISimulation(opts?: { baseUrl?: string; outDir?: string
     await dayInput.fill('15').catch(()=>{})
     await page.getByRole('button', { name: 'Add planned' }).click({ timeout: 1500 })
   }catch{}
+
+  // Settings tab: toggle stagger or auto-protect
+  await clickMainTab(page, 'Settings')
+  try{
+    const staggerRow = page.getByText('Stagger post‑salary debits', { exact: false }).locator('xpath=..')
+    await staggerRow.locator('button').first().click({ timeout: 1000 }).catch(()=>{})
+  }catch{}
+  try{
+    const autoRow = page.getByText('Auto‑protect overdraft', { exact: false }).locator('xpath=..')
+    await autoRow.locator('button').first().click({ timeout: 1000 }).catch(()=>{})
+  }catch{}
+
+  // Planned tab: filter Active only
+  await clickMainTab(page, 'Planned')
+  await safeClick(page, 'label:has-text("Active only") input')
+  screenshots.push(await snap(page, outDir, 'planner-planned-overview'))
+
+  // Weekly tab: snapshot
+  await clickMainTab(page, 'Weekly')
+  screenshots.push(await snap(page, outDir, 'planner-weekly'))
 
   // Navigate to Admin
   await page.goto(baseUrl + '/admin')
@@ -164,6 +192,36 @@ export async function runUISimulation(opts?: { baseUrl?: string; outDir?: string
   try { await ctx.tracing.stop({ path: tracePath }) } catch {}
   try { await page.close() } catch {}
   try { await ctx.close() } catch {}
+
+  // Mobile flow
+  const ctxM = await browser.newContext({ viewport: { width: 375, height: 800 }, recordVideo: { dir: outDir } })
+  await ctxM.tracing.start({ screenshots: true, snapshots: true, sources: true })
+  const m = await ctxM.newPage()
+  await m.goto(baseUrl + '/')
+  await m.waitForLoadState('domcontentloaded')
+  screenshots.push(await snap(m, outDir, 'planner-home-mobile', true))
+  htmlSnippets.push({ url: m.url(), file: await dumpHTML(m, outDir, 'planner-home-mobile.html') })
+  // Mobile chart tabs
+  await safeClick(m, 'button:has-text("Projection")')
+  await safeClick(m, 'button:has-text("Balances")')
+  await safeClick(m, 'button:has-text("Projection")')
+  // Main tabs click-through
+  await clickMainTab(m, 'Safety')
+  await clickMainTab(m, 'Editor')
+  // Minimal interactions: switch Editor sub-panels
+  await safeClick(m, 'button:has-text("Balances")')
+  await safeClick(m, 'button:has-text("One‑off")')
+  await safeClick(m, 'button:has-text("Recurring")')
+  await clickMainTab(m, 'Settings')
+  await clickMainTab(m, 'Planned')
+  await safeClick(m, 'label:has-text("Active only") input')
+  await clickMainTab(m, 'Weekly')
+  screenshots.push(await snap(m, outDir, 'planner-after-clicks-mobile'))
+  const tracePathM = path.join(outDir, 'trace-mobile.zip')
+  try { await ctxM.tracing.stop({ path: tracePathM }) } catch {}
+  try { await m.close() } catch {}
+  try { await ctxM.close() } catch {}
+
   try { await browser.close() } catch {}
 
   return { outDir, baseUrl, screenshots, htmlSnippets }

@@ -438,10 +438,7 @@ export default function Planner(){
   const [showLegend, setShowLegend] = useState<boolean>(false)
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
-  const [showQuickStart, setShowQuickStart] = useState<boolean>(()=>{
-    try { return localStorage.getItem('planner_quickstart_dismissed') ? false : true } catch { return true }
-  })
-  const [mainTab, setMainTab] = useState<'safety'|'editor'|'settings'|'planned'|'snapshot'|'guide'>('safety')
+  const [mainTab, setMainTab] = useState<'safety'|'editor'|'settings'|'planned'|'snapshot'>('safety')
   const [chartTab, setChartTab] = useState<'projection'|'balances'>('projection')
 
   useEffect(()=>{ localStorage.removeItem('planner_accounts') }, [])
@@ -736,9 +733,9 @@ export default function Planner(){
         <Card>
           <CardContent className="p-4 space-y-3">
             <div className="flex flex-wrap gap-2">
-              {(['safety','editor','settings','planned','snapshot','guide'] as const).map(t => (
+              {(['safety','editor','settings','planned','snapshot'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'main_tab_changed', tab:t })}).catch(()=>{}) }}>
-                  {t==='safety'?'Safety':t==='editor'?'Editor':t==='settings'?'Settings':t==='planned'?'Planned':t==='snapshot'?'Weekly': 'Guide'}
+                  {t==='safety'?'Safety':t==='editor'?'Editor':t==='settings'?'Settings':t==='planned'?'Planned':'Weekly'}
                 </Button>
               ))}
             </div>
@@ -1077,28 +1074,7 @@ export default function Planner(){
               </div>
             )}
 
-            {/* GUIDE TAB */}
-            {mainTab==='guide' && (
-              <div className="space-y-2">
-                <h3 className="font-semibold">Quick start</h3>
-                {showQuickStart ? (
-                  <>
-                    <ol className="list-decimal ml-5 text-sm space-y-1">
-                      <li>Pick your planning dates above.</li>
-                      <li>Enter starting balances in Editor → Balances.</li>
-                      <li>Add key recurring items in Editor → Recurring.</li>
-                      <li>Review the projection; use Safety advisor if risk appears.</li>
-                      <li>Optional: export CSV or adjust advanced visibility.</li>
-                    </ol>
-                    <div>
-                      <Button size="sm" variant="outline" onClick={()=>{ setShowQuickStart(false); try{ localStorage.setItem('planner_quickstart_dismissed','1') }catch{}; fetch('/api/telemetry',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'quickstart_dismissed' })}).catch(()=>{}) }}>Dismiss</Button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-sm text-gray-600">You can re-open this guide anytime. Use the Editor tab to manage balances and plans.</div>
-                )}
-              </div>
-            )}
+            
 
           </CardContent>
         </Card>
