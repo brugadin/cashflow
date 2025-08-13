@@ -1,7 +1,0 @@
-HTTP/1.1 302 Found
-Date: Wed, 13 Aug 2025 18:03:21 GMT
-Cache-Control: no-store
-Location: /.auth/login
-X-Frame-Options: DENY
-X-Content-Type-Options: nosniff
-
