@@ -463,6 +463,60 @@ export default function Planner(){
   const [applyPreview, setApplyPreview] = useState<boolean>(false)
   const [safetyPlan, setSafetyPlan] = useState<{ summary:string; rationale:string; actions:any[] }|null>(null)
   const [planPreview, setPlanPreview] = useState<boolean>(false)
+  const exportPlanJson = () => {
+    const backup = {
+      version: 'tacp.v2',
+      exportedAt: new Date().toISOString(),
+      accounts,
+      planned: sanitizePlanned(planned),
+      oneOffs,
+      settings: ensureSettings(settings),
+      goals: goals || [],
+    }
+    const json = '\uFEFF' + JSON.stringify(backup, null, 2)
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    const dt = new Date().toISOString().slice(0,10)
+    a.href = url; a.download = `cashflow-plan-${dt}.json`; a.click()
+    URL.revokeObjectURL(url)
+    fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'plan_backup_downloaded' })}).catch(()=>{})
+  }
+  const restorePlanFromFile = () => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = 'application/json,.json'
+    input.onchange = () => {
+      const file = input.files?.[0]
+      if (!file) return
+      const reader = new FileReader()
+      reader.onload = () => {
+        try{
+          const parsed = JSON.parse(String(reader.result||'{}')) || {}
+          // permissive shape support
+          const nextAccounts = parsed.accounts ?? accounts
+          const nextPlanned = parsed.planned ? sanitizePlanned(parsed.planned) : planned
+          const nextOneOffs = Array.isArray(parsed.oneOffs) ? parsed.oneOffs : oneOffs
+          const nextSettings = parsed.settings ? ensureSettings(parsed.settings) : settings
+          const nextGoals = Array.isArray(parsed.goals) ? parsed.goals : goals
+          setAccounts(nextAccounts)
+          setPlanned(nextPlanned)
+          setOneOffs(nextOneOffs)
+          setSettings(nextSettings)
+          try{
+            localStorage.setItem('tacp.v2.goals', JSON.stringify(nextGoals))
+            setGoals(nextGoals)
+          }catch{}
+          fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'plan_backup_restored', planned: nextPlanned.length, oneOffs: nextOneOffs.length })}).catch(()=>{})
+          alert('Plan restored successfully.')
+        }catch(err){
+          alert('Failed to restore: invalid JSON file.')
+        }
+      }
+      reader.readAsText(file)
+    }
+    input.click()
+  }
 
   // UI simplification states
   const [panel, setPanel] = useState<'balances'|'oneoff'|'recurring'|'goals'>('balances')
@@ -1123,6 +1177,16 @@ export default function Planner(){
                 <div className="text-xs text-gray-500 mt-1">Invest growth overlays are controlled from the chart header.</div>
               </div>
                 </details>
+                <div className="mt-4 border-t pt-3">
+                  <h4 className="font-semibold">Backup & Restore</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center mt-2">
+                    <div className="sm:col-span-2 text-sm text-gray-600">Download your plan as JSON or restore from a previous backup.</div>
+                    <div className="flex gap-2 sm:justify-end">
+                      <Button size="sm" variant="outline" onClick={exportPlanJson}>Download JSON</Button>
+                      <Button size="sm" onClick={restorePlanFromFile}>Restore from JSON</Button>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
