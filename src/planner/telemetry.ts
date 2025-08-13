@@ -4,7 +4,7 @@ export type TelemetryEvent =
   | { event: 'settings_changed'; settings: any }
   | { event: 'planned_changed'; plannedCount: number }
   | { event: 'date_range_changed'; start: string; end: string }
-  | { event: 'ui_toggle'; showCats: any; showScens: any; showInvestScens: any; showProfitTooltip: boolean }
+  | { event: 'ui_toggle'; showCats: any; showScens: any }
   | { event: 'risk_status'; minPersonal: number; overdraftLimit: number; guardrailFloor: number; riskZone: string }
   | { event: 'oneoff_added'; o: any }
   | { event: 'planned_added'; p: any }
@@ -13,7 +13,6 @@ export type TelemetryEvent =
   | { event: 'editor_panel_changed'; panel: string }
   | { event: 'planned_duplicated'; id: string }
   | { event: 'planned_edited'; id: string }
-  | { event: 'export_csv'; rows: number }
   | { event: 'safety_fix_applied'; fix: string; [k: string]: any }
   | { event: 'recurring_llm_proposed'; count: number }
   | { event: 'recurring_llm_applied' }

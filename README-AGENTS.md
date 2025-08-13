@@ -80,7 +80,7 @@ Artifacts path: artifacts/sim/<timestamp> — includes PNGs, HTML snapshots, vid
   - Event taxonomy (add here if you add new ones):
     settings_changed, planned_changed, date_range_changed, ui_toggle, risk_status,
     oneoff_added, planned_added, preset_applied, main_tab_changed, editor_panel_changed,
-    planned_duplicated, planned_edited, export_csv, safety_fix_applied,
+  planned_duplicated, planned_edited, safety_fix_applied,
     recurring_llm_proposed, recurring_llm_applied, safety_plan_generated,
     plan_backup_downloaded, plan_backup_restored.
 

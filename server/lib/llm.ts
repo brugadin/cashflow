@@ -68,8 +68,6 @@ function normalizeSuggestion(s: any): Suggestion | null {
 
 function heuristicSuggestions({ telemetry, settings }: { telemetry: any[]; settings: any }): Suggestion[] {
   const seenRisk = telemetry.some((t: any) => t.event === 'risk_status' && t.riskZone !== 'ok')
-  const toggles = telemetry.filter((t: any) => t.event === 'ui_toggle').slice(-5)
-  const frequentOverlayUse = toggles.some((t: any) => t.showInvestScens?.base || t.showInvestScens?.bull || t.showInvestScens?.bear)
   const suggestions: Suggestion[] = []
 
   if (seenRisk) {
@@ -81,15 +79,7 @@ function heuristicSuggestions({ telemetry, settings }: { telemetry: any[]; setti
       configPatch: { autoTrimEtf: true, trimLookbackDays: 7 },
     })
   }
-  if (frequentOverlayUse) {
-    suggestions.push({
-      type: 'ux',
-      title: 'Sticky investing overlays',
-      detail: 'Keep the last selected Invest overlays on refresh and add a hover help explaining base/bull/bear overlays.',
-      configKey: 'planner_ui_defaults',
-      configPatch: { showInvestScens: { base: true, bull: true } },
-    })
-  }
+  // overlays toggles removed in UI; no longer suggest overlay-specific UX
   if (!suggestions.length) {
     suggestions.push({ type: 'info', title: 'No issues detected', detail: 'The current settings and usage look healthy. Consider scenario notes and saved presets.' })
   }

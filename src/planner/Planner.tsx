@@ -4,8 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
-import { Download } from 'lucide-react'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 import {
@@ -22,7 +21,6 @@ import {
   addMonths,
   iso,
   fmtEUR,
-  buildCsv,
   recurrenceSummary,
   Recurrence,
 } from '@/planner/model'
@@ -41,9 +39,6 @@ const COLORS = {
   ai: { base: '#7e22ce', bull: '#a855f7', bear: '#581c87' },
   tech: { base: '#2563eb', bull: '#60a5fa', bear: '#1e3a8a' },
   global: { base: '#16a34a', bull: '#86efac', bear: '#14532d' },
-  investBase: '#1f2937',
-  investBull: '#374151',
-  investBear: '#9ca3af',
 } as const
 
 const PIE_COLORS: Record<string, string> = {
@@ -116,14 +111,6 @@ export default function Planner(){
     const saved = localStorage.getItem('planner_showScens')
     return saved ? JSON.parse(saved) : { bear:false, base:true, bull:true }
   })
-  const [showInvestScens, setShowInvestScens] = useState(()=>{
-    const saved = localStorage.getItem('planner_showInvestScens')
-    return saved ? JSON.parse(saved) : { bear:false, base:false, bull:false }
-  })
-  const [showProfitTooltip, setShowProfitTooltip] = useState(()=>{
-    const saved = localStorage.getItem('planner_showProfitTooltip')
-    return saved ? JSON.parse(saved) : false
-  })
   const [priorities, setPriorities] = useState<{ reduceWants:boolean; smoothEOM:boolean; keepETF:boolean }>(()=>{
     const saved = localStorage.getItem('planner_priorities')
     return saved ? JSON.parse(saved) : { reduceWants: true, smoothEOM: true, keepETF: true }
@@ -190,7 +177,6 @@ export default function Planner(){
 
   // UI simplification states
   const [panel, setPanel] = useState<'balances'|'oneoff'|'recurring'|'goals'>('balances')
-  const [showLegend, setShowLegend] = useState<boolean>(false)
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
   const [mainTab, setMainTab] = useState<'safety'|'editor'|'settings'|'planned'|'snapshot'>((()=>{
@@ -236,13 +222,11 @@ export default function Planner(){
         setSettings((s)=> ensureSettings({ ...s, ...res.value }))
       }
     }).catch(()=>{})
-    fetch('/api/config/planner_ui_defaults').then(r=>r.json()).then((res)=>{
+  fetch('/api/config/planner_ui_defaults').then(r=>r.json()).then((res)=>{
       if (res && res.value){
         const v = res.value || {}
         if (v.showCats) setShowCats((s)=> ({ ...s, ...v.showCats }))
         if (v.showScens) setShowScens((s)=> ({ ...s, ...v.showScens }))
-        if (v.showInvestScens) setShowInvestScens((s)=> ({ ...s, ...v.showInvestScens }))
-        if (typeof v.showProfitTooltip === 'boolean') setShowProfitTooltip(v.showProfitTooltip)
       }
     }).catch(()=>{})
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,9 +258,6 @@ export default function Planner(){
   }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
   useEffect(()=>{ localStorage.setItem('planner_showCats', JSON.stringify(showCats)) }, [showCats])
   useEffect(()=>{ localStorage.setItem('planner_showScens', JSON.stringify(showScens)) }, [showScens])
-  useEffect(()=>{ localStorage.setItem('planner_showInvestScens', JSON.stringify(showInvestScens)) }, [showInvestScens])
-  useEffect(()=>{ localStorage.setItem('planner_showProfitTooltip', JSON.stringify(showProfitTooltip)) }, [showProfitTooltip])
-  useEffect(()=>{ localStorage.setItem('planner_priorities', JSON.stringify(priorities)) }, [priorities])
 
   const projection = useMemo(()=> simulate(accounts, planned, oneOffs, new Date(start), new Date(end), settings), [accounts, planned, oneOffs, start, end, settings])
 
@@ -330,8 +311,8 @@ export default function Planner(){
     sendTelemetry({ event:'date_range_changed', start, end })
   }, [start, end])
   useEffect(()=>{
-    sendTelemetry({ event:'ui_toggle', showCats, showScens, showInvestScens, showProfitTooltip })
-  }, [showCats, showScens, showInvestScens, showProfitTooltip])
+    sendTelemetry({ event:'ui_toggle', showCats, showScens })
+  }, [showCats, showScens])
 
   // Post current risk zone for analysis
   useEffect(()=>{
@@ -363,7 +344,6 @@ export default function Planner(){
     try { return goalIsOnTrack(g, start, accounts) !== false } catch { return true }
   }).length
   const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
-  const riskColor = minPersonal < settings.overdraftLimit ? 'text-red-600' : minPersonal < settings.guardrailFloor ? 'text-amber-600' : 'text-emerald-700'
   const showSafety = minPersonal < settings.overdraftLimit
 
   const allocSum = settings.alloc.ai + settings.alloc.tech + settings.alloc.global
@@ -373,15 +353,12 @@ export default function Planner(){
     if (name==='minimal'){
       setShowCats({ai:false, tech:false, global:false})
       setShowScens({bear:false, base:false, bull:false})
-      setShowInvestScens({bear:false, base:false, bull:false})
     } else if (name==='investing'){
       setShowCats({ai:false, tech:false, global:false})
       setShowScens({bear:false, base:true, bull:true})
-      setShowInvestScens({bear:false, base:true, bull:false})
     } else {
       setShowCats({ai:true, tech:true, global:true})
       setShowScens({bear:true, base:true, bull:true})
-      setShowInvestScens({bear:true, base:true, bull:true})
     }
   sendTelemetry({ event:'preset_applied', name })
   }
@@ -409,22 +386,6 @@ export default function Planner(){
               onClick={()=>{ const s = new Date(start); const e = addMonths(s, 12); setEnd(iso(e)) }}>12m</Button>
           </div>
           <div className="hidden md:block w-px h-6 bg-gray-200 mx-1" />
-          {/* Quick toggles in sticky header */}
-          <div className="text-xs flex items-center gap-2" title="Invest growth overlays">
-            <span className="opacity-70">Overlays:</span>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.base} onChange={e=>setShowInvestScens(s=>({...s, base:e.target.checked}))}/> Base</label>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.bull} onChange={e=>setShowInvestScens(s=>({...s, bull:e.target.checked}))}/> Bull</label>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={showInvestScens.bear} onChange={e=>setShowInvestScens(s=>({...s, bear:e.target.checked}))}/> Bear</label>
-            <label className="flex items-center gap-1" title="Show legend under chart">
-              <input type="checkbox" checked={showLegend} onChange={e=>setShowLegend(e.target.checked)} /> Legend
-            </label>
-            <label className="flex items-center gap-1" title="Show profit lines in tooltip">
-              <input type="checkbox" checked={showProfitTooltip} onChange={e=>setShowProfitTooltip(e.target.checked)} /> Profits tooltip
-            </label>
-          </div>
-          <ExportCSVButton rows={chartData} />
-          <div className="hidden md:block w-px h-6 bg-gray-200 mx-1" />
-          <Button variant="outline" onClick={resetAll}>Reset</Button>
           {/* Preset dropdown for fewer buttons */}
           <div className="flex items-center gap-2 text-xs">
             <span className="opacity-70">Preset:</span>
@@ -465,22 +426,12 @@ export default function Planner(){
                     <LineChart data={chartData} margin={{ left: 12, right: 12, top: 10, bottom: 10 }}>
                       <XAxis dataKey="date" hide/>
                       <YAxis />
-                      <Tooltip content={<CompactTooltip includeProfits={showProfitTooltip} />} />
-                      {showLegend && <Legend />}
+                      <Tooltip content={<CompactTooltip />} />
                       <ReferenceLine y={settings.overdraftLimit} strokeDasharray="3 3" label="Overdraft" />
                       <ReferenceLine y={settings.guardrailFloor} strokeDasharray="3 3" label="Guardrail" />
                       <Line type="monotone" dataKey="personal" name="Personal" dot={false} strokeWidth={2} />
                       <Line type="monotone" dataKey="shared" name="Shared" dot={false} strokeWidth={2} />
                       <Line type="monotone" dataKey="invest" name="Invest (contrib only)" dot={false} strokeWidth={2} />
-                      {showInvestScens.base && (
-                        <Line type="monotone" dataKey="invest_base" name="Invest overlay (base)" dot={false} stroke={COLORS.investBase} strokeDasharray="4 2" strokeOpacity={0.7} />
-                      )}
-                      {showInvestScens.bull && (
-                        <Line type="monotone" dataKey="invest_bull" name="Invest overlay (bull)" dot={false} stroke={COLORS.investBull} strokeOpacity={0.7} />
-                      )}
-                      {showInvestScens.bear && (
-                        <Line type="monotone" dataKey="invest_bear" name="Invest overlay (bear)" dot={false} stroke={COLORS.investBear} strokeDasharray="6 3" strokeOpacity={0.7} />
-                      )}
                       {showCats.ai && showScens.base && (
                         <Line type="monotone" dataKey="ai_base_profit" name="AI base profit" dot={false} stroke={COLORS.ai.base} />
                       )}
@@ -530,15 +481,14 @@ export default function Planner(){
                         innerRadius={60}
                         outerRadius={90}
                         paddingAngle={1}
+                        label={false}
                         labelLine={false}
-                        label={({ name, percent }: any) => `${name} ${(percent*100).toFixed(0)}%`}
                       >
                         {endBalancesData.map((entry, index) => (
                           <Cell key={`cell-${entry.key}-${index}`} fill={entry.color} />
                         ))}
                       </Pie>
                       <Tooltip formatter={(v:any, n:any)=> [fmtEUR(Number(v)), n]} />
-                      <Legend />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -861,7 +811,7 @@ export default function Planner(){
                     <input type="checkbox" checked={showScens.bull} onChange={e=>setShowScens(s=>({...s, bull:e.target.checked}))} /> Bull
                   </div>
                 </div>
-                <div className="text-xs text-gray-500 mt-1">Invest growth overlays are controlled from the chart header.</div>
+                {/* overlays removed */}
               </div>
                 </details>
                 <div className="mt-4 border-t pt-3">
@@ -1007,26 +957,11 @@ export default function Planner(){
   )
 }
 
-function ExportCSVButton({ rows }:{ rows:any[] }){
-  return (
-    <Button variant="outline" onClick={()=>{
-      if (!rows || rows.length===0) return
-      const csv = '\uFEFF' + buildCsv(rows)
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url; a.download = 'projection.csv'; a.click()
-      URL.revokeObjectURL(url)
-      sendTelemetry({ event: 'export_csv', rows: rows.length })
-    }}><Download className="w-4 h-4 mr-2"/>Export CSV</Button>
-  )
-}
-
-function CompactTooltip({ active, payload, label, includeProfits=false }: any){
+function CompactTooltip({ active, payload, label }: any){
   if (!active || !payload || payload.length===0) return null
   const rows = payload
     .filter((p:any)=> p && p.value != null && isFinite(p.value))
-    .filter((p:any)=> includeProfits ? true : !(String(p.name).toLowerCase().includes('profit')))
+    .filter((p:any)=> !(String(p.name).toLowerCase().includes('profit')))
     .map((p:any)=> ({ name: String(p.name), value: Number(p.value), color: p.stroke || '#000' }))
   const seen = new Set<string>()
   const uniq = rows.filter(r=>{ if (seen.has(r.name)) return false; seen.add(r.name); return true })

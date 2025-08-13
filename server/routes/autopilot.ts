@@ -77,7 +77,7 @@ function buildAgentPrompt(input: { baseUrl: string; outDir: string; screenshots:
     '- Ensure quick date presets (3/6/12m) are present and visible near the date inputs.',
     '- Ensure invest overlay toggles (Base/Bull/Bear) exist in the Projection header section.',
     '- Provide forms for Adding One‑off and Planned (recurring) items, and a Planned items overview (toggle active/remove).',
-    '- Confirm telemetry events still fire: settings_changed, planned_changed, date_range_changed, ui_toggle, risk_status, oneoff_added, planned_added, export_csv, preset_applied.',
+  '- Confirm telemetry events still fire: settings_changed, planned_changed, date_range_changed, ui_toggle, risk_status, oneoff_added, planned_added, preset_applied.',
     '',
     'Test flow for the next headless run:',
     `1) Set the date range to ${input.months} months via quick preset.

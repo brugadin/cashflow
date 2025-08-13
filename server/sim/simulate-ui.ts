@@ -85,15 +85,9 @@ export async function runUISimulation(opts?: { baseUrl?: string; outDir?: string
     await page.getByRole('button', { name: label }).first().click({ timeout: 1500 })
   }catch{}
 
-  // Try some interactions: toggle charts/overlays and tooltip
+  // Try some interactions: toggle settings and tooltip
   await safeClick(page, 'button:has-text("Export")')
   await safeClick(page, 'button:has-text("Settings")')
-  await safeClick(page, 'button:has-text("Overlays")')
-  // Invest overlays quick toggles in header (Base/Bull/Bear)
-  await safeClick(page, 'label:has-text("Invest overlays:")')
-  await safeClick(page, 'label:has-text("Base") input')
-  await safeClick(page, 'label:has-text("Bull") input')
-  await safeClick(page, 'label:has-text("Bear") input')
   // Profits in tooltip
   await safeClick(page, 'label:has-text("Profits in tooltip") input')
   screenshots.push(await snap(page, outDir, 'planner-after-clicks'))
