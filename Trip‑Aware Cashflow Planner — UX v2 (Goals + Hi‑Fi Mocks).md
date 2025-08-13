@@ -1,4 +1,4 @@
-# Trip‑Aware Cashflow Planner — UX v2 (Goals + Hi‑Fi Mocks)
+# Cashflow Planner — UX v2 (Goals + Hi‑Fi Mocks)
 
 > Goal: Fund trips & long‑term investing while **never dipping below guardrail**. Make risks obvious and fixes one‑click.
 

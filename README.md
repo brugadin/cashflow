@@ -1,4 +1,4 @@
-# Trip‑Aware Cashflow Planner
+# Cashflow Planner
 
 - React + Vite frontend with your Planner
 - Express backend for telemetry, config, and AI suggestions (LLM-enabled)

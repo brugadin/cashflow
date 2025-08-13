@@ -252,6 +252,26 @@ export default function Planner(){
   useEffect(()=>{ localStorage.setItem('planner_planned', JSON.stringify(sanitizePlanned(planned))) }, [planned])
   useEffect(()=>{ localStorage.setItem('planner_oneoffs', JSON.stringify(oneOffs)) }, [oneOffs])
   useEffect(()=>{ localStorage.setItem('planner_settings', JSON.stringify(ensureSettings(settings))); localStorage.setItem('tacp.v2.settings', JSON.stringify(ensureSettings(settings))) }, [settings])
+  // Persist overdraft settings server-side so they survive devices/sessions
+  useEffect(()=>{
+    const payload = {
+      overdraftLimit: settings.overdraftLimit,
+      guardrailFloor: settings.guardrailFloor,
+      autoProtectFloor: settings.autoProtectFloor,
+    }
+    const ctrl = new AbortController()
+    const t = setTimeout(()=>{
+      try{
+        fetch('/api/config/planner_settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value: payload }),
+          signal: ctrl.signal,
+        }).catch(()=>{})
+      }catch{}
+    }, 300)
+    return ()=>{ clearTimeout(t); ctrl.abort() }
+  }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
   useEffect(()=>{ localStorage.setItem('planner_showCats', JSON.stringify(showCats)) }, [showCats])
   useEffect(()=>{ localStorage.setItem('planner_showScens', JSON.stringify(showScens)) }, [showScens])
   useEffect(()=>{ localStorage.setItem('planner_showInvestScens', JSON.stringify(showInvestScens)) }, [showInvestScens])
@@ -369,13 +389,12 @@ export default function Planner(){
   return (
     <div className="min-h-screen bg-white text-gray-900 p-4 md:p-6 grid gap-6">
       <div className="sticky top-0 z-10 bg-white/90 backdrop-blur flex flex-col md:flex-row md:items-center md:justify-between gap-3 py-2 border-b">
-        <h1 className="text-2xl font-semibold">Trip‑Aware Cashflow Planner</h1>
+        <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
         <div className="flex flex-wrap items-center gap-2">
           {/* KPI bar */}
           <div className="hidden md:flex items-center gap-2 mr-3 text-xs">
             <Chip label={`Next dip: ${nextDip||'—'}`} tone={nextDip? 'warn':'ok'} />
             <Chip label={`Min personal: ${fmtEUR(minPersonal)} ${minDate? '('+minDate+')':''}`} tone={minPersonal<settings.overdraftLimit? 'risk' : minPersonal<settings.guardrailFloor? 'warn' : 'ok'} />
-            {nextDip && <Button size="sm" onClick={()=> setMainTab('safety')}>Protect next dip</Button>}
           </div>
           {/* existing controls */}
           <Input type="date" value={start} onChange={e=>setStart(e.target.value)} className="w-36" />
