@@ -12,11 +12,6 @@
   },
   "routes": [
     {
-      "route": "/.auth/*",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
-    },
-    {
       "route": "/api/health",
       "allowedRoles": ["anonymous"],
       "statusCode": 200
