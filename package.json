@@ -4,15 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-  "dev": "concurrently \"vite\" \"npm:server\"",
-  "build": "vite build && tsc -p server/tsconfig.json",
-  "preview": "vite preview",
-  "server": "tsx server/index.ts",
-  "start": "tsx server/index.ts",
-  "simulate": "tsx ./scripts/simulate.ts",
-  "test": "vitest run --reporter=default",
-  "test:ui": "vitest",
-  "postinstall": "playwright install chromium"
+    "dev": "concurrently \"vite\" \"npm:server\"",
+    "build": "vite build && tsc -p server/tsconfig.json && tsc -p api/tsconfig.json",
+    "preview": "vite preview",
+    "server": "tsx server/index.ts",
+    "start": "tsx server/index.ts",
+    "simulate": "tsx ./scripts/simulate.ts",
+    "test": "vitest run --reporter=default",
+    "test:ui": "vitest",
+    "postinstall": "playwright install chromium"
   },
   "dependencies": {
   "archiver": "^7.0.1",
@@ -32,6 +32,7 @@
     "@types/node": "^20.14.10",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "@azure/functions": "^4.5.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.19",
     "concurrently": "^8.2.2",
