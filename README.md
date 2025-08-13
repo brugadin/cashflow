@@ -1,5 +1,9 @@
 # Cashflow Planner
 
+[![Deploy Static Web App](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml/badge.svg)](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml)
+
+Production (Azure Static Web Apps): https://ambitious-beach-0a7bda503.2.azurestaticapps.net
+
 - React + Vite frontend with your Planner
 - Express backend for telemetry, config, and AI suggestions (LLM-enabled)
 
@@ -51,4 +55,31 @@ Then open http://localhost:8787.
 - Port already in use: stop prior server or set `PORT` in `.env`.
 - No OpenAI key: suggestions fall back to safe heuristics.
 - Data is stored locally (JSON file). Deleting it resets telemetry/suggestions/config.
+
+## Deployment
+
+The static frontend is deployed via GitHub Actions to Azure Static Web Apps on every push to `main`.
+
+### Custom Domain (optional)
+
+1. Add a CNAME in your DNS pointing (e.g. `app.example.com`) to `ambitious-beach-0a7bda503.2.azurestaticapps.net`.
+2. In Azure CLI:
+```
+az staticwebapp hostname set --name cashflow-swa --resource-group mealplan --hostname app.example.com
+```
+3. Wait for validation + SSL.
+
+### Regenerate Deployment Token (if compromised)
+```
+az staticwebapp secrets reset-api-key --name cashflow-swa --resource-group mealplan --query properties.apiKey -o tsv
+```
+Update the GitHub secret `AZURE_STATIC_WEB_APPS_API_TOKEN` with the new value:
+```
+gh secret set AZURE_STATIC_WEB_APPS_API_TOKEN --body <NEW_TOKEN>
+```
+
+### Speeding up CI
+- Browser downloads (Playwright) are skipped in the deploy workflow.
+- If you later add tests needing browsers, remove the skip env var and add a dedicated test workflow.
+
 
