@@ -57,6 +57,10 @@ const PIE_COLORS: Record<string, string> = {
 export default function Planner(){
   const [start, setStart] = useState<string>(iso(startDefault))
   const [end, setEnd] = useState<string>(iso(endDefault))
+  // Balances have their own effective start date, independent from the filter
+  const [balancesStart, setBalancesStart] = useState<string>(()=>{
+    try{ return localStorage.getItem('planner_balances_start') || iso(startDefault) }catch{ return iso(startDefault) }
+  })
 
   // v2 migration: run once per session to map legacy keys to tacp.v2.*
   useEffect(()=>{
@@ -236,6 +240,7 @@ export default function Planner(){
   useEffect(()=>{ localStorage.setItem('planner_planned', JSON.stringify(sanitizePlanned(planned))) }, [planned])
   useEffect(()=>{ localStorage.setItem('planner_oneoffs', JSON.stringify(oneOffs)) }, [oneOffs])
   useEffect(()=>{ localStorage.setItem('planner_settings', JSON.stringify(ensureSettings(settings))); localStorage.setItem('tacp.v2.settings', JSON.stringify(ensureSettings(settings))) }, [settings])
+  useEffect(()=>{ try{ localStorage.setItem('planner_balances_start', balancesStart) }catch{} }, [balancesStart])
   // Persist overdraft settings server-side so they survive devices/sessions
   useEffect(()=>{
     const payload = {
@@ -259,23 +264,31 @@ export default function Planner(){
   useEffect(()=>{ localStorage.setItem('planner_showCats', JSON.stringify(showCats)) }, [showCats])
   useEffect(()=>{ localStorage.setItem('planner_showScens', JSON.stringify(showScens)) }, [showScens])
 
-  const projection = useMemo(()=> simulate(accounts, planned, oneOffs, new Date(start), new Date(end), settings), [accounts, planned, oneOffs, start, end, settings])
+  const projection = useMemo(()=> simulate(accounts, planned, oneOffs, new Date(balancesStart), new Date(end), settings), [accounts, planned, oneOffs, balancesStart, end, settings])
+  
+  // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
+  const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
+  const kpiProjection = useMemo(()=> simulate(accounts, planned, oneOffs, new Date(balancesStart), kpiEndDate, settings), [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings])
+
+  // Window the view to the selected filter dates for display-only components
+  const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
 
   const chartData = useMemo(()=>{
     const safeSettings = ensureSettings(settings)
     const profit = computeProfitSeries(projection.days, projection.etfInflowsByDate, safeSettings.alloc, safeSettings.returns)
-    return projection.days.map(d=> {
+    const wnd = viewDays
+    return wnd.map(d=> {
       const p = profit[d.date] || {}
       const baseProfitSum = (p.ai_base_profit||0) + (p.tech_base_profit||0) + (p.global_base_profit||0)
       const bullProfitSum = (p.ai_bull_profit||0) + (p.tech_bull_profit||0) + (p.global_bull_profit||0)
       const bearProfitSum = (p.ai_bear_profit||0) + (p.tech_bear_profit||0) + (p.global_bear_profit||0)
       return { ...d, ...p, invest_base: d.invest + baseProfitSum, invest_bull: d.invest + bullProfitSum, invest_bear: d.invest + bearProfitSum }
     })
-  }, [projection.days, projection.etfInflowsByDate, settings])
+  }, [projection.days, projection.etfInflowsByDate, settings, viewDays])
 
   const weekly = useMemo(()=>{
     const out: any[] = []
-    const days = projection.days
+    const days = viewDays
     if (!days.length) return out
     for (let idx=0; idx<days.length; idx+=7){
       const weekStart = days[idx]
@@ -293,13 +306,14 @@ export default function Planner(){
 
   // Balances at the end date for the pie chart
   const endBalancesData = useMemo(()=>{
-    const last = projection.days[projection.days.length - 1] as any
+    const windowLast = viewDays[viewDays.length - 1] as any
+    const last = (windowLast || projection.days[projection.days.length - 1]) as any
     if (!last) return [] as { key:string; name:string; value:number; color:string }[]
     const keys: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
     const rows = keys.map((k)=> ({ key: k, name: k.replace(/_/g,' '), value: Math.max(0, Number(last[k]||0)), color: PIE_COLORS[k] || '#94a3b8' }))
     // Hide tiny/zero segments
     return rows.filter(r=> r.value > 0.01)
-  }, [projection.days])
+  }, [viewDays, projection.days])
   const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
   // send lightweight telemetry on settings change and one-off additions
@@ -314,13 +328,13 @@ export default function Planner(){
     sendTelemetry({ event:'ui_toggle', showCats, showScens })
   }, [showCats, showScens])
 
-  // Post current risk zone for analysis
+  // Post current risk zone for analysis (use KPI horizon)
   useEffect(()=>{
-    const minPersonal = Math.min(...projection.days.map((d:any)=>d.personal))
-    const riskZone = minPersonal < settings.overdraftLimit ? 'overdraft' : minPersonal < settings.guardrailFloor ? 'guardrail' : 'ok'
-  sendTelemetry({ event:'risk_status', minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor, riskZone })
+    const kpiMinPersonal = Math.min(...kpiProjection.days.map((d:any)=>d.personal))
+    const riskZone = kpiMinPersonal < settings.overdraftLimit ? 'overdraft' : kpiMinPersonal < settings.guardrailFloor ? 'guardrail' : 'ok'
+    sendTelemetry({ event:'risk_status', minPersonal: kpiMinPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor, riskZone })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projection.days])
+  }, [kpiProjection.days])
 
   function addOneOff(o: Partial<OneOff>){
     const id = `oo-${Date.now()}`
@@ -336,9 +350,9 @@ export default function Planner(){
   function removeOneOff(id: string){ setOneOffs(curr=>curr.filter(x=>x.id!==id)) }
   function resetAll(){ setAccounts(defaultAccounts); setPlanned(defaultPlanned); setOneOffs([]); setSettings(defaultSettings) }
 
-  // KPI bar and banners
-  const minPersonal = Math.min(...projection.days.map(d=>d.personal))
-  const minDate = projection.days[projection.days.findIndex(d=>d.personal===minPersonal)]?.date
+  // KPI bar and banners — compute from balancesStart→+12m
+  const minPersonal = Math.min(...kpiProjection.days.map(d=>d.personal))
+  const minDate = kpiProjection.days[kpiProjection.days.findIndex(d=>d.personal===minPersonal)]?.date
   const nextDip = minPersonal < settings.guardrailFloor ? minDate : null
   const goalsOnTrack = goals.filter((g:any)=>{
     try { return goalIsOnTrack(g, start, accounts) !== false } catch { return true }
@@ -385,6 +399,7 @@ export default function Planner(){
             <Button size="sm" variant="outline" title="Set end to 12 months from start"
               onClick={()=>{ const s = new Date(start); const e = addMonths(s, 12); setEnd(iso(e)) }}>12m</Button>
           </div>
+          <div className="hidden md:block text-[11px] text-gray-500 ml-1">Balances start drives calculations; Range controls display only.</div>
           <div className="hidden md:block w-px h-6 bg-gray-200 mx-1" />
           {/* Preset dropdown for fewer buttons */}
           <div className="flex items-center gap-2 text-xs">
@@ -637,7 +652,13 @@ export default function Planner(){
                     <Button onClick={async ()=>{
                       const resp = await fetch('/api/optimizer/safety-plan', {
                         method:'POST', headers:{ 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ days: chartData.map(d=>({ date:d.date, personal:d.personal, shared:d.shared, invest:d.invest })), planned, settings, priorities })
+                        body: JSON.stringify({
+                          // Use KPI projection (balancesStart → +12m) for LLM context
+                          days: kpiProjection.days.map((d:any)=> ({ date: d.date, personal: d.personal, shared: d.shared, invest: d.invest })),
+                          planned,
+                          settings,
+                          priorities,
+                        })
                       })
                       const js = await resp.json().catch(()=>null)
                       setSafetyPlan(js || null)
@@ -839,7 +860,14 @@ export default function Planner(){
             </div>
 
             {panel==='balances' && (
-              <div className="grid grid-cols-2 gap-2">
+              <div>
+                <div className="flex items-end gap-2 mb-2">
+                  <div>
+                    <Label>Balances as of</Label>
+                    <Input type="date" value={balancesStart} onChange={e=> setBalancesStart(e.target.value)} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                 {Object.keys(accounts).map((k)=> (
                   <div key={k}>
                     <Label className="capitalize">{k.replace(/_/g,' ')}</Label>
@@ -847,6 +875,7 @@ export default function Planner(){
                       onChange={e=> setAccounts(a=> ({ ...a, [k]: Number(e.target.value)||0 }))} />
                   </div>
                 ))}
+                </div>
               </div>
             )}
 
