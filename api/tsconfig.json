@@ -1,15 +1,19 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "outDir": "../dist-api",
-  "rootDir": "./",
+    // Output compiled JS directly into the api/ folder so Static Web Apps
+    // picks up Azure Functions (new programming model) at deploy time.
+    // Previous outDir pointed outside (../dist-api) so no functions were deployed → 404s.
+  "outDir": "./",
+    "rootDir": "./",
     "module": "commonjs",
     "moduleResolution": "node",
     "esModuleInterop": true,
     "resolveJsonModule": true,
+  "noEmit": false,
     "types": ["node", "@azure/functions"],
     "skipLibCheck": true
   },
   "include": ["**/*.ts"],
-  "exclude": ["node_modules", "dist", "dist-api"]
+  "exclude": ["node_modules", "dist", "dist-api", "**/*.d.ts"]
 }
