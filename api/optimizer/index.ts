@@ -1,5 +1,5 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions'
-import { suggestFeatures, suggestRecurringAdjustments, suggestSafetyPlan } from '../../server/lib/llm'
+import { suggestFeatures, suggestRecurringAdjustments, suggestSafetyPlan } from '../shared/llm'
 
 app.http('optimizer-simulate', {
   methods: ['POST'],

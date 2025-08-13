@@ -159,4 +159,4 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
  - [2025-08-13] Entra ID auth added for Static Web App: protected /admin + /api/*, AAD app registration + secret automation, single-tenant issuer configured. — v0.8
  - [2025-08-13] Enforced global auth (/*) and added custom domain cashflow.brugadin.com. — v0.9
  - [2025-08-13] Role lock: switched to custom `administrator` role only (global). Simplified staticwebapp.config, documented intermittent 403 race + mitigations. Default planner filter window changed to today→+3 months. — v0.10
- - [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*, autopilot). Added build step `tsc -p api/tsconfig.json`. Express server retained only for local dev fallback. — v0.11
+ - [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*, autopilot). Added build step `tsc -p api/tsconfig.json` and introduced `api/package.json` + workflow api_location for deployment. — v0.11

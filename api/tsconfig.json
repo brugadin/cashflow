@@ -2,7 +2,7 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "outDir": "../dist-api",
-    "rootDir": "../",
+  "rootDir": "./",
     "module": "commonjs",
     "moduleResolution": "node",
     "esModuleInterop": true,
