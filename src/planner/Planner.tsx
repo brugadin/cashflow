@@ -31,8 +31,10 @@ import { sendTelemetry } from '@/planner/telemetry'
 // Note: Lucide icons Settings, Plus, Trash2 aren't used here to keep footprint small; swap or add as needed.
 
 // --- Utilities ---
-const startDefault = new Date('2025-08-08T00:00:00')
-const endDefault = new Date('2026-08-31T00:00:00')
+// Default filter window: today -> +3 months (previously was ~12 months fixed)
+const today = new Date()
+const startDefault = today
+const endDefault = new Date(today.getFullYear(), today.getMonth() + 3, today.getDate())
 
 
 const COLORS = {
