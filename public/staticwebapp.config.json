@@ -1,6 +1,5 @@
 {
   "auth": {
-    "rolesSource": "authenticated",
     "identityProviders": {
       "azureActiveDirectory": {
         "registration": {
