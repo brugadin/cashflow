@@ -12,6 +12,11 @@
   },
   "routes": [
     {
+      "route": "/.auth/*",
+      "allowedRoles": ["anonymous"],
+      "statusCode": 200
+    },
+    {
       "route": "/admin",
       "allowedRoles": ["authenticated"],
       "statusCode": 200
