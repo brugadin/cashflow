@@ -474,6 +474,7 @@ export default function Planner(){
     return t === 'planned' ? 'planned' : t === 'settings' ? 'settings' : 'safety'
   })())
   const [chartTab, setChartTab] = useState<'projection'|'balances'|'allocation'>('projection')
+  const [editPlanned, setEditPlanned] = useState<Planned|null>(null)
 
   // goals state (read-only here; editing is on Goals page)
   const [goals, setGoals] = useState<any[]>(()=>{
@@ -1198,6 +1199,7 @@ export default function Planner(){
                   {p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}
                 </div>
                 <div className="col-span-2 flex gap-2 justify-end">
+                  <Button size="sm" variant="outline" onClick={()=> setEditPlanned(p)}>Edit</Button>
                   <Button size="sm" variant={p.active?'secondary':'outline'} onClick={()=> setPlanned(curr=> curr.map(x=> x.id===p.id ? { ...x, active: !x.active } : x))}>{p.active?'Active':'Off'}</Button>
                   <Button size="sm" variant="outline" onClick={()=> removePlanned(p.id)}>Remove</Button>
                 </div>
@@ -1205,6 +1207,26 @@ export default function Planner(){
             ))}
             {planned.length===0 && <div className="p-2 text-gray-500">No planned items yet.</div>}
           </div>
+          {editPlanned && (
+            <EditPlannedDialog
+              item={editPlanned}
+              onClose={()=> setEditPlanned(null)}
+              onDelete={()=>{ removePlanned(editPlanned.id); setEditPlanned(null) }}
+              onDuplicate={()=>{
+                const base = editPlanned
+                const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
+                const copy: Planned = { ...base, id, label: base.label + ' (copy)' }
+                setPlanned(curr=> [...sanitizePlanned(curr), copy])
+                fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'planned_duplicated', id: base.id })}).catch(()=>{})
+                setEditPlanned(null)
+              }}
+              onSave={(updated)=>{
+                setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===updated.id ? sanitizePlanned([updated])[0] : x))
+                fetch('/api/telemetry', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ event:'planned_edited', id: updated.id })}).catch(()=>{})
+                setEditPlanned(null)
+              }}
+            />
+          )}
               </div>
             )}
 
@@ -1243,6 +1265,168 @@ function recurrenceSummary(p: Planned){
   if (r.kind==='monthly_eom') return 'monthly end of month'
   if (r.kind==='monthly_lbd') return 'monthly last business day'
   return r.kind
+}
+
+function EditPlannedDialog({ item, onSave, onClose, onDelete, onDuplicate }:{ item: Planned; onSave:(p:Planned)=>void; onClose:()=>void; onDelete:()=>void; onDuplicate:()=>void }){
+  const [type, setType] = useState<Planned['type']>(item.type)
+  const [label, setLabel] = useState<string>(item.label)
+  const [amount, setAmount] = useState<number>(item.amount)
+  const [start, setStart] = useState<string>(item.start)
+  const [active, setActive] = useState<boolean>(item.active)
+  const [account, setAccount] = useState<AccountId | undefined>(item.account)
+  const [from, setFrom] = useState<AccountId | undefined>(item.from)
+  const [to, setTo] = useState<AccountId | undefined>(item.to)
+  const [recKind, setRecKind] = useState<Recurrence['kind']>(item.recurrence?.kind || 'none')
+  const [dayOfWeek, setDayOfWeek] = useState<number>(item.recurrence?.dayOfWeek ?? 0)
+  const [day, setDay] = useState<number>(item.recurrence?.day ?? 1)
+  const [until, setUntil] = useState<string>(item.recurrence?.until || '')
+
+  const accountsList: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+
+  const save = () => {
+    const rec: Recurrence = recKind==='weekly'
+      ? { kind:'weekly', dayOfWeek }
+      : recKind==='monthly_fixed' ? { kind:'monthly_fixed', day }
+      : recKind==='none' ? { kind:'none' }
+      : { kind: recKind }
+    if (until) (rec as any).until = until
+    const next: Planned = {
+      id: item.id,
+      active,
+      type,
+      amount: Number(amount)||0,
+      label: label || 'Planned',
+      start: start || item.start,
+      recurrence: rec,
+      // normalize account vs from/to
+      account: type!=='transfer' ? (account as any) : undefined,
+      from: type==='transfer' ? (from as any) : undefined,
+      to: type==='transfer' ? (to as any) : undefined,
+    }
+    onSave(next)
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
+      <Card className="relative z-10 w-full max-w-xl rounded-2xl shadow-lg">
+        <CardContent className="p-4 grid gap-3">
+          <div className="flex items-center justify-between">
+            <div className="font-semibold">Edit planned</div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={onDuplicate}>Duplicate</Button>
+              <Button size="sm" variant="outline" onClick={onDelete}>Delete</Button>
+              <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 items-end">
+            <div>
+              <Label>Label</Label>
+              <Input value={label} onChange={e=>setLabel(e.target.value)} />
+            </div>
+            <div>
+              <Label>Active</Label>
+              <div>
+                <Button size="sm" variant={active?'secondary':'outline'} onClick={()=> setActive(v=>!v)}>{active? 'On':'Off'}</Button>
+              </div>
+            </div>
+            <div>
+              <Label>Type</Label>
+              <Select value={type} onValueChange={(v:any)=> setType(v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="income">income</SelectItem>
+                  <SelectItem value="expense">expense</SelectItem>
+                  <SelectItem value="transfer">transfer</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Amount</Label>
+              <Input type="number" value={amount} onChange={e=>setAmount(Number(e.target.value)||0)} />
+            </div>
+            <div>
+              <Label>Start</Label>
+              <Input type="date" value={start} onChange={e=>setStart(e.target.value)} />
+            </div>
+          </div>
+          {type!=='transfer' ? (
+            <div>
+              <Label>Account</Label>
+              <Select value={account as any || 'personal'} onValueChange={(v:any)=> setAccount(v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {accountsList.map(a=> (<SelectItem key={a} value={a}>{a}</SelectItem>))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label>From</Label>
+                <Select value={from as any || 'personal'} onValueChange={(v:any)=> setFrom(v)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {accountsList.map(a=> (<SelectItem key={a} value={a}>{a}</SelectItem>))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>To</Label>
+                <Select value={to as any || 'shared'} onValueChange={(v:any)=> setTo(v)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {accountsList.map(a=> (<SelectItem key={a} value={a}>{a}</SelectItem>))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+          <div>
+            <Label>Recurrence</Label>
+            <Select value={recKind} onValueChange={(v:any)=> setRecKind(v)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">none</SelectItem>
+                <SelectItem value="weekly">weekly</SelectItem>
+                <SelectItem value="monthly_fixed">monthly (day)</SelectItem>
+                <SelectItem value="monthly_eom">monthly (EOM)</SelectItem>
+                <SelectItem value="monthly_lbd">monthly (last business day)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {recKind==='weekly' && (
+            <div>
+              <Label>Day of week</Label>
+              <Select value={String(dayOfWeek)} onValueChange={(v:any)=> setDayOfWeek(Number(v))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {['0 Sun','1 Mon','2 Tue','3 Wed','4 Thu','5 Fri','6 Sat'].map(s=> (
+                    <SelectItem key={s} value={s.split(' ')[0]}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {recKind==='monthly_fixed' && (
+            <div>
+              <Label>Day of month</Label>
+              <Input type="number" value={day} onChange={e=>setDay(Number(e.target.value)||1)} />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2 items-end">
+            <div>
+              <Label>Until (optional)</Label>
+              <Input type="date" value={until} onChange={e=>setUntil(e.target.value)} />
+            </div>
+            <div className="text-right">
+              <Button onClick={save}>Save</Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
 }
 
 function AddOneOffForm({ onAdd }:{ onAdd: (o: Partial<OneOff>)=>void }){

@@ -66,3 +66,4 @@ Artifacts path: artifacts/sim/<timestamp> — includes PNGs, HTML snapshots, vid
 - [YYYY-MM-DD] Autopilot+vision enabled; Admin exposes agent prompt and artifacts ZIP. — v0.1
 - [2025-08-12] Added: quick date presets (3/6/12m), invest overlay toggles in chart header, starting balances editor, Add one‑off & Add planned forms, planned items overview. Preserved telemetry events. Enhanced headless sim to add realistic items and cover 6‑month horizon. — v0.2
  - [2025-08-12] Introduced Safety Advisor with auto‑protect overdraft. Added LLM‑driven recurring adjustments with user priorities (Reduce Wants, Smooth EOM, Keep ETF), preview and apply UI. Headless sim now records video and Playwright trace. — v0.3
+ - [2025-08-13] Planned item editing: added Edit button in Planned tab with full-screen modal to edit all properties (type, amount, label, account/from/to, start, recurrence, active), plus duplicate and delete. UI matches existing inputs and selects. — v0.4
