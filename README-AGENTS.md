@@ -23,8 +23,9 @@ OPENAI_MODEL=gpt-4o-mini
 # Health check (anonymous)
 curl https://cashflow.brugadin.com/api/health
 
-# Config endpoint (anonymous)
-curl https://cashflow.brugadin.com/api/config/test
+# Config endpoint (protected)
+curl -i https://cashflow.brugadin.com/api/config/test
+# (Unauthenticated: 302 redirect to /.auth/login/aad)
 
 # Protected endpoints require authentication
 curl -i https://cashflow.brugadin.com/api/optimizer/simulate
@@ -134,8 +135,8 @@ export default httpTrigger;
 - Parameters automatically parsed and available in req.params
 
 ### Authentication Levels
-- `anonymous`: No authentication required (health, config endpoints)
-- `function`: Protected by Azure AD through Static Web Apps integration
+- `anonymous`: No authentication required (health endpoint only)
+- `function`: Protected by Azure AD through Static Web Apps integration (config, optimizer, suggestions, telemetry)
 
 ## Removed autopilot/vision (Technical Cleanup Details)
 Previously included headless Playwright automation with vision-driven suggestions. **Completely removed**:
@@ -363,21 +364,22 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - [2025-08-13] Role lock: switched to custom `administrator` role only (global). Simplified staticwebapp.config, documented intermittent 403 race + mitigations. Default planner filter window changed to today→+3 months. — v0.10
 - [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*). Autopilot removed subsequently. — v0.11
 
-### Recent Major Changes (v0.12-v0.13)
+### Recent Major Changes (v0.12-v0.14)
 - [2025-08-14] **COMPLETE AUTOPILOT REMOVAL**: Eliminated all autopilot/vision features, Playwright dependencies, and chromium requirements. Removed server/ directory, scripts/simulate.ts, archiver package. Simplified Admin UI to focus on telemetry/suggestions only. Reduced bundle size by ~200MB+. — v0.12
 - [2025-08-14] **AZURE FUNCTIONS v3 MIGRATION**: Resolved "Failed to deploy Azure Functions" issues by converting from v4 to v3 programming model. Created function.json bindings for all endpoints, fixed TypeScript compilation errors, established stable deployment pipeline. All API endpoints now operational with proper authentication flow. Enhanced GitHub Actions with health verification. — v0.13
+- [2025-08-14] **CONFIG ENDPOINT PROTECTED**: /api/config/* switched from anonymous to protected (authLevel:function; removed anonymous allowance in staticwebapp.config). Docs & endpoint status updated. — v0.14
 
-### Current Production Status (v0.13)
+### Current Production Status (v0.14)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps
 - ✅ **Authentication**: Azure AD with administrator role enforcement working
-- ✅ **API Functions**: All 5 endpoints (health, config, optimizer, suggestions, telemetry) deployed and functional
+- ✅ **API Functions**: All 5 endpoints (health, config, optimizer, suggestions, telemetry) deployed and functional (config now protected)
 - ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks
 - ✅ **Custom Domain**: https://cashflow.brugadin.com operational with SSL
 - ✅ **Dependencies**: Clean codebase without heavy automation dependencies
 
 ### API Endpoint Status
 1. `/api/health` - ✅ Anonymous, returns {ok: true, ts: timestamp}
-2. `/api/config/{key}` - ✅ Anonymous, GET/PUT config management  
+2. `/api/config/{key}` - ✅ Protected (administrator), GET/PUT config management
 3. `/api/optimizer/{action}` - ✅ Protected, financial simulation & suggestions
 4. `/api/suggestions/{action?}` - ✅ Protected, AI suggestions CRUD operations
 5. `/api/telemetry` - ✅ Protected, analytics collection endpoint

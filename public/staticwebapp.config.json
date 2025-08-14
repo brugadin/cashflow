@@ -17,11 +17,6 @@
       "statusCode": 200
     },
     {
-      "route": "/api/config/*",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
-    },
-    {
       "route": "/*",
       "allowedRoles": ["administrator"],
       "statusCode": 200

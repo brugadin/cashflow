@@ -1,3 +1,4 @@
+// Protected endpoint (authLevel:function) – requires administrator role via Static Web Apps auth
 export default async function (context: any, req: any): Promise<void> {
   const key = req.params.key;
 
