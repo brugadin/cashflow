@@ -48,6 +48,7 @@ jobs:
           app_location: ${{ env.APP_LOCATION }}
           api_location: ${{ env.API_LOCATION }}
           output_location: ${{ env.OUTPUT_LOCATION }}
+          api_build_command: "npm run build"
           production_branch: main
         env:
           NODE_VERSION: '20'
@@ -56,6 +57,19 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           echo "Preview build deployed (check Azure Static Web Apps build list)."
+
+      - name: Post-deploy health check (production)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo "Checking health endpoint..."
+          for i in {1..12}; do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" https://cashflow.brugadin.com/api/health || true)
+            if [ "$CODE" = "200" ]; then
+              echo "Health OK (200)"; exit 0; fi
+            echo "Attempt $i: got $CODE, retrying in 10s"; sleep 10;
+          done
+          echo "Health endpoint did not return 200 within timeout" >&2
+          exit 1
 
 # Notes:
 # 1. Create the Azure Static Web App resource via Azure CLI first.
