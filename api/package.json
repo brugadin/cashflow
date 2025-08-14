@@ -2,7 +2,7 @@
   "name": "cashflow-api",
   "private": true,
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "{health,config,optimizer,suggestions,telemetry}/*.js",
   "scripts": {
     "build": "tsc -p ."
   },
