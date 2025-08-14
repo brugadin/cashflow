@@ -32,14 +32,32 @@ export class Database {
         )
         this.lastId = maxId
       } else {
+        // Initialize with default configuration for first-time setup
+        this.initializeDefaults()
         fs.mkdirSync(path.dirname(this.file), { recursive: true })
         this.save()
       }
     } catch (error) {
       console.error('Database load error:', error)
-      // Start fresh on parse errors
+      // Start fresh on parse errors and initialize defaults
+      this.initializeDefaults()
       this.save()
     }
+  }
+
+  private initializeDefaults() {
+    this.data = { 
+      telemetry: [], 
+      suggestions: [], 
+      config: {
+        planner_settings: {
+          overdraftLimit: -2000,
+          guardrailFloor: -1200,
+          autoProtectFloor: true
+        }
+      } 
+    }
+    this.lastId = 0
   }
   
   private save() {
