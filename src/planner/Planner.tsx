@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react'
+import React, { useMemo, useState, useEffect, useCallback } from 'react'
 import LoadingIndicator from '@/components/ui/loading-indicator'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -66,6 +66,19 @@ export default function Planner(){
     try{ return localStorage.getItem('planner_balances_start') || iso(startDefault) }catch{ return iso(startDefault) }
   })
 
+  // Stable defaults to prevent infinite loops in usePersistedState
+  const emptyOneOffs = useMemo(() => [], [])
+  const emptyGoals = useMemo(() => [], [])
+  const defaultUiPrefs = useMemo(() => ({
+    showCats: { ai: true, tech: true, global: true },
+    showScens: { bear: false, base: true, bull: true },
+    priorities: { reduceWants: true, smoothEOM: true, keepETF: true }
+  }), [])
+
+  // Stable callbacks to prevent infinite loops in usePersistedState
+  const serializePlanned = useCallback((data: any) => sanitizePlanned(data), [])
+  const deserializePlanned = useCallback((data: any) => sanitizePlanned(data), [])
+
   // Use database-backed state instead of localStorage
   const { data: accounts, setData: setAccounts, isLoading: accountsLoading, error: accountsError, isOffline: accountsOffline } = usePersistedState<AccountsMap>(
     'accounts', 
@@ -75,18 +88,18 @@ export default function Planner(){
   const { data: planned, setData: setPlanned, isLoading: plannedLoading, error: plannedError, isOffline: plannedOffline } = usePersistedState<Planned[]>(
     'planned', 
     defaultPlanned, 
-    (data) => sanitizePlanned(data), // serialize
-    (data) => sanitizePlanned(data)  // deserialize
+    serializePlanned,
+    deserializePlanned
   )
 
   const { data: oneOffs, setData: setOneOffs, isLoading: oneOffsLoading, error: oneOffsError, isOffline: oneOffsOffline } = usePersistedState<OneOff[]>(
     'oneoffs', 
-    []
+    emptyOneOffs
   )
 
   const { data: goals, setData: setGoals, isLoading: goalsLoading, error: goalsError, isOffline: goalsOffline } = usePersistedState<any[]>(
     'goals', 
-    []
+    emptyGoals
   )
 
   // UI preferences stored together
@@ -94,11 +107,7 @@ export default function Planner(){
     showCats: { ai: boolean; tech: boolean; global: boolean }
     showScens: { bear: boolean; base: boolean; bull: boolean }
     priorities: { reduceWants: boolean; smoothEOM: boolean; keepETF: boolean }
-  }>('ui_preferences', {
-    showCats: { ai: true, tech: true, global: true },
-    showScens: { bear: false, base: true, bull: true },
-    priorities: { reduceWants: true, smoothEOM: true, keepETF: true }
-  })
+  }>('ui_preferences', defaultUiPrefs)
 
   // Sync status for UI feedback
   const { pendingCount, hasPendingSync } = useSyncStatus()
