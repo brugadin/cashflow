@@ -23,8 +23,20 @@ export class Database {
   private lastUserDataId: number
   
   constructor(file: string = 'data.sqlite') {
-    // In Azure Functions, use the TEMP directory for file storage
-    this.file = path.resolve(file)
+    // In Azure Functions, use a path that will persist across cold starts
+    // Azure Functions can write to the temporary directory, but we need to handle the environment
+    const isAzureFunction = process.env.FUNCTIONS_WORKER_RUNTIME !== undefined
+    
+    if (isAzureFunction) {
+      // Azure Functions: Use the home directory or temp directory
+      const homeDir = process.env.HOME || process.env.TEMP || '/tmp'
+      this.file = path.resolve(homeDir, file)
+    } else {
+      // Local development: Use the current working directory
+      this.file = path.resolve(file)
+    }
+    
+    console.log(`Database file path: ${this.file}`)
     this.data = { telemetry: [], suggestions: [], config: {}, userData: [] }
     this.lastId = 0
     this.lastUserDataId = 0
@@ -63,6 +75,7 @@ export class Database {
   }
 
   private initializeDefaults() {
+    console.log('Initializing database with default values...')
     this.data = { 
       telemetry: [], 
       suggestions: [], 
@@ -71,12 +84,18 @@ export class Database {
           overdraftLimit: -2000,
           guardrailFloor: -1200,
           autoProtectFloor: true
+        },
+        planner_ui_defaults: {
+          showCats: { ai: true, tech: true, global: true },
+          showScens: { bear: false, base: true, bull: true },
+          priorities: { reduceWants: true, smoothEOM: true, keepETF: true }
         }
       },
       userData: []
     }
     this.lastId = 0
     this.lastUserDataId = 0
+    console.log('Database initialized with config:', this.data.config)
   }
   
   private save() {

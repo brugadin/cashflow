@@ -67,30 +67,30 @@ export default function Planner(){
   })
 
   // Use database-backed state instead of localStorage
-  const { data: accounts, setData: setAccounts, isLoading: accountsLoading } = usePersistedState<AccountsMap>(
+  const { data: accounts, setData: setAccounts, isLoading: accountsLoading, error: accountsError, isOffline: accountsOffline } = usePersistedState<AccountsMap>(
     'accounts', 
     defaultAccounts
   )
 
-  const { data: planned, setData: setPlanned, isLoading: plannedLoading } = usePersistedState<Planned[]>(
+  const { data: planned, setData: setPlanned, isLoading: plannedLoading, error: plannedError, isOffline: plannedOffline } = usePersistedState<Planned[]>(
     'planned', 
     defaultPlanned, 
     (data) => sanitizePlanned(data), // serialize
     (data) => sanitizePlanned(data)  // deserialize
   )
 
-  const { data: oneOffs, setData: setOneOffs, isLoading: oneOffsLoading } = usePersistedState<OneOff[]>(
+  const { data: oneOffs, setData: setOneOffs, isLoading: oneOffsLoading, error: oneOffsError, isOffline: oneOffsOffline } = usePersistedState<OneOff[]>(
     'oneoffs', 
     []
   )
 
-  const { data: goals, setData: setGoals, isLoading: goalsLoading } = usePersistedState<any[]>(
+  const { data: goals, setData: setGoals, isLoading: goalsLoading, error: goalsError, isOffline: goalsOffline } = usePersistedState<any[]>(
     'goals', 
     []
   )
 
   // UI preferences stored together
-  const { data: uiPrefs, setData: setUiPrefs, isLoading: uiPrefsLoading } = usePersistedState<{
+  const { data: uiPrefs, setData: setUiPrefs, isLoading: uiPrefsLoading, error: uiPrefsError, isOffline: uiPrefsOffline } = usePersistedState<{
     showCats: { ai: boolean; tech: boolean; global: boolean }
     showScens: { bear: boolean; base: boolean; bull: boolean }
     priorities: { reduceWants: boolean; smoothEOM: boolean; keepETF: boolean }
@@ -241,10 +241,13 @@ export default function Planner(){
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Mark initial load complete when both server config and all persisted data are loaded
+  // Mark initial load complete when ALL data sources are loaded AND stable
+  // This prevents telemetry explosion during startup
   useEffect(() => {
     if (serverConfigLoaded && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading) {
-      setTimeout(() => setIsInitialLoad(false), 100)
+      // Add extra delay to ensure all useEffect hooks have settled
+      const timeoutId = setTimeout(() => setIsInitialLoad(false), 500)
+      return () => clearTimeout(timeoutId)
     }
   }, [serverConfigLoaded, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading])
 
@@ -413,19 +416,39 @@ export default function Planner(){
           {/* Enhanced loading indicator with graceful fade-out */}
           {(()=>{
             const loadingStates = [accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading]
+            const errorStates = [accountsError, plannedError, oneOffsError, goalsError, uiPrefsError]
+            const offlineStates = [accountsOffline, plannedOffline, oneOffsOffline, goalsOffline, uiPrefsOffline]
+            
             const anyLoading = loadingStates.some(Boolean)
+            const anyError = errorStates.some(Boolean) 
+            const anyOffline = offlineStates.some(Boolean)
+            
             const total = loadingStates.length
             const done = loadingStates.filter(x=> !x).length
             const progress = done / total
             const [hide, setHide] = React.useState(false)
             const [finishedAt, setFinishedAt] = React.useState<number|null>(null)
+            
             // Track completion moment
             React.useEffect(()=>{ if (!anyLoading && finishedAt==null){ setFinishedAt(Date.now()) } }, [anyLoading, finishedAt])
-            // Schedule removal after fade duration
-            React.useEffect(()=>{ if (finishedAt!=null){ const t = setTimeout(()=> setHide(true), 650); return ()=> clearTimeout(t) } }, [finishedAt])
+            // Schedule removal after fade duration (but keep visible longer if there are errors)
+            React.useEffect(()=>{ 
+              if (finishedAt!=null && !anyError){ 
+                const t = setTimeout(()=> setHide(true), 650); 
+                return ()=> clearTimeout(t) 
+              } 
+            }, [finishedAt, anyError])
+            
             if (hide) return null
-            if (!anyLoading && finishedAt==null) return null // SSR guard
-            return <LoadingIndicator progress={progress} done={!anyLoading} />
+            if (!anyLoading && !anyError && !anyOffline && finishedAt==null) return null // SSR guard
+            
+            return <LoadingIndicator 
+              progress={progress} 
+              done={!anyLoading && !anyError && !anyOffline} 
+              error={anyError}
+              offline={anyOffline && !anyError}
+              label={anyError ? 'Connection failed' : anyOffline ? 'Working offline' : undefined}
+            />
           })()}
           {hasPendingSync && (
             <div className="text-xs text-amber-600 flex items-center gap-1" title={`${pendingCount} items pending sync`}>

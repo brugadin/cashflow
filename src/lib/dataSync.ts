@@ -42,8 +42,23 @@ class DataSync {
     }
 
     const response = await fetch(url, options)
+    
+    // Handle authentication redirects
+    if (response.status === 302) {
+      throw new Error(`Authentication required - redirected to login`)
+    }
+    
     if (!response.ok) {
-      throw new Error(`API call failed: ${response.status} ${response.statusText}`)
+      // Provide more specific error messages
+      if (response.status === 401) {
+        throw new Error(`Authentication failed (401)`)
+      } else if (response.status === 403) {
+        throw new Error(`Access forbidden - check user permissions (403)`)
+      } else if (response.status >= 500) {
+        throw new Error(`Server error (${response.status})`)
+      } else {
+        throw new Error(`API call failed: ${response.status} ${response.statusText}`)
+      }
     }
     
     return response.json()

@@ -43,27 +43,40 @@ function getUserId(req: any): string {
 }
 
 export default async function (context: any, req: any): Promise<void> {
-    const db = getDatabase();
-    
-    // Get the real user ID from Azure AD authentication
-    const userId = getUserId(req);
-    
-    const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | undefined;
-    
     try {
+        const db = getDatabase();
+        
+        // Get the real user ID from Azure AD authentication
+        const userId = getUserId(req);
+        context.log(`UserData request for user: ${userId}`);
+        
+        const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | undefined;
+        
         if (req.method === 'GET') {
             if (dataType) {
                 // Get specific data type
                 const data = db.getUserData(userId, dataType);
+                context.log(`Retrieved ${dataType} for user ${userId}: ${data !== null ? 'found' : 'null'}`);
+                
                 context.res = {
                     status: 200,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Cache-Control': 'no-cache'
+                    },
                     body: { dataType, data }
                 };
             } else {
                 // Get all user data
                 const allData = db.getAllUserData(userId);
+                context.log(`Retrieved all data for user ${userId}: ${Object.keys(allData).length} types`);
+                
                 context.res = {
                     status: 200,
+                    headers: {
+                        'Content-Type': 'application/json', 
+                        'Cache-Control': 'no-cache'
+                    },
                     body: allData
                 };
             }
@@ -95,6 +108,7 @@ export default async function (context: any, req: any): Promise<void> {
             }
             
             db.setUserData(userId, dataType, data);
+            context.log(`Saved ${dataType} for user ${userId}`);
             
             context.res = {
                 status: 200,
@@ -107,10 +121,13 @@ export default async function (context: any, req: any): Promise<void> {
             };
         }
     } catch (error) {
-        console.error('UserData API error:', error);
+        context.log.error('UserData API error:', error);
         context.res = {
             status: 500,
-            body: { error: 'Internal server error' }
+            body: { 
+                error: 'Internal server error',
+                details: error instanceof Error ? error.message : String(error)
+            }
         };
     }
 }

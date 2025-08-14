@@ -4,7 +4,10 @@ import { getDatabase } from "../shared/db";
 export default async function (context: any, req: any): Promise<void> {
   const key = req.params.key;
 
+  context.log(`Config endpoint called: ${req.method} /api/config/${key}`);
+
   if (!key) {
+    context.log.error('Missing key parameter');
     context.res = {
       status: 400,
       body: { error: "Missing key parameter" }
@@ -12,18 +15,26 @@ export default async function (context: any, req: any): Promise<void> {
     return;
   }
 
-  const db = getDatabase();
-
   try {
+    const db = getDatabase();
+    
     if (req.method === "GET") {
       const value = db.getConfig(key);
+      context.log(`Retrieved config for key '${key}': ${value !== null ? 'found' : 'null'}`);
+      
       context.res = {
         status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-cache'
+        },
         body: { key, value }
       };
     } else if (req.method === "PUT") {
       const { value } = req.body || {};
       db.setConfig(key, value);
+      context.log(`Updated config for key '${key}'`);
+      
       context.res = {
         status: 200,
         body: { key, value, ok: true }
