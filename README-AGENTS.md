@@ -7,6 +7,7 @@ This doc is the first read for any autonomous/code agent picking up this project
     - Each component in its own file
     - Do not create a single giant component
     - Generate scaffolding first: 1. Have it output empty component files & imports 2. Then fill each file in a separate step
+ **UI/UX**: Use a beatiful UI/UX that fits in with the existing applications
 - **Validating & Troubleshooting**: 
     - Use MCP when possible
     - CLI commands to check GitHub actions workflows, deployment statuses
