@@ -113,12 +113,12 @@ export default function Planner(){
   const { pendingCount, hasPendingSync } = useSyncStatus()
   const { migrateFromLocalStorage } = useUserData()
 
-  // Extract UI preferences
-  const showCats = uiPrefs.showCats
+  // Extract UI preferences with safe defaults
+  const showCats = uiPrefs.showCats || { ai: true, tech: true, global: true }
   const setShowCats = (value: any) => setUiPrefs(prev => ({ ...prev, showCats: value }))
-  const showScens = uiPrefs.showScens  
+  const showScens = uiPrefs.showScens || { bear: false, base: true, bull: true }
   const setShowScens = (value: any) => setUiPrefs(prev => ({ ...prev, showScens: value }))
-  const priorities = uiPrefs.priorities
+  const priorities = uiPrefs.priorities || { reduceWants: true, smoothEOM: true, keepETF: true }
   const setPriorities = (value: any) => setUiPrefs(prev => ({ ...prev, priorities: value }))
 
   const [isInitialLoad, setIsInitialLoad] = useState(true)
