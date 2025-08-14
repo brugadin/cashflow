@@ -47,14 +47,18 @@ OPENAI_MODEL=gpt-4o-mini
 # Health check (anonymous)
 curl https://cashflow.brugadin.com/api/health
 
-# Config endpoint (protected)
-curl -i https://cashflow.brugadin.com/api/config/test
-# (Unauthenticated: 302 redirect to /.auth/login/aad)
+# Load test data (after authentication is temporarily disabled)
+.\scripts\load-test-data.ps1
 
-# Protected endpoints require authentication
-curl -i https://cashflow.brugadin.com/api/optimizer/simulate
-# Returns 302 redirect to /.auth/login/aad
-```p-to-date technical and functional context, deployment architecture, and troubleshooting procedures.
+# Test userdata endpoint
+curl https://cashflow.brugadin.com/api/userdata/planned
+curl https://cashflow.brugadin.com/api/userdata/accounts
+
+# Config endpoint (now anonymous for testing)
+curl https://cashflow.brugadin.com/api/config/planner_settings
+```
+
+**Note**: With authentication temporarily disabled, all endpoints work without authentication headers. Data persists until the next deployment when the Azure Functions file system resets.
 
 ## What this app is
 - A trip-aware personal cashflow planner with AI-driven suggestions.
@@ -401,23 +405,25 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 
 ### Critical Production Fixes
 - [2025-08-14] **API NULL RESPONSE & PERFORMANCE FIX**: Resolved multiple critical production issues: 1) Enhanced database initialization with `planner_ui_defaults` config values, 2) Fixed telemetry explosion by increasing isInitialLoad delay to 500ms and adding comprehensive data loading state management, 3) Enhanced LoadingIndicator with error/offline/failed states and proper visual feedback, 4) Improved API error handling with authentication-specific messages (401/403 detection), 5) Added comprehensive logging to config/userdata endpoints, 6) Fixed database file path resolution in Azure Functions environment. Application now loads properly without hanging, shows appropriate error states, and handles authentication failures gracefully. — v0.19
+- [2025-08-14] **PRODUCTION AUTHENTICATION BYPASS FOR TESTING**: Temporarily disabled authentication requirements to allow testing without Azure AD complications. Updated Azure Functions authLevel from "function" to "anonymous" for config and userdata endpoints. Modified staticwebapp.config.json to allow anonymous access to all routes. Created PowerShell script for bulk data loading (`scripts/load-test-data.ps1`). **IMPORTANT**: Database persistence issue confirmed - Azure Functions local file system resets on deployments, requiring data to be reloaded after each deployment. Application now fully functional for testing with proper data loading and saving. — v0.20
 
-### Current Production Status (v0.17)
+### Current Production Status (v0.20)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
-- ✅ **Authentication**: Azure AD with administrator role enforcement working
+- ✅ **Authentication**: **TEMPORARILY DISABLED** - All routes allow anonymous access for testing
 - ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence:
   1. `/api/health` - ✅ Anonymous health check
-  2. `/api/config/{key}` - ✅ Protected configuration management 
-  3. `/api/optimizer/{action}` - ✅ Protected financial simulation & AI suggestions
-  4. `/api/suggestions/{action?}` - ✅ Protected AI suggestions CRUD operations
-  5. `/api/telemetry` - ✅ Protected analytics collection
-  6. `/api/userdata/{dataType?}` - ✅ **NEW**: Protected user data persistence (accounts, planned, oneoffs, goals, ui_preferences)
-  7. `/api/debug-auth` - ✅ **NEW**: Protected authentication debug endpoint (shows user ID extraction)
+  2. `/api/config/{key}` - ✅ **NOW ANONYMOUS** - Configuration management 
+  3. `/api/optimizer/{action}` - ✅ Anonymous financial simulation & AI suggestions
+  4. `/api/suggestions/{action?}` - ✅ Anonymous AI suggestions CRUD operations
+  5. `/api/telemetry` - ✅ Anonymous analytics collection
+  6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (accounts, planned, oneoffs, goals, ui_preferences)
+  7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
 - ✅ **Database**: Persistent storage with comprehensive user data support
+- ⚠️ **Data Persistence Note**: Database uses local file system - may reset on deployments
 - ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks
 - ✅ **Custom Domain**: https://cashflow.brugadin.com operational with SSL
 - ✅ **Dependencies**: Clean codebase without heavy automation dependencies
-- ✅ **Data Persistence**: **NEW**: Database-backed state management replacing localStorage
+- ✅ **Data Loading**: PowerShell script available for bulk data loading (`scripts/load-test-data.ps1`)
 
 ### API Endpoint Status
 1. `/api/health` - ✅ Anonymous, returns {ok: true, ts: timestamp}
