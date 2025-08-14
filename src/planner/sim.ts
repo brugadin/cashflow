@@ -57,9 +57,12 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
       return out
     }
     case 'weekly': {
-      let d = new Date(Math.max(new Date(p.start).getTime(), start.getTime()))
+      // Start from the original planned start date to ensure past recurrences are included
+      let d = new Date(p.start)
       const wantDow = rec.dayOfWeek ?? 0
       while (d.getDay() !== wantDow) d = addDays(d, 1)
+      
+      // Generate all occurrences from the original start date, not just from simulation start
       while (d <= until) {
         push(d)
         d = addDays(d, 7)
@@ -67,31 +70,46 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
       return out
     }
     case 'monthly_fixed': {
-      let iter = new Date(startOfWindow)
-      iter.setDate(1)
+      // Start from the planned start date to include past months if necessary
+      const planStart = new Date(p.start)
+      let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
+      
       while (iter <= until) {
         const d = new Date(iter.getFullYear(), iter.getMonth(), rec.day || 1)
-        push(applyStaggerDate(d, p, settings))
+        // Only include if this specific occurrence date is at or after the planned start
+        if (d >= planStart) {
+          push(applyStaggerDate(d, p, settings))
+        }
         iter.setMonth(iter.getMonth() + 1, 1)
       }
       return out
     }
     case 'monthly_eom': {
-      let iter = new Date(startOfWindow)
-      iter.setDate(1)
+      // Start from the planned start date to include past months if necessary  
+      const planStart = new Date(p.start)
+      let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
+      
       while (iter <= until) {
         const d = endOfMonth(iter)
-        push(d)
+        // Only include if this specific occurrence date is at or after the planned start
+        if (d >= planStart) {
+          push(d)
+        }
         iter.setMonth(iter.getMonth() + 1, 1)
       }
       return out
     }
     case 'monthly_lbd': {
-      let iter = new Date(startOfWindow)
-      iter.setDate(1)
+      // Start from the planned start date to include past months if necessary
+      const planStart = new Date(p.start)
+      let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
+      
       while (iter <= until) {
         const d = lastBusinessDay(iter)
-        push(d)
+        // Only include if this specific occurrence date is at or after the planned start
+        if (d >= planStart) {
+          push(d)
+        }
         iter.setMonth(iter.getMonth() + 1, 1)
       }
       return out
