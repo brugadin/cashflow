@@ -12,6 +12,7 @@ This doc is the first read for any autonomous/code agent picking up this project
     - CLI commands to check GitHub actions workflows, deployment statuses
     - Azure CLI to troubleshoot azure resources if MCP is not available
     - HTTP Commands to test endpoints and functionality, try to avoid UI testing
+- **Documentation**: Always update this file once done with the action, and update the README.md when appropiate
 
 ### Local Development
 - **Frontend only**: `npm run dev` (Vite dev server on http://localhost:5173)
