@@ -287,7 +287,40 @@ export default function Planner(){
     return ()=>{ clearTimeout(t); ctrl.abort() }
   }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
 
-  const projection = useMemo(()=> simulate(accounts, planned, oneOffs, new Date(balancesStart), new Date(end), settings), [accounts, planned, oneOffs, balancesStart, end, settings])
+  const projection = useMemo(() => {
+    // Ensure simulation starts early enough to capture all transactions in the view window
+    const viewStartDate = new Date(start);
+    const balancesStartDate = new Date(balancesStart);
+    
+    // Find the earliest planned transaction that might affect the view window
+    const earliestRelevantDate = planned.reduce((earliest, p) => {
+      if (!p.active) return earliest;
+      const pStart = new Date(p.start);
+      
+      // For recurring transactions, we need to check if they could generate events in the view window
+      if (p.recurrence && p.recurrence.kind !== 'none') {
+        // For weekly/monthly recurring, they might have started before the view but generate events within it
+        // Use the earlier of the planned start or one period before the view start
+        if (p.recurrence.kind === 'weekly') {
+          const weekBefore = new Date(viewStartDate);
+          weekBefore.setDate(weekBefore.getDate() - 7);
+          return new Date(Math.min(earliest.getTime(), pStart.getTime(), weekBefore.getTime()));
+        } else if (p.recurrence.kind.startsWith('monthly')) {
+          const monthBefore = new Date(viewStartDate);
+          monthBefore.setMonth(monthBefore.getMonth() - 1);
+          return new Date(Math.min(earliest.getTime(), pStart.getTime(), monthBefore.getTime()));
+        }
+      }
+      
+      // For one-time transactions, just use their start date
+      return new Date(Math.min(earliest.getTime(), pStart.getTime()));
+    }, balancesStartDate);
+    
+    // Use the earliest of: balancesStart, view start, or earliest relevant transaction
+    const effectiveStart = new Date(Math.min(balancesStartDate.getTime(), viewStartDate.getTime(), earliestRelevantDate.getTime()));
+    
+    return simulate(accounts, planned, oneOffs, effectiveStart, new Date(end), settings);
+  }, [accounts, planned, oneOffs, balancesStart, start, end, settings])
   
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
