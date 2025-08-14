@@ -1,14 +1,17 @@
 # Cashflow Planner — Agent Handoff Guide
 
-This doc is the first read for any autonomous/code agent picking up this project. It con## How to run
-### IMPORTANT Way of Working
+This doc is the first read for any autonomous/code agent picking up this project.
+
+### **IMPORTANT Way of Working**
 - **Coding**: Generate modular app
     - Each component in its own file
     - Do not create a single giant component
     - Generate scaffolding first: 1. Have it output empty component files & imports 2. Then fill each file in a separate step
-- **Validating & Trobleshooting**: 
+- **Validating & Troubleshooting**: 
     - Use MCP when possible
-    - CLI commands to ch
+    - CLI commands to check GitHub actions workflows, deployment statuses
+    - Azure CLI to troubleshoot azure resources if MCP is not available
+    - HTTP Commands to test endpoints and functionality, try to avoid UI testing
 
 ### Local Development
 - **Frontend only**: `npm run dev` (Vite dev server on http://localhost:5173)
