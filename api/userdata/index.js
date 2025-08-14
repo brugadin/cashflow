@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.default = default_1;
 const db_1 = require("../shared/db");
 function getUserId(req) {
     // In Azure Static Web Apps with authentication enabled, user info is passed
@@ -31,7 +32,7 @@ function getUserId(req) {
     // This ensures the app works without authentication in development
     return 'default_user';
 }
-const httpTrigger = async (context, req) => {
+async function default_1(context, req) {
     const db = (0, db_1.getDatabase)();
     // Get the real user ID from Azure AD authentication
     const userId = getUserId(req);
@@ -99,5 +100,4 @@ const httpTrigger = async (context, req) => {
             body: { error: 'Internal server error' }
         };
     }
-};
-exports.default = httpTrigger;
+}

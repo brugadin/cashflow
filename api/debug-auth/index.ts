@@ -1,5 +1,3 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
-
 interface ClientPrincipal {
     identityProvider: string;
     userId: string;
@@ -7,7 +5,7 @@ interface ClientPrincipal {
     userRoles: string[];
 }
 
-function getUserInfo(req: HttpRequest): any {
+function getUserInfo(req: any): any {
     const result: any = {
         method: 'debug-auth',
         timestamp: new Date().toISOString(),
@@ -45,7 +43,7 @@ function getUserInfo(req: HttpRequest): any {
     return result;
 }
 
-const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+export default async function (context: any, req: any): Promise<void> {
     try {
         const userInfo = getUserInfo(req);
         
@@ -61,6 +59,4 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
             body: { error: 'Internal server error', details: error instanceof Error ? error.message : String(error) }
         };
     }
-};
-
-export default httpTrigger;
+}

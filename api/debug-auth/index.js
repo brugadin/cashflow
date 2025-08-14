@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.default = default_1;
 function getUserInfo(req) {
     const result = {
         method: 'debug-auth',
@@ -34,7 +35,7 @@ function getUserInfo(req) {
     }
     return result;
 }
-const httpTrigger = async (context, req) => {
+async function default_1(context, req) {
     try {
         const userInfo = getUserInfo(req);
         context.res = {
@@ -50,5 +51,4 @@ const httpTrigger = async (context, req) => {
             body: { error: 'Internal server error', details: error instanceof Error ? error.message : String(error) }
         };
     }
-};
-exports.default = httpTrigger;
+}

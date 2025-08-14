@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.default = default_1;
 const db_1 = require("../shared/db");
-// Protected endpoint (temporarily anonymous for testing) – requires administrator role via Static Web Apps auth
-const httpTrigger = async (context, req) => {
+// Protected endpoint – requires administrator role via Static Web Apps auth
+async function default_1(context, req) {
     const key = req.params.key;
     if (!key) {
         context.res = {
@@ -42,5 +43,4 @@ const httpTrigger = async (context, req) => {
             body: { error: "Internal server error", details: error instanceof Error ? error.message : String(error) }
         };
     }
-};
-exports.default = httpTrigger;
+}

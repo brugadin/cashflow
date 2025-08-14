@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.default = default_1;
 const db_1 = require("../shared/db");
-const httpTrigger = async (context, req) => {
+async function default_1(context, req) {
     const db = (0, db_1.getDatabase)();
     try {
         if (req.method === "POST") {
@@ -41,5 +42,4 @@ const httpTrigger = async (context, req) => {
             body: { error: "Internal server error", details: error instanceof Error ? error.message : String(error) }
         };
     }
-};
-exports.default = httpTrigger;
+}

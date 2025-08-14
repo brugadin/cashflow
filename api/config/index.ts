@@ -1,8 +1,7 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 import { getDatabase } from "../shared/db";
 
-// Protected endpoint (temporarily anonymous for testing) – requires administrator role via Static Web Apps auth
-const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+// Protected endpoint – requires administrator role via Static Web Apps auth
+export default async function (context: any, req: any): Promise<void> {
   const key = req.params.key;
 
   if (!key) {
@@ -42,6 +41,4 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
       body: { error: "Internal server error", details: error instanceof Error ? error.message : String(error) }
     };
   }
-};
-
-export default httpTrigger;
+}

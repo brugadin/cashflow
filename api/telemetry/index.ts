@@ -1,7 +1,6 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 import { getDatabase } from "../shared/db";
 
-const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+export default async function (context: any, req: any): Promise<void> {
   const db = getDatabase();
 
   try {
@@ -41,6 +40,4 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
       body: { error: "Internal server error", details: error instanceof Error ? error.message : String(error) }
     };
   }
-};
-
-export default httpTrigger;
+}

@@ -1,7 +1,6 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 import { getDatabase } from "../shared/db";
 
-const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+export default async function (context: any, req: any): Promise<void> {
   try {
     const db = getDatabase();
     const plannerSettings = db.getConfig('planner_settings');
@@ -24,6 +23,4 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
       }
     };
   }
-};
-
-export default httpTrigger;
+}

@@ -1,4 +1,3 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 import { getDatabase } from "../shared/db";
 
 interface ClientPrincipal {
@@ -8,7 +7,7 @@ interface ClientPrincipal {
     userRoles: string[];
 }
 
-function getUserId(req: HttpRequest): string {
+function getUserId(req: any): string {
     // In Azure Static Web Apps with authentication enabled, user info is passed
     // via the x-ms-client-principal header as a Base64-encoded JSON object
     const clientPrincipalHeader = req.headers['x-ms-client-principal'] as string;
@@ -43,7 +42,7 @@ function getUserId(req: HttpRequest): string {
     return 'default_user';
 }
 
-const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+export default async function (context: any, req: any): Promise<void> {
     const db = getDatabase();
     
     // Get the real user ID from Azure AD authentication
@@ -114,6 +113,4 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
             body: { error: 'Internal server error' }
         };
     }
-};
-
-export default httpTrigger;
+}
