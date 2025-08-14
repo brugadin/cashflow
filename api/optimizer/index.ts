@@ -1,6 +1,4 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
-
-const httpTrigger: AzureFunction = async function (context: Context, req: HttpRequest): Promise<void> {
+export default async function (context: any, req: any): Promise<void> {
   const action = context.bindingData.action;
 
   if (req.method !== "POST") {
@@ -13,7 +11,8 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
 
   try {
     if (action === "simulate") {
-      const { start, end, settings, plannedCount } = req.body || {};
+      const body = req.body as any;
+      const { start, end, settings, plannedCount } = body || {};
       const durationDays = Math.max(1, Math.ceil((new Date(end).getTime() - new Date(start).getTime()) / 86400000));
       const interactions = Math.round(plannedCount * 1.5 + durationDays * 0.3);
       const riskHints: string[] = [];
@@ -78,6 +77,4 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
       body: { error: String(error) }
     };
   }
-};
-
-export default httpTrigger;
+}

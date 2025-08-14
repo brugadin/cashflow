@@ -1,6 +1,4 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
-
-const httpTrigger: AzureFunction = async function (context: Context, req: HttpRequest): Promise<void> {
+export default async function (context: any, req: any): Promise<void> {
   const key = context.bindingData.key;
 
   if (req.method === "GET") {
@@ -21,6 +19,4 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
       body: { error: "Method not allowed" }
     };
   }
-};
-
-export default httpTrigger;
+}

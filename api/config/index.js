@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-const httpTrigger = async function (context, req) {
+exports.default = default_1;
+async function default_1(context, req) {
     const key = context.bindingData.key;
     if (req.method === "GET") {
         // For now, return dummy config data since we don't have DB integration yet
@@ -22,5 +23,4 @@ const httpTrigger = async function (context, req) {
             body: { error: "Method not allowed" }
         };
     }
-};
-exports.default = httpTrigger;
+}

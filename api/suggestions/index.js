@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-const httpTrigger = async function (context, req) {
+exports.default = default_1;
+async function default_1(context, req) {
     const action = context.bindingData.action;
     if (req.method === "POST" && !action) {
         // Record a suggestion
@@ -29,5 +30,4 @@ const httpTrigger = async function (context, req) {
             body: { error: "Not found" }
         };
     }
-};
-exports.default = httpTrigger;
+}

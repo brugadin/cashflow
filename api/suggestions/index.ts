@@ -1,6 +1,4 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
-
-const httpTrigger: AzureFunction = async function (context: Context, req: HttpRequest): Promise<void> {
+export default async function (context: any, req: any): Promise<void> {
   const action = context.bindingData.action;
 
   if (req.method === "POST" && !action) {
@@ -27,6 +25,4 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
       body: { error: "Not found" }
     };
   }
-};
-
-export default httpTrigger;
+}

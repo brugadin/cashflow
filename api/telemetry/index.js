@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-const httpTrigger = async function (context, req) {
+exports.default = default_1;
+async function default_1(context, req) {
     if (req.method === "POST") {
         // Record telemetry event
         context.res = {
@@ -21,5 +22,4 @@ const httpTrigger = async function (context, req) {
             body: { error: "Method not allowed" }
         };
     }
-};
-exports.default = httpTrigger;
+}

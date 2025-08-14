@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-const httpTrigger = async function (context, req) {
+exports.default = default_1;
+async function default_1(context, req) {
     const action = context.bindingData.action;
     if (req.method !== "POST") {
         context.res = {
@@ -11,7 +12,8 @@ const httpTrigger = async function (context, req) {
     }
     try {
         if (action === "simulate") {
-            const { start, end, settings, plannedCount } = req.body || {};
+            const body = req.body;
+            const { start, end, settings, plannedCount } = body || {};
             const durationDays = Math.max(1, Math.ceil((new Date(end).getTime() - new Date(start).getTime()) / 86400000));
             const interactions = Math.round(plannedCount * 1.5 + durationDays * 0.3);
             const riskHints = [];
@@ -78,5 +80,4 @@ const httpTrigger = async function (context, req) {
             body: { error: String(error) }
         };
     }
-};
-exports.default = httpTrigger;
+}
