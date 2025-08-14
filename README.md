@@ -204,7 +204,7 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ---
 
-**Last Updated**: August 14, 2025 (v0.31)  
+**Last Updated**: August 15, 2025 (v0.32)  
 **Production Status**: ✅ Fully Operational  
 **Known Issues**: None  
 
@@ -217,6 +217,11 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 - Auto-persist default date range to server on first load when missing (prevents repeated null cycles)
 - Result: smooth initial load, single GET + queued PUT, clean telemetry gating
 - Reordered main Planner navigation: Budgets (new default) → Goals → Planned → Settings (Editor) for more natural budgeting-first workflow
+
+### v0.32 - Telemetry Aggregation (August 15, 2025)
+- Migrated Cosmos DB telemetry from per-event documents to a single aggregate document containing an events array with sequential IDs for lower RU and faster reads.
+- Added migration script `scripts/migrate-telemetry-aggregate.ts` (idempotent) to consolidate legacy telemetry documents and prune originals.
+- Backend adapter updated with optimistic concurrency and event cap (5000) to keep document size bounded; frontend/Admin unchanged.
 - Added persisted date range filter (`date_range`) stored in database (was in-memory); survives reloads & multi-device sessions
 - Introduced new telemetry event `date_range_changed` (emitted only after initial full data load to avoid noise)
 - Extended initial load gating & loading indicator to include date range dataset; prevents premature telemetry and UI flashes

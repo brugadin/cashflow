@@ -87,6 +87,14 @@ export interface TelemetryItem extends CosmosItem {
   payload: string
 }
 
+// New aggregated telemetry document shape
+export interface TelemetryAggregate extends CosmosItem {
+  id: 'telemetry'
+  pk: 'telemetry'
+  nextSeq: number
+  events: Array<{ seq: number; ts: string; event: string; payload: string }>
+}
+
 export interface SuggestionItem extends CosmosItem {
   pk: 'suggestions'
   kind: string
@@ -128,28 +136,83 @@ export class CosmosAdapter {
   }
 
   // Telemetry operations
-  async insertTelemetry(event: string, payload: any): Promise<TelemetryItem> {
+  async insertTelemetry(event: string, payload: any): Promise<{ seq: number; ts: string; event: string; payload: string }> {
     const container = await this.ensureContainer()
-    const item: TelemetryItem = {
-      id: `telemetry-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-      pk: 'telemetry',
-      ts: new Date().toISOString(),
-      event,
-      payload: JSON.stringify(payload ?? null)
+    const maxAttempts = 5
+    let attempt = 0
+    const now = new Date().toISOString()
+    const stringPayload = JSON.stringify(payload ?? null)
+    while (attempt < maxAttempts) {
+      attempt++
+      try {
+        // Read existing aggregate (create if absent)
+        let aggregate: TelemetryAggregate | null = null
+        let etag: string | undefined
+        try {
+          const { resource } = await container.item('telemetry', 'telemetry').read<TelemetryAggregate>()
+          if (resource) {
+            aggregate = resource
+            // @ts-ignore _etag is internal but present
+            etag = (resource as any)._etag
+          }
+        } catch (err: any) {
+          if (err.code !== 404) throw err
+        }
+
+        if (!aggregate) {
+          aggregate = {
+            id: 'telemetry',
+            pk: 'telemetry',
+            ts: now,
+            nextSeq: 1,
+            events: []
+          }
+        }
+
+        const seq = aggregate.nextSeq
+        aggregate.nextSeq = seq + 1
+        aggregate.ts = now
+        aggregate.events.push({ seq, ts: now, event, payload: stringPayload })
+
+        // Trim to cap to avoid oversized document (approx payload control)
+        const MAX_EVENTS = 5000
+        if (aggregate.events.length > MAX_EVENTS) {
+          aggregate.events = aggregate.events.slice(aggregate.events.length - MAX_EVENTS)
+        }
+
+        // Replace with optimistic concurrency
+        const itemRef = container.item('telemetry', 'telemetry')
+        const options: any = etag ? { accessCondition: { type: 'IfMatch', condition: etag } } : {}
+        const { resource } = await (aggregate.events.length === 1 && seq === 1 && !etag
+          ? container.items.create(aggregate)
+          : itemRef.replace(aggregate, options))
+        return { seq, ts: now, event, payload: stringPayload }
+      } catch (err: any) {
+        // 412 precondition failed -> retry
+        if (err.code === 412 || err.code === 409) {
+          await new Promise(r => setTimeout(r, 25 * attempt))
+          continue
+        }
+        console.error('insertTelemetry error attempt', attempt, err)
+        if (attempt >= maxAttempts) throw err
+      }
     }
-    
-    const { resource } = await container.items.create(item)
-    return resource as TelemetryItem
+    throw new Error('Failed to insert telemetry after retries')
   }
 
-  async listTelemetry(limit: number = 200): Promise<TelemetryItem[]> {
+  async listTelemetry(limit: number = 200): Promise<Array<{ seq: number; ts: string; event: string; payload: string }>> {
     const container = await this.ensureContainer()
-    const query = 'SELECT * FROM c WHERE c.pk = "telemetry" ORDER BY c.ts DESC'
-    const { resources } = await container.items.query<TelemetryItem>(query, {
-      maxItemCount: limit
-    }).fetchAll()
-    
-    return resources
+    try {
+      const { resource } = await container.item('telemetry', 'telemetry').read<TelemetryAggregate>()
+      if (!resource) return []
+      const events = resource.events || []
+      return [...events]
+        .sort((a, b) => b.seq - a.seq)
+        .slice(0, limit)
+    } catch (err: any) {
+      if (err.code === 404) return []
+      throw err
+    }
   }
 
   // Suggestions operations

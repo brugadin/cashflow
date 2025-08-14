@@ -675,3 +675,11 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
 - **Local**: Express.js server using shared handlers for development
 - **Production**: Azure Functions using same shared logic for deployment
 - **Result**: Best of both worlds - fast local development and production-grade deployment
+
+### v0.32 - Telemetry Aggregation Performance Optimization (2025-08-15)
+- Consolidated Cosmos DB telemetry storage from one document per event to a single aggregate document (`id: "telemetry"`, `pk: "telemetry"`) containing an array of events with incremental `seq` numbers.
+- Added optimistic concurrency + retry (ETag based) so concurrent inserts are resilient without race-induced data loss.
+- Implemented cap of 5000 events (trim oldest) to keep document size bounded and RU costs predictable; future scaling path: monthly shard documents (`telemetry-YYYYMM`).
+- Added migration script `scripts/migrate-telemetry-aggregate.ts` (idempotent): merges legacy per-event docs, preserves chronological order, deletes originals, outputs stats.
+- Updated backend: `api/shared/cosmos.ts` (new aggregate insert/list), `api/shared/db.ts` mapping keeps existing API contract; frontend/Admin unchanged.
+- Performance impact: fewer RU per write (single point read+replace vs create + cross-partition query), dramatically reduced read latency for /api/telemetry (single item fetch vs scanning many documents). Potential hot partition acceptable given modest event volume; documented shard strategy when approaching throughput limits.

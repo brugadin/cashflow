@@ -103,14 +103,8 @@ export class Database {
     }
     
     try {
-      const cosmosItem = await this.cosmosAdapter.insertTelemetry(event, payload)
-      // Convert to Row format for compatibility
-      return {
-        id: parseInt(cosmosItem.id.split('-')[1]) || Date.now(),
-        ts: cosmosItem.ts,
-        event,
-        payload: cosmosItem.payload
-      }
+  const aggEvent = await this.cosmosAdapter.insertTelemetry(event, payload)
+  return { id: aggEvent.seq, ts: aggEvent.ts, event: aggEvent.event, payload: aggEvent.payload }
     } catch (error) {
       console.error('Cosmos DB insertTelemetry error:', error)
       throw error
@@ -123,14 +117,8 @@ export class Database {
     }
     
     try {
-      const cosmosItems = await this.cosmosAdapter.listTelemetry(limit)
-      // Convert to Row format for compatibility
-      return cosmosItems.map((item, index) => ({
-        id: parseInt(item.id.split('-')[1]) || (Date.now() - index),
-        ts: item.ts,
-        event: item.event,
-        payload: item.payload
-      }))
+  const events = await this.cosmosAdapter.listTelemetry(limit)
+  return events.map(ev => ({ id: ev.seq, ts: ev.ts, event: ev.event, payload: ev.payload }))
     } catch (error) {
       console.error('Cosmos DB listTelemetry error:', error)
       throw error
