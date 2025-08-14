@@ -125,6 +125,84 @@
       "ts": "2025-08-14T17:32:29.926Z",
       "event": "ui_toggle",
       "payload": "{}"
+    },
+    {
+      "id": 22,
+      "ts": "2025-08-14T17:40:46.974Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":true,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 23,
+      "ts": "2025-08-14T17:40:46.977Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 24,
+      "ts": "2025-08-14T17:40:46.979Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-13\"}"
+    },
+    {
+      "id": 25,
+      "ts": "2025-08-14T17:40:46.981Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 26,
+      "ts": "2025-08-14T17:40:46.983Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 27,
+      "ts": "2025-08-14T17:41:19.476Z",
+      "event": "main_tab_changed",
+      "payload": "{\"tab\":\"snapshot\"}"
+    },
+    {
+      "id": 28,
+      "ts": "2025-08-14T17:41:20.917Z",
+      "event": "main_tab_changed",
+      "payload": "{\"tab\":\"editor\"}"
+    },
+    {
+      "id": 29,
+      "ts": "2025-08-14T17:41:21.970Z",
+      "event": "editor_panel_changed",
+      "payload": "{\"panel\":\"settings\"}"
+    },
+    {
+      "id": 30,
+      "ts": "2025-08-14T17:41:24.012Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 31,
+      "ts": "2025-08-14T17:41:24.014Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 32,
+      "ts": "2025-08-14T17:41:24.986Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":false,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 33,
+      "ts": "2025-08-14T17:41:24.989Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 34,
+      "ts": "2025-08-14T17:41:30.330Z",
+      "event": "main_tab_changed",
+      "payload": "{\"tab\":\"planned\"}"
     }
   ],
   "suggestions": [],
@@ -132,7 +210,7 @@
     "planner_settings": {
       "overdraftLimit": -2000,
       "guardrailFloor": -1200,
-      "autoProtectFloor": true
+      "autoProtectFloor": false
     },
     "planner_ui_defaults": {
       "showCats": {
@@ -155,7 +233,7 @@
   "userData": [
     {
       "id": "local-dev-user-ui_preferences",
-      "ts": "2025-08-14T17:32:29.277Z",
+      "ts": "2025-08-14T17:40:46.362Z",
       "userId": "local-dev-user",
       "dataType": "ui_preferences",
       "data": {

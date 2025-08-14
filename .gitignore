@@ -1,7 +1,7 @@
 node_modules
 artifacts
-.dist
 dist
 **/dist
 *.sqlite
 .env
+data.json
