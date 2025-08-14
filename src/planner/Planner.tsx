@@ -1842,11 +1842,13 @@ function StatusNotifier({ loading, syncing, pendingCount, offline, error, initia
   // Full-screen modal during very first load for clearer feedback
   if (initial && loading){
     return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white/80 backdrop-blur-sm" aria-live="assertive" role="status">
-        <div className="px-6 py-5 rounded-xl shadow-lg bg-white border w-[340px] text-center space-y-3">
-          <Spinner className="mx-auto" />
-          <div className="font-medium">Loading your plan…</div>
-          <div className="text-xs text-gray-500">Fetching accounts, planned items, goals & budgets.</div>
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white/85 backdrop-blur-sm" aria-live="assertive" role="status">
+        <div className="px-7 py-6 rounded-2xl shadow-xl bg-white/95 border w-[360px] max-w-[90%] text-center flex flex-col items-center gap-4">
+          <Spinner className="" />
+          <div className="space-y-1">
+            <div className="font-medium text-sm sm:text-base tracking-wide">Loading your plan…</div>
+            <div className="text-[11px] sm:text-xs text-gray-500">Fetching accounts, planned items, goals & budgets.</div>
+          </div>
         </div>
       </div>
     )
@@ -1879,9 +1881,11 @@ function StatusNotifier({ loading, syncing, pendingCount, offline, error, initia
 }
 
 function Spinner({ small, className='' }:{ small?:boolean; className?:string }){
+  const size = small ? 'h-4 w-4' : 'h-8 w-8'
   return (
-    <div className={`relative ${className}`} role="progressbar" aria-label="Loading">
-      <div className={`animate-spin rounded-full border-2 ${small?'h-4 w-4':'h-6 w-6'} border-current border-t-transparent`} />
+    <div className={`relative ${size} ${className}`} role="progressbar" aria-label="Loading">
+      <div className="absolute inset-0 rounded-full border-2 border-gray-200" aria-hidden="true" />
+      <div className="absolute inset-0 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" aria-hidden="true" />
     </div>
   )
 }
