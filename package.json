@@ -4,11 +4,18 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"vite\" \"npm:server\"",
-    "build": "vite build && tsc -p server/tsconfig.json && tsc -p api/tsconfig.json",
+    "dev": "npm run dev:local",
+    "dev:local": "concurrently \"vite\" \"npm run server:local\"",
+    "dev:functions": "concurrently \"vite\" \"npm run server:functions\"",
+    "build": "vite build && npm run build:local && npm run build:functions",
+    "build:local": "tsc -p local-server/tsconfig.json",
+    "build:functions": "tsc -p api/tsconfig.json",
     "preview": "vite preview",
-    "server": "tsx server/index.ts",
-    "start": "tsx server/index.ts",
+    "server:local": "tsx local-server/index.ts",
+    "server:functions": "cd api && func start",
+    "start": "npm run server:local",
+    "start:local": "npm run server:local",
+    "start:functions": "cd api && func start",
     "test": "vitest run --reporter=default",
     "test:ui": "vitest",
     "seed:cosmos": "tsx scripts/seed-cosmos.ts"
@@ -28,6 +35,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.19",
     "@types/express": "^4.17.21",
     "@types/node": "^20.14.10",
     "@types/react": "^18.3.3",

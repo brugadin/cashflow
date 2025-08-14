@@ -609,3 +609,28 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
 - Established consistent database layer across all Azure Functions
 - Improved error handling and type safety for all endpoints
 - Maintained authentication security while fixing core functionality
+
+### Node.js Compatibility & Local Development Architecture (v0.25)
+- [2025-08-14] **LOCAL DEVELOPMENT ARCHITECTURE REFACTORING**: Fixed critical Node.js v24 compatibility issues with Azure Functions Core Tools v4.0.7317 preventing local development. **Solution**: Created shared business logic architecture with lightweight local server to eliminate Azure Functions dependency for development. **Implementation**: 1) Created `shared/` directory with reusable business logic (handlers, types, database), 2) Implemented `local-server/` with Express.js server using shared handlers, 3) Updated package.json with dual development modes (`npm run dev` for local, `npm run start:functions` for Azure Functions when compatible), 4) Maintained Azure Functions compatibility for production deployment, 5) Fixed TypeScript/ES module configuration issues. **Outcome**: Local development now works with any Node.js version without Azure Functions Core Tools dependency. Both local and production builds validated successfully. Frontend connects seamlessly to either backend. Architecture enables code reuse between local Express server and Azure Functions while maintaining production compatibility. Removed legacy `server/` directory after successful migration. — v0.25
+
+## Current Architecture Overview (Post v0.25)
+```
+`api/` - Azure Functions backend (production deployment)
+`local-server/` - Express.js server (local development only)  
+`shared/` - Common business logic and types (used by both)
+`src/` - React frontend (connects to either backend)
+```
+
+## Development Workflow Benefits
+1. **Node.js Version Independence**: Local development works with any Node.js version
+2. **Fast Local Development**: No Azure Functions Core Tools dependency or cold starts
+3. **Code Reuse**: Shared business logic between local and production environments
+4. **Production Compatibility**: Azure Functions still build and deploy correctly
+5. **Flexible Backend Switching**: Frontend can connect to local or production API seamlessly
+
+## Architecture Decision Summary
+- **Problem**: Node.js v24 incompatible with Azure Functions Core Tools v4.0.7317
+- **Solution**: Dual architecture with shared business logic layer
+- **Local**: Express.js server using shared handlers for development
+- **Production**: Azure Functions using same shared logic for deployment
+- **Result**: Best of both worlds - fast local development and production-grade deployment
