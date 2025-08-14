@@ -75,7 +75,13 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
       let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
       
       while (iter <= until) {
-        const d = new Date(iter.getFullYear(), iter.getMonth(), rec.day || 1)
+        // Create date string in YYYY-MM-DD format and parse it the same way as planStart
+        const yearStr = iter.getFullYear().toString()
+        const monthStr = (iter.getMonth() + 1).toString().padStart(2, '0')
+        const dayStr = (rec.day || 1).toString().padStart(2, '0')
+        const dateStr = `${yearStr}-${monthStr}-${dayStr}`
+        const d = new Date(dateStr)
+        
         // Only include if this specific occurrence date is at or after the planned start
         if (d >= planStart) {
           push(applyStaggerDate(d, p, settings))
