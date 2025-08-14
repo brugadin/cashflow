@@ -1,12 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-const functions_1 = require("@azure/functions");
+exports.default = default_1;
 // Temporary unauthenticated health check for deployment verification. Remove after confirming Functions API is live.
-functions_1.app.http('health', {
-    methods: ['GET'],
-    route: 'health',
-    authLevel: 'anonymous',
-    handler: async (_req) => {
-        return { status: 200, jsonBody: { ok: true, ts: new Date().toISOString() } };
-    }
-});
+async function default_1(context, req) {
+    context.res = {
+        status: 200,
+        body: { ok: true, ts: new Date().toISOString() }
+    };
+}
