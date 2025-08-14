@@ -13,3 +13,12 @@ body { margin: 0; }
   0% { transform: translateX(-40%); }
   100% { transform: translateX(160%); }
 }
+
+@keyframes fadeOutSoft {
+  0% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0px); }
+  60% { opacity: .35; transform: translateY(-2px) scale(.985); filter: blur(.5px); }
+  100% { opacity: 0; transform: translateY(-6px) scale(.97); filter: blur(1px); }
+}
+
+/* Using a material-esque standard curve */
+.animate-fade-out { animation: fadeOutSoft .55s cubic-bezier(.4,0,.2,1) forwards; }

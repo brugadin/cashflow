@@ -410,12 +410,22 @@ export default function Planner(){
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
           {/* Loading & Sync Status */}
-          {(accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading) && (()=>{
+          {/* Enhanced loading indicator with graceful fade-out */}
+          {(()=>{
             const loadingStates = [accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading]
+            const anyLoading = loadingStates.some(Boolean)
             const total = loadingStates.length
             const done = loadingStates.filter(x=> !x).length
-            const progress = done/total
-            return <LoadingIndicator progress={progress} />
+            const progress = done / total
+            const [hide, setHide] = React.useState(false)
+            const [finishedAt, setFinishedAt] = React.useState<number|null>(null)
+            // Track completion moment
+            React.useEffect(()=>{ if (!anyLoading && finishedAt==null){ setFinishedAt(Date.now()) } }, [anyLoading, finishedAt])
+            // Schedule removal after fade duration
+            React.useEffect(()=>{ if (finishedAt!=null){ const t = setTimeout(()=> setHide(true), 650); return ()=> clearTimeout(t) } }, [finishedAt])
+            if (hide) return null
+            if (!anyLoading && finishedAt==null) return null // SSR guard
+            return <LoadingIndicator progress={progress} done={!anyLoading} />
           })()}
           {hasPendingSync && (
             <div className="text-xs text-amber-600 flex items-center gap-1" title={`${pendingCount} items pending sync`}>
