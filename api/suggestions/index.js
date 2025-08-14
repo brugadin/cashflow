@@ -16,7 +16,7 @@ async function default_1(context, req) {
                 };
                 return;
             }
-            const record = db.insertSuggestion(kind, payload);
+            const record = await db.insertSuggestion(kind, payload);
             context.res = {
                 status: 200,
                 body: { ok: true, id: record.id, ts: record.ts }
@@ -25,7 +25,7 @@ async function default_1(context, req) {
         else if (req.method === "GET" && !action) {
             // List suggestions
             const limit = parseInt(req.query.limit) || 100;
-            const suggestions = db.listSuggestions(limit);
+            const suggestions = await db.listSuggestions(limit);
             context.res = {
                 status: 200,
                 body: suggestions

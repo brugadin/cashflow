@@ -17,7 +17,7 @@ async function default_1(context, req) {
     try {
         const db = (0, db_1.getDatabase)();
         if (req.method === "GET") {
-            const value = db.getConfig(key);
+            const value = await db.getConfig(key);
             context.log(`Retrieved config for key '${key}': ${value !== null ? 'found' : 'null'}`);
             context.res = {
                 status: 200,
@@ -30,7 +30,7 @@ async function default_1(context, req) {
         }
         else if (req.method === "PUT") {
             const { value } = req.body || {};
-            db.setConfig(key, value);
+            await db.setConfig(key, value);
             context.log(`Updated config for key '${key}'`);
             context.res = {
                 status: 200,

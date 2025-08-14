@@ -19,7 +19,7 @@ export default async function (context: any, req: any): Promise<void> {
     const db = getDatabase();
     
     if (req.method === "GET") {
-      const value = db.getConfig(key);
+      const value = await db.getConfig(key);
       context.log(`Retrieved config for key '${key}': ${value !== null ? 'found' : 'null'}`);
       
       context.res = {
@@ -32,7 +32,7 @@ export default async function (context: any, req: any): Promise<void> {
       };
     } else if (req.method === "PUT") {
       const { value } = req.body || {};
-      db.setConfig(key, value);
+      await db.setConfig(key, value);
       context.log(`Updated config for key '${key}'`);
       
       context.res = {

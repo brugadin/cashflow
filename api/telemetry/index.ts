@@ -15,14 +15,14 @@ export default async function (context: any, req: any): Promise<void> {
         return;
       }
 
-      const record = db.insertTelemetry(event, payload);
+      const record = await db.insertTelemetry(event, payload);
       context.res = {
         status: 200,
         body: { ok: true, id: record.id, ts: record.ts }
       };
     } else if (req.method === "GET") {
       const limit = parseInt(req.query.limit) || 200;
-      const telemetry = db.listTelemetry(limit);
+      const telemetry = await db.listTelemetry(limit);
       context.res = {
         status: 200,
         body: telemetry

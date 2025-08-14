@@ -1,5 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { isCosmosEnabled, getCosmosAdapter, CosmosAdapter } from './cosmos'
 
 type Row = { id: number; ts: string; [k: string]: any }
 type UserData = {
@@ -21,28 +22,74 @@ export class Database {
   private data: Data
   private lastId: number
   private lastUserDataId: number
+  private cosmosAdapter: CosmosAdapter | null = null
+  private useCosmosDB: boolean = false
   
   constructor(file: string = 'data.sqlite') {
-    // In Azure Functions, use a path that will persist across cold starts
-    // Azure Functions can write to the temporary directory, but we need to handle the environment
-    const isAzureFunction = process.env.FUNCTIONS_WORKER_RUNTIME !== undefined
+    // Check if Cosmos DB is enabled
+    this.useCosmosDB = isCosmosEnabled()
     
-    if (isAzureFunction) {
-      // Azure Functions: Use the home directory or temp directory
-      const homeDir = process.env.HOME || process.env.TEMP || '/tmp'
-      this.file = path.resolve(homeDir, file)
+    if (this.useCosmosDB) {
+      console.log('Using Cosmos DB for data storage')
+      this.cosmosAdapter = getCosmosAdapter()
+      // Still need file path for fallback scenarios
+      this.file = file
+      this.data = { telemetry: [], suggestions: [], config: {}, userData: [] }
+      this.lastId = 0
+      this.lastUserDataId = 0
+      this.initializeCosmosDefaults()
     } else {
-      // Local development: Use the current working directory
-      this.file = path.resolve(file)
+      console.log('Using local file storage for data')
+      // In Azure Functions, use a path that will persist across cold starts
+      // Azure Functions can write to the temporary directory, but we need to handle the environment
+      const isAzureFunction = process.env.FUNCTIONS_WORKER_RUNTIME !== undefined
+      
+      if (isAzureFunction) {
+        // Azure Functions: Use the home directory or temp directory
+        const homeDir = process.env.HOME || process.env.TEMP || '/tmp'
+        this.file = path.resolve(homeDir, file)
+      } else {
+        // Local development: Use the current working directory
+        this.file = path.resolve(file)
+      }
+      
+      console.log(`Database file path: ${this.file}`)
+      this.data = { telemetry: [], suggestions: [], config: {}, userData: [] }
+      this.lastId = 0
+      this.lastUserDataId = 0
+      this.load()
     }
-    
-    console.log(`Database file path: ${this.file}`)
-    this.data = { telemetry: [], suggestions: [], config: {}, userData: [] }
-    this.lastId = 0
-    this.lastUserDataId = 0
-    this.load()
   }
   
+  private async initializeCosmosDefaults() {
+    if (!this.cosmosAdapter) return
+    
+    try {
+      // Initialize default config if it doesn't exist
+      const plannerSettings = await this.cosmosAdapter.getConfig('planner_settings')
+      if (!plannerSettings) {
+        await this.cosmosAdapter.setConfig('planner_settings', {
+          overdraftLimit: -2000,
+          guardrailFloor: -1200,
+          autoProtectFloor: true
+        })
+        console.log('Initialized Cosmos DB with default planner_settings')
+      }
+
+      const plannerUIDefaults = await this.cosmosAdapter.getConfig('planner_ui_defaults')
+      if (!plannerUIDefaults) {
+        await this.cosmosAdapter.setConfig('planner_ui_defaults', {
+          showCats: { ai: true, tech: true, global: true },
+          showScens: { bear: false, base: true, bull: true },
+          priorities: { reduceWants: true, smoothEOM: true, keepETF: true }
+        })
+        console.log('Initialized Cosmos DB with default planner_ui_defaults')
+      }
+    } catch (error) {
+      console.error('Failed to initialize Cosmos DB defaults:', error)
+    }
+  }
+
   private load() {
     try {
       if (fs.existsSync(this.file)) {
@@ -99,6 +146,11 @@ export class Database {
   }
   
   private save() {
+    if (this.useCosmosDB) {
+      // No need to save to file when using Cosmos DB
+      return
+    }
+    
     try {
       fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2))
     } catch (error) {
@@ -115,7 +167,16 @@ export class Database {
   }
 
   // User data management methods
-  getUserData(userId: string, dataType: UserData['dataType']): any | null {
+  async getUserData(userId: string, dataType: UserData['dataType']): Promise<any | null> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        return await this.cosmosAdapter.getUserData(userId, dataType)
+      } catch (error) {
+        console.error('Cosmos DB getUserData error:', error)
+        return null
+      }
+    }
+
     const entry = this.data.userData
       .filter(u => u.userId === userId && u.dataType === dataType)
       .sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())[0]
@@ -123,7 +184,17 @@ export class Database {
     return entry ? entry.data : null
   }
 
-  setUserData(userId: string, dataType: UserData['dataType'], data: any) {
+  async setUserData(userId: string, dataType: UserData['dataType'], data: any): Promise<void> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        await this.cosmosAdapter.setUserData(userId, dataType, data)
+        return
+      } catch (error) {
+        console.error('Cosmos DB setUserData error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     // Remove existing entries for this user/dataType combination
     this.data.userData = this.data.userData.filter(
       u => !(u.userId === userId && u.dataType === dataType)
@@ -142,12 +213,21 @@ export class Database {
     this.save()
   }
 
-  getAllUserData(userId: string): Record<string, any> {
+  async getAllUserData(userId: string): Promise<Record<string, any>> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        return await this.cosmosAdapter.getAllUserData(userId)
+      } catch (error) {
+        console.error('Cosmos DB getAllUserData error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     const result: Record<string, any> = {}
     const dataTypes: UserData['dataType'][] = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences']
     
     for (const dataType of dataTypes) {
-      const data = this.getUserData(userId, dataType)
+      const data = await this.getUserData(userId, dataType)
       if (data !== null) {
         result[dataType] = data
       }
@@ -156,7 +236,23 @@ export class Database {
     return result
   }
 
-  insertTelemetry(event: string, payload: any) {
+  async insertTelemetry(event: string, payload: any): Promise<Row> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        const cosmosItem = await this.cosmosAdapter.insertTelemetry(event, payload)
+        // Convert to Row format for compatibility
+        return {
+          id: parseInt(cosmosItem.id.split('-')[1]) || Date.now(),
+          ts: cosmosItem.ts,
+          event,
+          payload: cosmosItem.payload
+        }
+      } catch (error) {
+        console.error('Cosmos DB insertTelemetry error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     const row: Row = { 
       id: this.nextId(), 
       ts: new Date().toISOString(), 
@@ -168,11 +264,43 @@ export class Database {
     return row
   }
   
-  listTelemetry(limit = 200) {
+  async listTelemetry(limit = 200): Promise<Row[]> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        const cosmosItems = await this.cosmosAdapter.listTelemetry(limit)
+        // Convert to Row format for compatibility
+        return cosmosItems.map((item, index) => ({
+          id: parseInt(item.id.split('-')[1]) || (Date.now() - index),
+          ts: item.ts,
+          event: item.event,
+          payload: item.payload
+        }))
+      } catch (error) {
+        console.error('Cosmos DB listTelemetry error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     return [...this.data.telemetry].sort((a, b) => b.id - a.id).slice(0, limit)
   }
   
-  insertSuggestion(kind: string, payload: any) {
+  async insertSuggestion(kind: string, payload: any): Promise<Row> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        const cosmosItem = await this.cosmosAdapter.insertSuggestion(kind, payload)
+        // Convert to Row format for compatibility
+        return {
+          id: parseInt(cosmosItem.id.split('-')[1]) || Date.now(),
+          ts: cosmosItem.ts,
+          kind,
+          payload: cosmosItem.payload
+        }
+      } catch (error) {
+        console.error('Cosmos DB insertSuggestion error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     const row: Row = { 
       id: this.nextId(), 
       ts: new Date().toISOString(), 
@@ -184,15 +312,50 @@ export class Database {
     return row
   }
   
-  listSuggestions(limit = 100) {
+  async listSuggestions(limit = 100): Promise<Row[]> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        const cosmosItems = await this.cosmosAdapter.listSuggestions(limit)
+        // Convert to Row format for compatibility
+        return cosmosItems.map((item, index) => ({
+          id: parseInt(item.id.split('-')[1]) || (Date.now() - index),
+          ts: item.ts,
+          kind: item.kind,
+          payload: item.payload
+        }))
+      } catch (error) {
+        console.error('Cosmos DB listSuggestions error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     return [...this.data.suggestions].sort((a, b) => b.id - a.id).slice(0, limit)
   }
   
-  getConfig<T = any>(key: string): T | null {
+  async getConfig<T = any>(key: string): Promise<T | null> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        return await this.cosmosAdapter.getConfig<T>(key)
+      } catch (error) {
+        console.error('Cosmos DB getConfig error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     return (this.data.config[key] ?? null) as T | null
   }
   
-  setConfig(key: string, value: any) {
+  async setConfig(key: string, value: any): Promise<void> {
+    if (this.useCosmosDB && this.cosmosAdapter) {
+      try {
+        await this.cosmosAdapter.setConfig(key, value)
+        return
+      } catch (error) {
+        console.error('Cosmos DB setConfig error:', error)
+        // Fall through to file storage as backup
+      }
+    }
+
     this.data.config[key] = value
     this.save()
   }

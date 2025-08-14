@@ -42,7 +42,7 @@ async function default_1(context, req) {
         if (req.method === 'GET') {
             if (dataType) {
                 // Get specific data type
-                const data = db.getUserData(userId, dataType);
+                const data = await db.getUserData(userId, dataType);
                 context.log(`Retrieved ${dataType} for user ${userId}: ${data !== null ? 'found' : 'null'}`);
                 context.res = {
                     status: 200,
@@ -55,7 +55,7 @@ async function default_1(context, req) {
             }
             else {
                 // Get all user data
-                const allData = db.getAllUserData(userId);
+                const allData = await db.getAllUserData(userId);
                 context.log(`Retrieved all data for user ${userId}: ${Object.keys(allData).length} types`);
                 context.res = {
                     status: 200,
@@ -91,7 +91,7 @@ async function default_1(context, req) {
                 };
                 return;
             }
-            db.setUserData(userId, dataType, data);
+            await db.setUserData(userId, dataType, data);
             context.log(`Saved ${dataType} for user ${userId}`);
             context.res = {
                 status: 200,
