@@ -6377,6 +6377,24 @@
       "ts": "2025-08-14T21:49:46.366Z",
       "event": "risk_status",
       "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1064,
+      "ts": "2025-08-14T21:53:56.042Z",
+      "event": "main_tab_changed",
+      "payload": "{\"tab\":\"editor\"}"
+    },
+    {
+      "id": 1065,
+      "ts": "2025-08-14T21:54:00.334Z",
+      "event": "editor_panel_changed",
+      "payload": "{\"panel\":\"settings\"}"
+    },
+    {
+      "id": 1066,
+      "ts": "2025-08-14T21:54:02.759Z",
+      "event": "plan_backup_downloaded",
+      "payload": "{}"
     }
   ],
   "suggestions": [],
@@ -6859,7 +6877,7 @@
     },
     {
       "id": "local-dev-user-date_range",
-      "ts": "2025-08-14T21:39:52.731Z",
+      "ts": "2025-08-14T21:54:57.487Z",
       "userId": "local-dev-user",
       "dataType": "date_range",
       "data": {
