@@ -1,19 +1,57 @@
 # Cashflow Planner — Agent Handoff Guide
 
-This doc is the first read for any autonomous/code agent picking up this project. It contains up-to-date technical and functional context, plus the latest autopilot artifacts.
+This doc is the first read for any autonomous/code agent picking up this project. It con## How to run
+### Local Development
+- **Frontend only**: `npm run dev` (Vite dev server on http://localhost:5173)
+- **API Functions**: Use Azure Functions Core Tools or deploy to test API endpoints
+- **Full local**: Not supported (Azure Functions integration required)
+
+### Production Environment
+- **URL**: https://cashflow.brugadin.com
+- **Authentication**: Enforced Azure AD with administrator role requirement
+- **API Endpoints**: Automatically available at /api/* routes
+
+### Environment Variables
+Required for AI features:
+```
+OPENAI_API_KEY=sk-...   # For LLM suggestions; fallback to heuristics without
+OPENAI_MODEL=gpt-4o-mini
+```
+
+### Testing API Endpoints
+```bash
+# Health check (anonymous)
+curl https://cashflow.brugadin.com/api/health
+
+# Config endpoint (anonymous)
+curl https://cashflow.brugadin.com/api/config/test
+
+# Protected endpoints require authentication
+curl -i https://cashflow.brugadin.com/api/optimizer/simulate
+# Returns 302 redirect to /.auth/login/aad
+```p-to-date technical and functional context, deployment architecture, and troubleshooting procedures.
 
 ## What this app is
-- A trip-aware personal cashflow planner.
+- A trip-aware personal cashflow planner with AI-driven suggestions.
 - Frontend: React + Vite + TypeScript + Tailwind; charts with Recharts.
-- Backend: Express (TypeScript via tsx) with a lightweight JSON data store.
-- Purpose: Let users model accounts, recurring items, and scenarios; visualize balances; export data.
+- Backend: Azure Functions (Node.js v3 model) with Azure Static Web Apps integration.
+- Purpose: Let users model accounts, recurring items, and scenarios; visualize balances; export data; get AI optimization suggestions.
 
 ## Key capabilities
 - Planner UI with simulation overlays and profit scenarios.
-- Telemetry pipeline (client → server) for product analytics.
+- Telemetry pipeline (client → Azure Functions) for product analytics.
 - Admin UI for telemetry, suggestions, and config.
 - Optimizer routes: simulate usage; generate suggestions (OpenAI-driven with safe fallback).
 - Safety advisor: detects floor risk and offers quick fixes; AI-driven recurring adjustments with priorities, preview, and apply.
+- **REMOVED**: Autopilot/vision simulation features (Playwright, chromium dependencies) - completely eliminated from codebase.
+
+## Architecture Overview
+- **Frontend**: React SPA deployed to Azure Static Web Apps
+- **Backend**: Azure Functions v3 (Node.js) for API endpoints
+- **Authentication**: Azure AD (Entra ID) with custom roles
+- **Deployment**: GitHub Actions with automated health checks
+- **Data**: Local JSON file storage (data.sqlite) for telemetry/config/suggestions
+- **AI Integration**: OpenAI API for intelligent suggestions and financial optimization
 
 ## Project layout (high signal files)
 - Frontend
@@ -21,24 +59,105 @@ This doc is the first read for any autonomous/code agent picking up this project
   - src/planner/model.ts — canonical types, defaults, date/formatting helpers, CSV, sanitizers, recurrenceSummary.
   - src/planner/sim.ts — pure simulation pipeline: expandPlanned, simulate, computeProfitSeries.
   - src/planner/telemetry.ts — sendTelemetry helper and TelemetryEvent union (centralized event names).
-  - src/pages/Admin.tsx — admin panels for telemetry, simulator, suggestions, autopilot.
+  - src/pages/Admin.tsx — admin panels for telemetry, suggestions (autopilot features removed).
   - src/components/ui/* — small UI primitives (Button, Input, Select, etc.).
-- Server
-  - server/index.ts — Express entrypoint; routes + static serving.
-  - server/lib/db.ts — JSON data store for telemetry/suggestions/config.
-  - server/lib/llm.ts — LLM suggestions (text-based) + recurring adjustments API; uses env OPENAI_API_KEY.
-  - server/routes/optimizer.ts — /simulate, /suggest, and /recurring-adjustments endpoints.
-  <!-- Autopilot/vision modules removed in cleanup: server/routes/autopilot.ts, server/sim/* -->
-- Infra/dev
-  - package.json — scripts (dev, build, start, postinstall downloads Chromium), deps.
-  - .env.example — OPENAI_API_KEY and OPENAI_MODEL.
+- Azure Functions (v3 Model)
+  - api/package.json — Azure Functions configuration (@azure/functions ^3.5.1).
+  - api/health/ — Anonymous health check endpoint for deployment verification.
+  - api/config/ — Configuration management (GET/PUT with dynamic keys).
+  - api/optimizer/ — Financial simulation and AI suggestions (protected by Azure AD).
+  - api/suggestions/ — AI-driven suggestions management (protected by Azure AD).
+  - api/telemetry/ — Usage analytics collection (protected by Azure AD).
+  - api/shared/ — Database and LLM utilities shared across functions.
+- Deployment & Config
+  - .github/workflows/deploy-static-web-app.yml — GitHub Actions deployment pipeline.
+  - public/staticwebapp.config.json — Azure Static Web Apps routing and authentication.
+  - package.json — Main build scripts and frontend dependencies.
+- **Removed**: server/, scripts/simulate.ts, any Playwright/vision-related files.
 
 ## Data & persistence
-- data.sqlite — JSON file that stores telemetry, suggestions, and config.
-- Suggestions are appended with kind and payload; autopilot also stores an 'autopilot_prompt' entry with the consolidated prompt.
+- data.sqlite — JSON file that stores telemetry, suggestions, and config (managed by api/shared/db.ts).
+- Suggestions are appended with kind and payload; config uses key-value structure.
+- **Important**: Data persists locally on Azure Functions file system; consider Azure Storage for production scaling.
 
-## Removed autopilot/vision
-Previously a headless Playwright + vision flow produced artifacts and an agent prompt. This has been fully removed (Playwright, vision, and related routes) to simplify the codebase and eliminate Chromium dependencies.
+## Azure Functions v3 Architecture (Critical Technical Context)
+This project uses **Azure Functions v3 programming model** for compatibility with Azure Static Web Apps. Key points:
+
+### Why v3 Instead of v4
+- Azure Static Web Apps has compatibility issues with Azure Functions v4 programming model
+- v3 provides stable integration with Static Web Apps routing and authentication
+- Migration from v4 to v3 was required to resolve deployment failures
+
+### Function Structure (v3 Model)
+Each function requires two files:
+1. `function.json` - Binding configuration with trigger, methods, and route
+2. `index.ts` - TypeScript function with `export default` pattern
+
+Example function.json:
+```json
+{
+  "bindings": [
+    {
+      "authLevel": "anonymous",
+      "type": "httpTrigger",
+      "direction": "in",
+      "name": "req",
+      "methods": ["get"],
+      "route": "health"
+    },
+    {
+      "type": "http",
+      "direction": "out",
+      "name": "res"
+    }
+  ]
+}
+```
+
+Example index.ts:
+```typescript
+import { AzureFunction, Context, HttpRequest } from "@azure/functions";
+
+const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+    context.res = {
+        status: 200,
+        body: { ok: true, ts: new Date().toISOString() }
+    };
+};
+
+export default httpTrigger;
+```
+
+### Route Parameters in v3
+- Access via `req.params.paramName` (not context.bindingData)
+- Define routes in function.json: `"route": "config/{key}"`
+- Parameters automatically parsed and available in req.params
+
+### Authentication Levels
+- `anonymous`: No authentication required (health, config endpoints)
+- `function`: Protected by Azure AD through Static Web Apps integration
+
+## Removed autopilot/vision (Technical Cleanup Details)
+Previously included headless Playwright automation with vision-driven suggestions. **Completely removed**:
+
+### Removed Dependencies
+- `playwright` - Browser automation (Chromium dependency)
+- `archiver` - ZIP artifact creation
+- `@types/archiver` - TypeScript definitions
+
+### Removed Files and Code
+- `server/` directory (entire Express server)
+- `scripts/simulate.ts` - Headless UI simulation
+- Any autopilot routes and vision processing
+- Chromium download scripts and postinstall hooks
+- Artifacts generation and ZIP creation
+
+### Impact on Admin UI
+- Admin.tsx simplified to remove autopilot panels
+- Focus on telemetry, suggestions, and config management only
+- Streamlined UI without simulation artifacts or vision features
+
+This cleanup eliminates ~200MB+ of Chromium dependencies and complex headless automation code.
 
 ## How to run
 - Dev: npm run dev
@@ -108,6 +227,100 @@ Run in browser console after login:
 fetch('/.auth/me').then(r=>r.json()).then(d=>console.log(d[0].userRoles))
 ```
 
+## Deployment Architecture & Troubleshooting
+
+### GitHub Actions Pipeline
+**File**: `.github/workflows/deploy-static-web-app.yml`
+
+**Key Components**:
+1. **Frontend Build**: `npm run build` (Vite production build)
+2. **API Build**: `api_build_command: "npm run build"` (TypeScript compilation)
+3. **Health Check**: Automated verification of `/api/health` endpoint post-deployment
+4. **Deployment**: Azure/static-web-apps-deploy@v1 action
+
+**Critical Settings**:
+- `app_location: "/"`
+- `api_location: "api"`
+- `output_location: "dist"`
+- `api_build_command: "npm run build"`
+
+### Common Deployment Issues & Solutions
+
+#### 1. "Failed to deploy the Azure Functions" Error
+**Symptoms**: GitHub Actions fails with Azure Functions deployment error
+**Root Cause**: Azure Functions v4 incompatibility with Static Web Apps
+**Solution**: Project uses v3 model - ensure no v4 imports or configurations
+
+**Verification Steps**:
+```bash
+# Check Azure Functions version
+grep -r "@azure/functions" api/package.json
+# Should show: "@azure/functions": "^3.5.1"
+
+# Verify function structure
+ls api/*/function.json  # Each function needs function.json
+grep -r "export default" api/*/index.ts  # v3 export pattern
+```
+
+#### 2. TypeScript Compilation Errors
+**Common Issues**:
+- Missing `@azure/functions` v3 types
+- Incorrect import statements from v4 migration
+- Route parameter access patterns
+
+**Fix Pattern**:
+```typescript
+// ❌ v4 pattern (breaks)
+app.http('functionName', { ... });
+
+// ✅ v3 pattern (works)
+const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest) => {
+    // Function logic
+};
+export default httpTrigger;
+```
+
+#### 3. API Routing Issues
+**Symptoms**: 404 errors on API endpoints
+**Troubleshooting**:
+1. Check function.json route configuration
+2. Verify parameter access method (req.params vs context.bindingData)
+3. Ensure proper HTTP methods in bindings
+
+#### 4. Authentication Flow Problems
+**Symptoms**: Infinite redirect loops, 403 errors
+**Solutions**:
+- Clear browser cookies for the domain
+- Verify user has `administrator` role assigned
+- Check `/.auth/me` endpoint for role verification
+
+### Monitoring & Debugging
+
+#### Health Check Verification
+```bash
+# Production health check
+curl -s https://cashflow.brugadin.com/api/health | jq .
+# Expected: {"ok": true, "ts": "2025-08-14T..."}
+```
+
+#### GitHub Actions Logs
+1. Navigate to Actions tab in repository
+2. Check latest deployment run
+3. Review "Build and Deploy Job" logs
+4. Look for Azure Functions build/deploy output
+
+#### Azure Portal Debugging
+1. Resource Group: `mealplan`
+2. Static Web App: `cashflow-swa`
+3. Functions tab shows all deployed functions
+4. Logs tab shows runtime errors
+
+### Performance Considerations
+- **Cold Start**: Azure Functions v3 has ~2-3 second cold start
+- **Concurrency**: Free tier has limited concurrent executions
+- **Storage**: Local file system storage has size limitations
+- **Migration Path**: Consider Azure Cosmos DB or Table Storage for production scale
+
 ## Next agent: how to proceed
 - Review Planner.tsx UI flows: toggles, overlays, export, settings interactions.
 - Focus improvements on clarity & reducing clicks (date presets, risk visibility, planned item editing UX).
@@ -137,16 +350,34 @@ fetch('/.auth/me').then(r=>r.json()).then(d=>console.log(d[0].userRoles))
 When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-first and testable.
 
 ## Change log (append here for each agent iteration)
-// Historical entries retained for context.
-- [YYYY-MM-DD] Autopilot+vision enabled; Admin exposes agent prompt and artifacts ZIP. — v0.1 (legacy; feature later removed)
+### Historical Context
+- [YYYY-MM-DD] Autopilot+vision enabled; Admin exposes agent prompt and artifacts ZIP. — v0.1 (legacy; feature completely removed)
 - [2025-08-12] Added: quick date presets (3/6/12m), invest overlay toggles in chart header, starting balances editor, Add one‑off & Add planned forms, planned items overview. Preserved telemetry events. Enhanced headless sim to add realistic items and cover 6‑month horizon. — v0.2
- - [2025-08-12] Introduced Safety Advisor with auto‑protect overdraft. Added LLM‑driven recurring adjustments with user priorities (Reduce Wants, Smooth EOM, Keep ETF), preview and apply UI. Headless sim now records video and Playwright trace. — v0.3
- - [2025-08-13] Planned item editing: added Edit button in Planned tab with full-screen modal to edit all properties (type, amount, label, account/from/to, start, recurrence, active), plus duplicate and delete. UI matches existing inputs and selects. — v0.4
- - [2025-08-13] Refactor: extracted src/planner/model.ts, src/planner/sim.ts, src/planner/telemetry.ts. Planner.tsx imports shared logic, and telemetry calls are centralized via sendTelemetry. README updated with module contracts and event taxonomy. — v0.5
- - [2025-08-13] Persistence: overdraft settings (limit, guardrail, auto‑protect) now saved to server config (key: planner_settings) and restored on load; they persist across sessions/devices. — v0.6
- - [2025-08-13] Decoupled balances start from view filter; simulation and KPIs (Next dip, Min personal) now derive from balances start. Updated Safety Plan LLM payload to use full projection days (balancesStart→end). Minor UI hint added near date controls. — v0.7
- - [2025-08-13] Entra ID auth added for Static Web App: protected /admin + /api/*, AAD app registration + secret automation, single-tenant issuer configured. — v0.8
- - [2025-08-13] Enforced global auth (/*) and added custom domain cashflow.brugadin.com. — v0.9
- - [2025-08-13] Role lock: switched to custom `administrator` role only (global). Simplified staticwebapp.config, documented intermittent 403 race + mitigations. Default planner filter window changed to today→+3 months. — v0.10
- - [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*). Autopilot removed subsequently. — v0.11
- - [2025-08-14] Removed autopilot & vision (Playwright simulation, vision suggestions, artifacts ZIP). Dropped Playwright, archiver deps & related scripts; simplified Admin UI. — v0.12
+- [2025-08-12] Introduced Safety Advisor with auto‑protect overdraft. Added LLM‑driven recurring adjustments with user priorities (Reduce Wants, Smooth EOM, Keep ETF), preview and apply UI. Headless sim now records video and Playwright trace. — v0.3
+- [2025-08-13] Planned item editing: added Edit button in Planned tab with full-screen modal to edit all properties (type, amount, label, account/from/to, start, recurrence, active), plus duplicate and delete. UI matches existing inputs and selects. — v0.4
+- [2025-08-13] Refactor: extracted src/planner/model.ts, src/planner/sim.ts, src/planner/telemetry.ts. Planner.tsx imports shared logic, and telemetry calls are centralized via sendTelemetry. README updated with module contracts and event taxonomy. — v0.5
+- [2025-08-13] Persistence: overdraft settings (limit, guardrail, auto‑protect) now saved to server config (key: planner_settings) and restored on load; they persist across sessions/devices. — v0.6
+- [2025-08-13] Decoupled balances start from view filter; simulation and KPIs (Next dip, Min personal) now derive from balances start. Updated Safety Plan LLM payload to use full projection days (balancesStart→end). Minor UI hint added near date controls. — v0.7
+- [2025-08-13] Entra ID auth added for Static Web App: protected /admin + /api/*, AAD app registration + secret automation, single-tenant issuer configured. — v0.8
+- [2025-08-13] Enforced global auth (/*) and added custom domain cashflow.brugadin.com. — v0.9
+- [2025-08-13] Role lock: switched to custom `administrator` role only (global). Simplified staticwebapp.config, documented intermittent 403 race + mitigations. Default planner filter window changed to today→+3 months. — v0.10
+- [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*). Autopilot removed subsequently. — v0.11
+
+### Recent Major Changes (v0.12-v0.13)
+- [2025-08-14] **COMPLETE AUTOPILOT REMOVAL**: Eliminated all autopilot/vision features, Playwright dependencies, and chromium requirements. Removed server/ directory, scripts/simulate.ts, archiver package. Simplified Admin UI to focus on telemetry/suggestions only. Reduced bundle size by ~200MB+. — v0.12
+- [2025-08-14] **AZURE FUNCTIONS v3 MIGRATION**: Resolved "Failed to deploy Azure Functions" issues by converting from v4 to v3 programming model. Created function.json bindings for all endpoints, fixed TypeScript compilation errors, established stable deployment pipeline. All API endpoints now operational with proper authentication flow. Enhanced GitHub Actions with health verification. — v0.13
+
+### Current Production Status (v0.13)
+- ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps
+- ✅ **Authentication**: Azure AD with administrator role enforcement working
+- ✅ **API Functions**: All 5 endpoints (health, config, optimizer, suggestions, telemetry) deployed and functional
+- ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks
+- ✅ **Custom Domain**: https://cashflow.brugadin.com operational with SSL
+- ✅ **Dependencies**: Clean codebase without heavy automation dependencies
+
+### API Endpoint Status
+1. `/api/health` - ✅ Anonymous, returns {ok: true, ts: timestamp}
+2. `/api/config/{key}` - ✅ Anonymous, GET/PUT config management  
+3. `/api/optimizer/{action}` - ✅ Protected, financial simulation & suggestions
+4. `/api/suggestions/{action?}` - ✅ Protected, AI suggestions CRUD operations
+5. `/api/telemetry` - ✅ Protected, analytics collection endpoint

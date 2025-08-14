@@ -2,90 +2,207 @@
 
 [![Deploy Static Web App](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml/badge.svg)](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml)
 
-Production (Azure Static Web Apps): https://cashflow.brugadin.com (alias of ambitious-beach-0a7bda503.2.azurestaticapps.net)
+Production (Azure Static Web Apps): https://cashflow.brugadin.com
 
-- React + Vite frontend with your Planner
-- Express backend for telemetry, config, and AI suggestions (LLM-enabled)
+A trip-aware personal cashflow planner with AI-driven optimization suggestions.
+
+## Architecture
+
+- **Frontend**: React + Vite + TypeScript + Tailwind CSS
+- **Backend**: Azure Functions v3 (Node.js) integrated with Azure Static Web Apps
+- **Authentication**: Azure AD (Entra ID) with custom role enforcement
+- **AI Integration**: OpenAI API for intelligent financial suggestions
+- **Deployment**: GitHub Actions with automated health verification
+
+## Features
+
+- 📊 **Financial Modeling**: Account balances, recurring items, one-time transactions
+- 📈 **Simulation Engine**: Visualize cash flows with interactive charts (Recharts)
+- 🤖 **AI Suggestions**: OpenAI-powered recommendations for financial optimization
+- 🔒 **Secure Access**: Azure AD authentication with administrator role requirement
+- 📱 **Responsive Design**: Mobile-friendly interface with Tailwind CSS
+- 📊 **Analytics**: Comprehensive telemetry collection for usage insights
+- 🎯 **Safety Advisor**: Automatic overdraft detection with protective measures
 
 ## Configure environment
 
-1) Copy `.env.example` to `.env` and set your keys:
+### Local Development
+Frontend development only (API requires Azure Functions):
 
-```
-OPENAI_API_KEY=sk-...   # Needed for LLM suggestions; without it, safe heuristics are used
-OPENAI_MODEL=gpt-4o-mini
-PORT=8787
-```
-
-2) Install dependencies:
-
-```
+```bash
+# Install dependencies
 npm install
-```
 
-## Develop
-
-```
+# Start development server
 npm run dev
+# Frontend available at http://localhost:5173
 ```
 
-Frontend: http://localhost:5173
+### Environment Variables
+Create `.env` file for AI features:
 
-API server: http://localhost:8787 (set PORT to change)
-
-## Build and start (single URL)
-
-```
-npm run build
-npm run start
+```env
+OPENAI_API_KEY=sk-...   # Required for AI suggestions; fallback to heuristics without
+OPENAI_MODEL=gpt-4o-mini
 ```
 
-Then open http://localhost:8787.
+**Note**: Local API development requires Azure Functions Core Tools or deployment to Azure.
 
-## Admin and AI suggestions
+## API Endpoints
 
-- Visit http://localhost:5173/admin during dev, or http://localhost:8787/admin in prod, to:
-	- Inspect recent telemetry
-	- Run a simple usage simulation
-	- Generate feature suggestions via the optimizer (LLM when OPENAI_API_KEY is set; otherwise heuristic fallback)
-	- Apply server-side config patches directly from suggestion cards
+### Public Endpoints
+- `GET /api/health` - Service health check
+- `GET /api/config/{key}` - Retrieve configuration values
+- `PUT /api/config/{key}` - Update configuration values
+
+### Protected Endpoints (Azure AD Authentication Required)
+- `POST /api/optimizer/simulate` - Run financial simulations
+- `POST /api/optimizer/suggest` - Generate AI optimization suggestions  
+- `POST /api/optimizer/recurring-adjustments` - Get recurring payment recommendations
+- `POST /api/optimizer/safety-plan` - Generate overdraft protection plans
+- `GET /api/suggestions` - List saved suggestions
+- `POST /api/suggestions` - Create new suggestions
+- `PUT /api/suggestions/apply` - Apply selected suggestions
+- `GET /api/telemetry` - Retrieve usage analytics
+- `POST /api/telemetry` - Submit telemetry data
+
+## Admin Interface
+
+Access the admin panel at `/admin` to:
+- 📊 **View Telemetry**: Inspect user interaction analytics
+- 🤖 **Manage Suggestions**: Review and apply AI-generated recommendations  
+- ⚙️ **Configure Settings**: Adjust application parameters
+- 🔍 **Monitor Usage**: Track feature adoption and performance metrics
+
+**Note**: Removed autopilot/vision simulation features in v0.12 for simplified codebase.
+
+## Authentication & Access
+
+The application uses **Azure AD (Entra ID)** with custom role enforcement:
+
+### Role Requirements
+- **Administrator Role**: Required for all application access
+- **Custom Role**: `administrator` role must be assigned via Azure CLI
+
+### User Management
+```bash
+# Invite user with administrator role
+az staticwebapp users invite \
+  --name cashflow-swa \
+  --resource-group mealplan \
+  --authentication-provider AzureActiveDirectory \
+  --user-details user@example.com \
+  --roles "administrator" \
+  --invitation-expiration 7
+
+# List current users and roles
+az staticwebapp users list --name cashflow-swa --resource-group mealplan
+
+# Logout (clear auth cookies)
+# Navigate to: https://cashflow.brugadin.com/.auth/logout
+```
+
+### Troubleshooting Authentication
+1. **403 Forbidden**: Ensure user has `administrator` role assigned
+2. **Infinite Redirects**: Clear browser cookies and re-login
+3. **Role Verification**: Check `/.auth/me` endpoint in browser console:
+   ```js
+   fetch('/.auth/me').then(r=>r.json()).then(d=>console.log(d[0].userRoles))
+   ```
 
 ## Troubleshooting
 
-- Port already in use: stop prior server or set `PORT` in `.env`.
-- No OpenAI key: suggestions fall back to safe heuristics.
-- Data is stored locally (JSON file). Deleting it resets telemetry/suggestions/config.
+### Common Issues
+- **No OpenAI Key**: AI suggestions fall back to safe heuristic recommendations
+- **403 Access Denied**: User missing `administrator` role assignment
+- **API Errors**: Functions may have cold start delay (~2-3 seconds)
+- **Build Failures**: Check GitHub Actions logs for Azure Functions deployment status
+
+### Development
+- **Port Conflicts**: Use different ports or kill existing processes
+- **TypeScript Errors**: Ensure `@azure/functions ^3.5.1` for v3 model compatibility
+- **Function Routing**: Verify `function.json` bindings match expected routes
+
+### Production Monitoring
+- **Health Check**: `curl https://cashflow.brugadin.com/api/health`
+- **GitHub Actions**: Monitor deployment status and build logs
+- **Azure Portal**: Check Function Apps logs in `cashflow-swa` resource
 
 ## Deployment
 
-The static frontend is deployed via GitHub Actions to Azure Static Web Apps on every push to `main`.
+### GitHub Actions Pipeline
+Automated deployment to Azure Static Web Apps on every push to `main`:
 
-### Custom Domain
+1. **Frontend Build**: Vite production build (`npm run build`)
+2. **API Build**: Azure Functions TypeScript compilation
+3. **Health Verification**: Automated endpoint testing post-deployment
+4. **Custom Domain**: SSL certificate management for cashflow.brugadin.com
 
-Active domain: `cashflow.brugadin.com`
+### Manual Deployment Commands
 
-To add/replace:
-1. Create/Update DNS CNAME `cashflow` -> `ambitious-beach-0a7bda503.2.azurestaticapps.net`.
-2. Add in Azure:
-```
-az staticwebapp hostname set --name cashflow-swa --resource-group mealplan --hostname cashflow.brugadin.com
-```
-3. (Optional) Verify:
-```
-az staticwebapp hostname list --name cashflow-swa --resource-group mealplan -o table
-```
-4. SSL cert auto-provisions (few minutes). Use `az staticwebapp hostname get` to inspect status.
+#### Custom Domain Management
+```bash
+# Add custom domain
+az staticwebapp hostname set \
+  --name cashflow-swa \
+  --resource-group mealplan \
+  --hostname cashflow.brugadin.com
 
-### Regenerate Deployment Token (if compromised)
+# List configured domains
+az staticwebapp hostname list \
+  --name cashflow-swa \
+  --resource-group mealplan -o table
+
+# Check SSL certificate status
+az staticwebapp hostname get \
+  --name cashflow-swa \
+  --resource-group mealplan \
+  --hostname cashflow.brugadin.com
 ```
-az staticwebapp secrets reset-api-key --name cashflow-swa --resource-group mealplan --query properties.apiKey -o tsv
-```
-Update the GitHub secret `AZURE_STATIC_WEB_APPS_API_TOKEN` with the new value:
-```
+
+#### Security Token Management
+```bash
+# Regenerate deployment token (if compromised)
+az staticwebapp secrets reset-api-key \
+  --name cashflow-swa \
+  --resource-group mealplan \
+  --query properties.apiKey -o tsv
+
+# Update GitHub secret with new token
 gh secret set AZURE_STATIC_WEB_APPS_API_TOKEN --body <NEW_TOKEN>
 ```
 
-### Notes
-- Headless UI autopilot & vision features were removed; simpler optimizer-only admin retained.
+### Architecture Details
+- **Static Assets**: Deployed to Azure CDN with global distribution
+- **API Functions**: Azure Functions v3 runtime (Node.js 18)
+- **Authentication**: Integrated Azure AD provider with Static Web Apps
+- **SSL/TLS**: Automatic certificate provisioning and renewal
+- **Custom Domain**: DNS CNAME pointing to Azure Static Web Apps endpoint
+
+## Technical Notes
+
+### Azure Functions v3 Migration
+This project uses **Azure Functions v3 programming model** for Static Web Apps compatibility:
+
+- **Why v3**: Azure Functions v4 has compatibility issues with Static Web Apps
+- **Structure**: Each function requires `function.json` + `index.ts` files
+- **Exports**: Use `export default` pattern (not v4 `app.http()` pattern)
+- **Parameters**: Access via `req.params` (not `context.bindingData`)
+
+### Dependencies
+- **Frontend**: React 18, Vite, TypeScript, Tailwind CSS, Recharts
+- **Backend**: @azure/functions ^3.5.1, OpenAI ^5.12.2
+- **Removed**: Playwright, Chromium, Archiver (autopilot features eliminated)
+
+### Data Storage
+- **Current**: Local JSON file storage (`data.sqlite`)
+- **Limitation**: Azure Functions file system storage
+- **Migration Path**: Consider Azure Cosmos DB or Table Storage for production scaling
+
+---
+
+**Last Updated**: August 14, 2025 (v0.13)  
+**Production Status**: ✅ Fully Operational  
+**Known Issues**: None
 
 
