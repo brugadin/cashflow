@@ -6395,6 +6395,330 @@
       "ts": "2025-08-14T21:54:02.759Z",
       "event": "plan_backup_downloaded",
       "payload": "{}"
+    },
+    {
+      "id": 1067,
+      "ts": "2025-08-14T22:00:48.425Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1068,
+      "ts": "2025-08-14T22:00:48.443Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1069,
+      "ts": "2025-08-14T22:00:48.449Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-14\"}"
+    },
+    {
+      "id": 1070,
+      "ts": "2025-08-14T22:00:48.460Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1071,
+      "ts": "2025-08-14T22:00:48.467Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1072,
+      "ts": "2025-08-14T22:00:53.876Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1073,
+      "ts": "2025-08-14T22:00:57.093Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1074,
+      "ts": "2025-08-14T22:00:57.101Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1075,
+      "ts": "2025-08-14T22:00:57.107Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-14\"}"
+    },
+    {
+      "id": 1076,
+      "ts": "2025-08-14T22:00:57.114Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1077,
+      "ts": "2025-08-14T22:00:57.121Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1078,
+      "ts": "2025-08-14T22:00:59.295Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1079,
+      "ts": "2025-08-14T22:01:05.370Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1080,
+      "ts": "2025-08-14T22:01:05.379Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1081,
+      "ts": "2025-08-14T22:01:05.384Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-14\"}"
+    },
+    {
+      "id": 1082,
+      "ts": "2025-08-14T22:01:05.390Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1083,
+      "ts": "2025-08-14T22:01:05.396Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1084,
+      "ts": "2025-08-14T22:01:06.254Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1085,
+      "ts": "2025-08-14T22:02:45.524Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1086,
+      "ts": "2025-08-14T22:02:45.534Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1087,
+      "ts": "2025-08-14T22:02:45.540Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-14\"}"
+    },
+    {
+      "id": 1088,
+      "ts": "2025-08-14T22:02:45.547Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1089,
+      "ts": "2025-08-14T22:02:45.553Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1090,
+      "ts": "2025-08-14T22:02:48.043Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1091,
+      "ts": "2025-08-14T22:02:51.655Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1092,
+      "ts": "2025-08-14T22:02:51.666Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1093,
+      "ts": "2025-08-14T22:02:51.673Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-14\"}"
+    },
+    {
+      "id": 1094,
+      "ts": "2025-08-14T22:02:51.680Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1095,
+      "ts": "2025-08-14T22:02:51.690Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1096,
+      "ts": "2025-08-14T22:02:56.822Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1097,
+      "ts": "2025-08-14T22:03:02.443Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1098,
+      "ts": "2025-08-14T22:03:02.452Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1099,
+      "ts": "2025-08-14T22:03:02.459Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1100,
+      "ts": "2025-08-14T22:03:02.471Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-14\"}"
+    },
+    {
+      "id": 1101,
+      "ts": "2025-08-14T22:03:02.477Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1102,
+      "ts": "2025-08-14T22:05:23.410Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1103,
+      "ts": "2025-08-14T22:05:23.416Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1104,
+      "ts": "2025-08-14T22:05:23.431Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-11-14\"}"
+    },
+    {
+      "id": 1105,
+      "ts": "2025-08-14T22:05:23.443Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1106,
+      "ts": "2025-08-14T22:05:23.450Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1107,
+      "ts": "2025-08-14T22:05:23.517Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1108,
+      "ts": "2025-08-14T22:05:23.533Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1109,
+      "ts": "2025-08-14T22:05:23.698Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1110,
+      "ts": "2025-08-14T22:05:23.715Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1111,
+      "ts": "2025-08-14T22:05:59.999Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1112,
+      "ts": "2025-08-14T22:06:00.006Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1113,
+      "ts": "2025-08-14T22:06:00.014Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1114,
+      "ts": "2025-08-14T22:06:00.026Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1115,
+      "ts": "2025-08-14T22:06:00.032Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
+    },
+    {
+      "id": 1116,
+      "ts": "2025-08-14T22:06:04.953Z",
+      "event": "settings_changed",
+      "payload": "{\"settings\":{\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"autoProtectFloor\":false,\"stagger\":true,\"wantsDay\":27,\"etfDay\":27,\"travelDay\":29,\"alloc\":{\"ai\":40,\"tech\":30,\"global\":30},\"returns\":{\"ai\":{\"bear\":-0.25,\"base\":0.12,\"bull\":0.25},\"tech\":{\"bear\":-0.15,\"base\":0.08,\"bull\":0.18},\"global\":{\"bear\":-0.1,\"base\":0.06,\"bull\":0.12}}}}"
+    },
+    {
+      "id": 1117,
+      "ts": "2025-08-14T22:06:04.962Z",
+      "event": "planned_changed",
+      "payload": "{\"plannedCount\":25}"
+    },
+    {
+      "id": 1118,
+      "ts": "2025-08-14T22:06:04.970Z",
+      "event": "date_range_changed",
+      "payload": "{\"start\":\"2025-08-14\",\"end\":\"2025-09-14\"}"
+    },
+    {
+      "id": 1119,
+      "ts": "2025-08-14T22:06:04.980Z",
+      "event": "ui_toggle",
+      "payload": "{}"
+    },
+    {
+      "id": 1120,
+      "ts": "2025-08-14T22:06:04.988Z",
+      "event": "risk_status",
+      "payload": "{\"minPersonal\":-1790.2700000000004,\"overdraftLimit\":-2000,\"guardrailFloor\":-1200,\"riskZone\":\"guardrail\"}"
     }
   ],
   "suggestions": [],
@@ -6425,7 +6749,7 @@
   "userData": [
     {
       "id": "local-dev-user-ui_preferences",
-      "ts": "2025-08-14T21:49:45.497Z",
+      "ts": "2025-08-14T22:06:04.367Z",
       "userId": "local-dev-user",
       "dataType": "ui_preferences",
       "data": {
@@ -6877,7 +7201,7 @@
     },
     {
       "id": "local-dev-user-date_range",
-      "ts": "2025-08-14T21:54:57.487Z",
+      "ts": "2025-08-14T22:05:59.225Z",
       "userId": "local-dev-user",
       "dataType": "date_range",
       "data": {

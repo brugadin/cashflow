@@ -44,15 +44,25 @@ export function usePersistedState<T>(
             setDataState(parsedData)
             setIsOffline(false)
           } else {
-            // No existing persisted value – initialize by persisting the provided default.
-            // This prevents repeated null->default cycles that can cause UI flicker when
-            // the loader treats the dataset as still "uninitialized" each mount.
-            setDataState(defaultValue)
+            // Attempt a localStorage fallback BEFORE applying default (helps if server write failed previously)
+            let restored = null as any
             try {
-              const serialized = serialize ? serialize(defaultValue) : (defaultValue as any)
-              // Fire & forget; underlying DataSync will queue and PUT shortly.
-              dataSync.set(dataType, serialized)
+              const lsRaw = localStorage.getItem(`tacp.v2.${dataType}`)
+              if (lsRaw) restored = JSON.parse(lsRaw)
             } catch { /* ignore */ }
+
+            const valueToUse = restored ?? defaultValue
+            setDataState(valueToUse)
+
+            // Only auto-initialize once per dataType to avoid overwriting subsequent user edits
+            const initMarker = `tacp.init.${dataType}`
+            if (!localStorage.getItem(initMarker)) {
+              try { localStorage.setItem(initMarker, new Date().toISOString()) } catch {}
+              try {
+                const serialized = serialize ? serialize(valueToUse) : (valueToUse as any)
+                dataSync.set(dataType, serialized)
+              } catch { /* ignore */ }
+            }
           }
         }
       } catch (err) {

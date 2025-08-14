@@ -53,7 +53,8 @@ export async function handleUserDataRequest(
         }
       }
       
-      const data = req.body
+  // Accept either raw value or { data: value } shape for parity with Functions implementation
+  const data = req.body && Object.prototype.hasOwnProperty.call(req.body, 'data') ? req.body.data : req.body
       await db.setUserData(userId, dataType as any, data)
       context.log(`Updated user data for type '${dataType}' and user '${userId}'`)
       

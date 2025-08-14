@@ -24,7 +24,7 @@ export type UserData = {
   id: string
   ts: string
   userId: string
-  dataType: 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences'
+  dataType: 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range'
   data: any
 }
 

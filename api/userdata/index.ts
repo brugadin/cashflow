@@ -50,7 +50,8 @@ export default async function (context: any, req: any): Promise<void> {
         const userId = getUserId(req);
         context.log(`UserData request for user: ${userId}`);
         
-        const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | undefined;
+    // Extend supported data types (added: budget_actuals, date_range)
+    const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | undefined;
         
         if (req.method === 'GET') {
             if (dataType) {
@@ -89,7 +90,7 @@ export default async function (context: any, req: any): Promise<void> {
                 return;
             }
             
-            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences'];
+            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range'];
             if (!validDataTypes.includes(dataType)) {
                 context.res = {
                     status: 400,

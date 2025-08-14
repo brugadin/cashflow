@@ -38,6 +38,7 @@ async function default_1(context, req) {
         // Get the real user ID from Azure AD authentication
         const userId = getUserId(req);
         context.log(`UserData request for user: ${userId}`);
+        // Extend supported data types (added: budget_actuals, date_range)
         const dataType = req.params.dataType;
         if (req.method === 'GET') {
             if (dataType) {
@@ -75,7 +76,7 @@ async function default_1(context, req) {
                 };
                 return;
             }
-            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences'];
+            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range'];
             if (!validDataTypes.includes(dataType)) {
                 context.res = {
                     status: 400,
