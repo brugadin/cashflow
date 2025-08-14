@@ -69,6 +69,10 @@ export default function Planner(){
   // Stable defaults to prevent infinite loops in usePersistedState
   const emptyOneOffs = useMemo(() => [], [])
   const emptyGoals = useMemo(() => [], [])
+  // Stable empty array for budget actuals – using a raw [] literal causes a new
+  // reference every render, which made usePersistedState's effect refire and
+  // spam repeated GET /api/userdata/budget_actuals calls. Keep this memoized.
+  const emptyBudgetActuals = useMemo(() => [], [])
   const defaultUiPrefs = useMemo(() => ({
     showCats: { ai: true, tech: true, global: true },
     showScens: { bear: false, base: true, bull: true },
@@ -95,6 +99,13 @@ export default function Planner(){
   const { data: oneOffs, setData: setOneOffs, isLoading: oneOffsLoading, error: oneOffsError, isOffline: oneOffsOffline } = usePersistedState<OneOff[]>(
     'oneoffs', 
     emptyOneOffs
+  )
+
+  // Budget actual expense entries (do NOT directly affect cashflow unless overspend)
+  type BudgetActual = { id: string; date: string; category: string; amount: number; account?: AccountId; label?: string }
+  const { data: budgetActuals, setData: setBudgetActuals, isLoading: budgetActualsLoading, error: budgetActualsError, isOffline: budgetActualsOffline } = usePersistedState<BudgetActual[]>(
+    'budget_actuals',
+    emptyBudgetActuals
   )
 
   const { data: goals, setData: setGoals, isLoading: goalsLoading, error: goalsError, isOffline: goalsOffline } = usePersistedState<any[]>(
@@ -259,12 +270,12 @@ export default function Planner(){
   // Mark initial load complete when ALL data sources are loaded AND stable
   // This prevents telemetry explosion during startup
   useEffect(() => {
-    if (serverConfigLoaded && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading) {
+    if (serverConfigLoaded && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading && !budgetActualsLoading) {
       // Add extra delay to ensure all useEffect hooks have settled
       const timeoutId = setTimeout(() => setIsInitialLoad(false), 500)
       return () => clearTimeout(timeoutId)
     }
-  }, [serverConfigLoaded, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading])
+  }, [serverConfigLoaded, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading])
 
   // Keep balances start in localStorage for now (session-specific)
   useEffect(()=>{ try{ localStorage.setItem('planner_balances_start', balancesStart) }catch{} }, [balancesStart])
@@ -289,6 +300,50 @@ export default function Planner(){
     }, 300)
     return ()=>{ clearTimeout(t); ctrl.abort() }
   }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
+
+  // Compute synthetic overspend one-offs derived from budget actuals vs planned budgets per category per month
+  const overspendSyntheticOneOffs = useMemo(()=>{
+    // Group actuals by YYYY-MM and category
+    const groups: Record<string, Record<string, number>> = {}
+    for (const a of budgetActuals){
+      const ym = a.date.slice(0,7)
+      groups[ym] = groups[ym] || {}
+      groups[ym][a.category] = (groups[ym][a.category]||0) + a.amount
+    }
+    const result: OneOff[] = []
+    // Helper to get planned budget for category for a month
+    function plannedBudgetFor(cat: string, year: number, month: number){
+      const first = new Date(year, month-1, 1)
+      const last = new Date(year, month, 0)
+      const weeksInMonth = Math.round(last.getDate()/7)
+      let total = 0
+      for (const p of planned){
+        if (!p.active || p.type!=='expense' || p.budgetCategory !== cat) continue
+        if (p.recurrence.kind==='weekly') total += p.amount * weeksInMonth
+        else total += p.amount
+      }
+      return total
+    }
+    for (const ym of Object.keys(groups)){
+      const [y,m] = ym.split('-').map(Number)
+      if (!y||!m) continue
+      for (const cat of Object.keys(groups[ym])){
+        const actual = groups[ym][cat]
+        const budget = plannedBudgetFor(cat, y, m)
+        const overspend = actual - budget
+        if (overspend > 0.01){
+          // Choose account from first planned with category, else personal
+          const src = planned.find(p=> p.budgetCategory===cat && p.account) as any
+          const acct: AccountId = src?.account || 'personal'
+            // Date: last day of month
+          const lastDay = new Date(y, m, 0)
+          const oo: OneOff = { id: `overspend-${cat}-${ym}`, date: iso(lastDay), type:'expense', amount: overspend, account: acct, label: `Overspend ${cat}`, budgetCategory: cat }
+          result.push(oo)
+        }
+      }
+    }
+    return result
+  }, [budgetActuals, planned])
 
   const projection = useMemo(() => {
     // Ensure simulation starts early enough to capture all transactions in the view window
@@ -322,8 +377,10 @@ export default function Planner(){
     // Use the earliest of: balancesStart, view start, or earliest relevant transaction
     const effectiveStart = new Date(Math.min(balancesStartDate.getTime(), viewStartDate.getTime(), earliestRelevantDate.getTime()));
     
-    return simulate(accounts, planned, oneOffs, effectiveStart, new Date(end), settings);
-  }, [accounts, planned, oneOffs, balancesStart, start, end, settings])
+    // Combine persisted oneOffs + synthetic overspend deltas
+    const mergedOneOffs = [...oneOffs, ...overspendSyntheticOneOffs]
+    return simulate(accounts, planned, mergedOneOffs, effectiveStart, new Date(end), settings);
+  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, start, end, settings])
   
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
@@ -459,93 +516,86 @@ export default function Planner(){
 
   return (
     <div className="min-h-screen bg-white text-gray-900 p-4 md:p-6 grid gap-6">
-      <div className="sticky top-0 z-10 bg-white/90 backdrop-blur flex flex-col md:flex-row md:items-center md:justify-between gap-3 py-2 border-b">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
-          {/* Loading & Sync Status */}
-          {/* Enhanced loading indicator with graceful fade-out */}
-          {(()=>{
-            const loadingStates = [accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading]
-            const errorStates = [accountsError, plannedError, oneOffsError, goalsError, uiPrefsError]
-            const offlineStates = [accountsOffline, plannedOffline, oneOffsOffline, goalsOffline, uiPrefsOffline]
-            
-            const anyLoading = loadingStates.some(Boolean)
-            const anyError = errorStates.some(Boolean) 
-            const anyOffline = offlineStates.some(Boolean)
-            
-            const total = loadingStates.length
-            const done = loadingStates.filter(x=> !x).length
-            const progress = done / total
-            const [hide, setHide] = React.useState(false)
-            const [finishedAt, setFinishedAt] = React.useState<number|null>(null)
-            
-            // Track completion moment
-            React.useEffect(()=>{ if (!anyLoading && finishedAt==null){ setFinishedAt(Date.now()) } }, [anyLoading, finishedAt])
-            // Schedule removal after fade duration (but keep visible longer if there are errors)
-            React.useEffect(()=>{ 
-              if (finishedAt!=null && !anyError){ 
-                const t = setTimeout(()=> setHide(true), 650); 
-                return ()=> clearTimeout(t) 
-              } 
-            }, [finishedAt, anyError])
-            
-            if (hide) return null
-            if (!anyLoading && !anyError && !anyOffline && finishedAt==null) return null // SSR guard
-            
-            return <LoadingIndicator 
-              progress={progress} 
-              done={!anyLoading && !anyError && !anyOffline} 
-              error={anyError}
-              offline={anyOffline && !anyError}
-              label={anyError ? 'Connection failed' : anyOffline ? 'Working offline' : undefined}
-            />
-          })()}
-          {hasPendingSync && (
-            <div className="text-xs text-amber-600 flex items-center gap-1" title={`${pendingCount} items pending sync`}>
-              <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></div>
-              Syncing ({pendingCount})
+      <div className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b">
+        <div className="flex flex-col gap-2 py-2">
+          {/* Top row: title, KPIs, loading/sync, date range, quick buttons, preset, export */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Left cluster: title, KPIs, loading */}
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
+              {/* KPI chips */}
+              <div className="flex items-center gap-2">
+                <Chip label={`Next dip: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
+                <Chip label={`Min personal: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < settings.guardrailFloor ? 'warn' : 'ok'} />
+              </div>
+              {/* Loading & Sync Status */}
+              {(()=>{
+                const loadingStates = [accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading]
+                const errorStates = [accountsError, plannedError, oneOffsError, goalsError, uiPrefsError, budgetActualsError]
+                const offlineStates = [accountsOffline, plannedOffline, oneOffsOffline, goalsOffline, uiPrefsOffline, budgetActualsOffline]
+                const anyLoading = loadingStates.some(Boolean)
+                const anyError = errorStates.some(Boolean)
+                const anyOffline = offlineStates.some(Boolean)
+                const total = loadingStates.length
+                const done = loadingStates.filter(x=>!x).length
+                const progress = done/total
+                const [hide, setHide] = React.useState(false)
+                const [finishedAt, setFinishedAt] = React.useState<number|null>(null)
+                React.useEffect(()=>{ if (!anyLoading && finishedAt==null) setFinishedAt(Date.now()) }, [anyLoading, finishedAt])
+                React.useEffect(()=>{ if (finishedAt!=null && !anyError){ const t=setTimeout(()=> setHide(true), 650); return ()=> clearTimeout(t) } }, [finishedAt, anyError])
+                if (hide) return null
+                if (!anyLoading && !anyError && !anyOffline && finishedAt==null) return null
+                return <LoadingIndicator progress={progress} done={!anyLoading && !anyError && !anyOffline} error={anyError} offline={anyOffline && !anyError} label={anyError ? 'Connection failed' : anyOffline ? 'Working offline' : undefined} />
+              })()}
+              {hasPendingSync && (
+                <div className="text-xs text-amber-600 flex items-center gap-1" title={`${pendingCount} items pending sync`}>
+                  <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" />
+                  Syncing ({pendingCount})
+                </div>
+              )}
             </div>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* KPI bar */}
-          <div className="hidden md:flex items-center gap-2 mr-3 text-xs">
-            <Chip label={`Next dip: ${nextDip||'—'}`} tone={nextDip? 'warn':'ok'} />
-            <Chip label={`Min personal: ${fmtEUR(minPersonal)} ${minDate? '('+minDate+')':''}`} tone={minPersonal<settings.overdraftLimit? 'risk' : minPersonal<settings.guardrailFloor? 'warn' : 'ok'} />
+            {/* Right cluster: date range, quick buttons, preset, export */}
+            <div className="flex flex-wrap items-end gap-3 text-xs md:text-sm">
+              <div className="flex gap-2 items-end">
+                <div>
+                  <label className="block text-[10px] uppercase opacity-60">Start</label>
+                  <input type="date" value={start} onChange={e=> setStart(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase opacity-60">End</label>
+                  <input type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+                </div>
+                <div className="flex items-center gap-1 mb-[-2px] ml-1">
+                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,3))) }}>3m</Button>
+                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,6))) }}>6m</Button>
+                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,12))) }}>12m</Button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase opacity-60">Preset</label>
+                <Select onValueChange={(v:any)=> applyPreset(v)}>
+                  <SelectTrigger className="h-8 px-2 py-1 text-sm w-[120px]">Apply…</SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="minimal">Minimal</SelectItem>
+                    <SelectItem value="investing">Investing</SelectItem>
+                    <SelectItem value="detailed">Detailed</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex gap-2 items-end ml-2">
+                <Button size="sm" variant="outline" onClick={exportPlanJson}>Export</Button>
+                <Button size="sm" onClick={restorePlanFromFile}>Restore</Button>
+              </div>
+            </div>
           </div>
-          {/* existing controls */}
-          <Input type="date" value={start} onChange={e=>setStart(e.target.value)} className="w-36" />
-          <Input type="date" value={end} onChange={e=>setEnd(e.target.value)} className="w-36" />
-          <div className="flex items-center gap-1 text-xs">
-            <span className="opacity-70">Range:</span>
-            <Button size="sm" variant="outline" title="Set end to 3 months from start"
-              onClick={()=>{ const s = new Date(start); const e = addMonths(s, 3); setEnd(iso(e)) }}>3m</Button>
-            <Button size="sm" variant="outline" title="Set end to 6 months from start"
-              onClick={()=>{ const s = new Date(start); const e = addMonths(s, 6); setEnd(iso(e)) }}>6m</Button>
-            <Button size="sm" variant="outline" title="Set end to 12 months from start"
-              onClick={()=>{ const s = new Date(start); const e = addMonths(s, 12); setEnd(iso(e)) }}>12m</Button>
-          </div>
-          <div className="hidden md:block text-[11px] text-gray-500 ml-1">Balances start drives calculations; Range controls display only.</div>
-          <div className="hidden md:block w-px h-6 bg-gray-200 mx-1" />
-          {/* Preset dropdown for fewer buttons */}
-          <div className="flex items-center gap-2 text-xs">
-            <span className="opacity-70">Preset:</span>
-            <Select onValueChange={(v:any)=> applyPreset(v)}>
-              <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="minimal">Minimal</SelectItem>
-                <SelectItem value="investing">Investing</SelectItem>
-                <SelectItem value="detailed">Detailed</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+
         </div>
       </div>
 
       {banner && (
         <div className={`text-sm px-3 py-2 rounded-md ${banner.kind==='risk' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</div>
       )}
-
+      
       {/* Chart + Balances (responsive with tabs on mobile) */}
       <div className="grid grid-cols-1 gap-4">
         <Card>
@@ -672,10 +722,11 @@ export default function Planner(){
         {/* Tabs below the chart */}
         <Card>
           <CardContent className="p-4 space-y-3">
-            <div className="flex flex-wrap gap-2">
-        {(['planned','budgets','snapshot','editor'] as const).map(t => (
+            {/* Main tabs */}
+            <div className="flex items-center gap-1">
+              {(['planned','budgets','snapshot','editor'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }}>
-          {t==='planned'?'Planned':t==='budgets'?'Budgets':t==='editor'?'Editor':'Weekly'}
+                  {t==='planned'?'Planned':t==='budgets'?'Budgets':t==='editor'?'Editor':'Weekly'}
                 </Button>
               ))}
             </div>
@@ -1020,16 +1071,16 @@ export default function Planner(){
 
             {/* BUDGETS TAB */}
             {mainTab==='budgets' && (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <h3 className="font-semibold">Budgets</h3>
                 <div className="flex flex-wrap gap-3 items-end">
                   <div>
                     <Label>Month</Label>
                     <Input type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
                   </div>
-                  <div className="text-xs text-gray-600 max-w-sm">Track cumulative spend vs planned recurring amounts for categories you flagged as budget items. Weekly items are prorated within the month.</div>
+                  <div className="text-xs text-gray-600 max-w-sm">Enter actual expenses per category. Any amount above the planned monthly total is injected into the projection automatically as an overspend one‑off at month end.</div>
                 </div>
-                {(() => {
+                {(()=>{
                   const ym = budgetMonth
                   const [y,m] = ym.split('-').map(Number)
                   if (!y||!m) return <div className="text-sm text-gray-500">Invalid month.</div>
@@ -1037,60 +1088,63 @@ export default function Planner(){
                   const last = new Date(y, m, 0)
                   const rangeStart = iso(first)
                   const rangeEnd = iso(last)
-                  // planned budgets: recurring expense with budgetCategory
-                  const budgetPlanned = planned.filter(p=> p.active && p.type==='expense' && p.budgetCategory && p.recurrence?.kind!=='none')
-                  if (budgetPlanned.length===0) return <div className="text-sm text-gray-500">No budget categories yet. Edit a recurring expense and enable "Include in Budgets".</div>
-                  // For each category compute planned amount for the month (simple: use amount if monthly, amount * weeks-in-month if weekly)
-                  const weeksInMonth = (()=>{ const days = (last.getDate()); return Math.round(days/7) })()
-                  const categoryMap: Record<string, { planned: number; spent: number; items: string[] }> = {}
+                  const weeksInMonth = Math.round(last.getDate()/7)
+                  // Build map from planned recurring expenses marked as budgetCategory
+                  const budgetPlanned = planned.filter(p=> p.active && p.type==='expense' && p.budgetCategory)
+                  if (budgetPlanned.length===0 && budgetActuals.length===0) return <div className="text-sm text-gray-500">No budget categories yet. Edit a recurring expense and enable "Include in Budgets".</div>
+                  const categoryMap: Record<string, { planned:number; items:string[]; actuals: BudgetActual[] }> = {}
                   for (const p of budgetPlanned){
                     const cat = p.budgetCategory as string
-                    if (!categoryMap[cat]) categoryMap[cat] = { planned:0, spent:0, items:[] }
+                    if (!categoryMap[cat]) categoryMap[cat] = { planned:0, items:[], actuals:[] }
                     let plannedAmt = 0
                     if (p.recurrence.kind==='weekly') plannedAmt = p.amount * weeksInMonth
-                    else plannedAmt = p.amount // monthly variants
+                    else plannedAmt = p.amount
                     categoryMap[cat].planned += plannedAmt
                     categoryMap[cat].items.push(p.label)
                   }
-                  // Actual spend: sum oneOff expenses in month tagged with budgetCategory + recurring generated instances inside month
-                  // For simplicity, approximate recurring actual spend == planned unless we later log one-offs (future: integrate actuals) and add any one-offs with that category
-                  const monthOneOffs = oneOffs.filter(o=> o.type==='expense' && o.budgetCategory && o.date>=rangeStart && o.date<=rangeEnd)
-                  for (const o of monthOneOffs){
-                    const cat = o.budgetCategory as string
-                    if (!categoryMap[cat]) categoryMap[cat] = { planned:0, spent:0, items:[] }
-                    categoryMap[cat].spent += o.amount
-                    if (!categoryMap[cat].items.includes(o.label)) categoryMap[cat].items.push(o.label)
+                  // Attach actuals for the month
+                  for (const a of budgetActuals){
+                    if (a.date < rangeStart || a.date > rangeEnd) continue
+                    if (!categoryMap[a.category]) categoryMap[a.category] = { planned:0, items:[], actuals:[] }
+                    categoryMap[a.category].actuals.push(a)
                   }
-                  // Assume baseline recurring has occurred fully up to today if month <= current month; for forward months we show planned only until now (keeping simple: treat spent==planned portion if month == current)
-                  const now = new Date()
-                  const isCurrentMonth = now.getFullYear()===y && now.getMonth()===(m-1)
-                  for (const cat of Object.keys(categoryMap)){
-                    if (isCurrentMonth){
-                      // prorate by day
-                      const day = now.getDate()
-                      const daysInMonth = last.getDate()
-                      const prorate = day / daysInMonth
-                      categoryMap[cat].spent += categoryMap[cat].planned * prorate
-                    } else if (now > last){
-                      categoryMap[cat].spent += categoryMap[cat].planned
-                    }
-                  }
-                  const rows = Object.entries(categoryMap).map(([cat, v])=> ({ cat, ...v, pct: v.planned>0 ? (v.spent / v.planned) : 0 }))
+                  const rows = Object.entries(categoryMap).map(([cat,v])=>{
+                    const spent = v.actuals.reduce((s,a)=> s+a.amount, 0)
+                    const overspend = Math.max(0, spent - v.planned)
+                    const pct = v.planned>0 ? spent / v.planned : 0
+                    return { cat, planned: v.planned, items: v.items, actuals: v.actuals, spent, overspend, pct }
+                  }).sort((a,b)=> a.cat.localeCompare(b.cat))
                   return (
-                    <div className="grid gap-3">
-                      {rows.map(r=> {
-                        const pct = Math.min(1.2, r.pct)
-                        const over = r.spent > r.planned
+                    <div className="grid gap-4">
+                      {rows.map(r=>{
+                        const pct = Math.min(1.3, r.pct)
+                        const over = r.spent > r.planned && r.planned>0
                         return (
                           <div key={r.cat} className="border rounded p-3 space-y-2 bg-white/60">
-                            <div className="flex items-center justify-between">
-                              <div className="font-medium">{r.cat}</div>
+                            <div className="flex items-center justify-between gap-4">
+                              <div className="font-medium flex items-center gap-2">{r.cat}{over && <span className="text-xs text-red-600 font-normal">Over by {fmtEUR(r.overspend)}</span>}</div>
                               <div className={`text-sm ${over? 'text-red-600':'text-gray-700'}`}>{fmtEUR(r.spent)} / {fmtEUR(r.planned)}</div>
                             </div>
                             <div className="h-2 bg-gray-100 rounded overflow-hidden">
                               <div className={`h-full ${over? 'bg-red-500':'bg-emerald-500'}`} style={{ width: `${Math.min(100, Math.round(pct*100))}%` }} />
                             </div>
-                            <div className="text-xs text-gray-500 flex flex-wrap gap-1">{r.items.map(i=> <span key={i} className="px-2 py-0.5 bg-gray-100 rounded-full">{i}</span>)}</div>
+                            {r.actuals.length>0 && (
+                              <div className="text-xs divide-y border rounded bg-white">
+                                {r.actuals.map(a=> (
+                                  <div key={a.id} className="px-2 py-1 flex items-center gap-2">
+                                    <span className="opacity-60 w-12 tabular-nums">{a.date.slice(5)}</span>
+                                    <span className="flex-1 truncate" title={a.label}>{a.label||'Expense'}</span>
+                                    <span className="font-medium">{fmtEUR(a.amount)}</span>
+                                    <Button size="sm" variant="outline" onClick={()=>{ setBudgetActuals(curr=> curr.filter(x=> x.id!==a.id)); sendTelemetry({ event:'budget_actual_removed', category: r.cat, amount: a.amount }) }}>✕</Button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <AddBudgetActualInline category={r.cat} defaultAccount={(planned.find(p=> p.budgetCategory===r.cat && p.account)?.account as AccountId)||'personal'} onAdd={(amt,label,date,acct)=>{
+                              setBudgetActuals(curr=> [...curr, { id:'ba-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), category:r.cat, amount: amt, label, date, account: acct }])
+                              sendTelemetry({ event:'budget_actual_added', category: r.cat, amount: amt })
+                            }} monthRange={{ start: rangeStart, end: rangeEnd }} />
+                            {r.overspend>0 && <div className="text-xs text-red-600">Overspend impacting projection (added at month end).</div>}
                           </div>
                         )
                       })}
@@ -1612,6 +1666,53 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
             )}
           </div>
         </div>
+      </div>
+    </div>
+  )
+}
+
+// Inline component for adding a budget actual row
+const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: AccountId; onAdd:(amount:number,label:string,date:string,account:AccountId)=>void; monthRange:{start:string; end:string} }> = ({ category, defaultAccount, onAdd, monthRange }) => {
+  const [amount,setAmount] = React.useState('')
+  const [label,setLabel] = React.useState('')
+  const [date,setDate] = React.useState(()=>{
+    const today = iso(new Date())
+    if (today < monthRange.start) return monthRange.start
+    if (today > monthRange.end) return monthRange.end
+    return today
+  })
+  const [account,setAccount] = React.useState<AccountId>(defaultAccount)
+  function submit(){
+    const v = parseFloat(amount)
+    if (!v || v<=0) return
+    onAdd(v, label.trim(), date, account)
+    setAmount(''); setLabel('')
+  }
+  return (
+    <div className="flex flex-wrap items-end gap-2 text-xs border rounded p-2 bg-gray-50">
+      <div className="font-medium text-gray-700 mr-2">Add</div>
+      <div>
+        <label className="block text-[10px] uppercase opacity-60">Amount</label>
+        <input value={amount} onChange={e=> setAmount(e.target.value)} type="number" step="0.01" className="border rounded px-1 py-0.5 w-24" placeholder="0.00" />
+      </div>
+      <div>
+        <label className="block text-[10px] uppercase opacity-60">Label</label>
+        <input value={label} onChange={e=> setLabel(e.target.value)} type="text" className="border rounded px-1 py-0.5 w-36" placeholder="Optional" />
+      </div>
+      <div>
+        <label className="block text-[10px] uppercase opacity-60">Date</label>
+        <input value={date} min={monthRange.start} max={monthRange.end} onChange={e=> setDate(e.target.value)} type="date" className="border rounded px-1 py-0.5" />
+      </div>
+      <div>
+        <label className="block text-[10px] uppercase opacity-60">Account</label>
+        <select value={account} onChange={e=> setAccount(e.target.value as AccountId)} className="border rounded px-1 py-0.5">
+          <option value="personal">Personal</option>
+          <option value="shared">Shared</option>
+          <option value="invest">Invest</option>
+        </select>
+      </div>
+      <div className="ml-auto flex gap-2 items-end">
+        <button onClick={submit} className="bg-emerald-600 text-white px-2 py-1 rounded disabled:opacity-40" disabled={!amount}>Add</button>
       </div>
     </div>
   )

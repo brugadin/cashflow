@@ -19,6 +19,8 @@ export type TelemetryEvent =
   | { event: 'safety_plan_generated'; actions: number }
   | { event: 'plan_backup_downloaded' }
   | { event: 'plan_backup_restored'; planned: number; oneOffs: number }
+  | { event: 'budget_actual_added'; category: string; amount: number }
+  | { event: 'budget_actual_removed'; category: string; amount: number }
 
 export async function sendTelemetry(payload: TelemetryEvent) {
   try {

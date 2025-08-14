@@ -1,7 +1,7 @@
 // Data synchronization layer for moving from localStorage to API-backed storage
 // Provides seamless migration and real-time sync capabilities
 
-type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences'
+type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals'
 
 interface DataSyncOptions {
   enableAutoSync?: boolean
@@ -88,6 +88,16 @@ class DataSync {
       return this.cache.get(cacheKey)
     }
 
+    // Basic de-dupe throttling: if a fetch for this dataType was very recent,
+    // reuse localStorage fallback rather than hammering the API repeatedly.
+    // (Lightweight; can be replaced with a more robust timestamp map if needed.)
+    // We'll store a transient marker in cache as undefined during in-flight call
+    if ((this as any)._inflight?.[cacheKey]) {
+      return this.getFromLocalStorage(dataType)
+    }
+    (this as any)._inflight = (this as any)._inflight || {}
+    ;(this as any)._inflight[cacheKey] = true
+
     // Try to get from API
     try {
       const result = await this.retryOperation(async () => {
@@ -102,6 +112,9 @@ class DataSync {
       
       // Fallback to localStorage
       return this.getFromLocalStorage(dataType)
+    }
+    finally {
+      if ((this as any)._inflight) delete (this as any)._inflight[cacheKey]
     }
   }
 
@@ -196,6 +209,8 @@ class DataSync {
         return ['tacp.v2.goals']
       case 'ui_preferences':
         return ['planner_ui_preferences']
+      case 'budget_actuals':
+        return ['planner_budget_actuals']
       default:
         return []
     }
@@ -207,13 +222,14 @@ class DataSync {
       case 'planned': return 'tacp.v2.planned'
       case 'oneoffs': return 'planner_oneoffs'
       case 'goals': return 'tacp.v2.goals'
-      case 'ui_preferences': return 'planner_ui_preferences'
+  case 'ui_preferences': return 'planner_ui_preferences'
+  case 'budget_actuals': return 'planner_budget_actuals'
       default: return `tacp.v2.${dataType}`
     }
   }
 
   async migrateFromLocalStorage(): Promise<void> {
-    const dataTypes: DataType[] = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences']
+    const dataTypes: DataType[] = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals']
     
     for (const dataType of dataTypes) {
       try {
