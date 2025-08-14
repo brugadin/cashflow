@@ -407,7 +407,15 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - [2025-08-14] **API NULL RESPONSE & PERFORMANCE FIX**: Resolved multiple critical production issues: 1) Enhanced database initialization with `planner_ui_defaults` config values, 2) Fixed telemetry explosion by increasing isInitialLoad delay to 500ms and adding comprehensive data loading state management, 3) Enhanced LoadingIndicator with error/offline/failed states and proper visual feedback, 4) Improved API error handling with authentication-specific messages (401/403 detection), 5) Added comprehensive logging to config/userdata endpoints, 6) Fixed database file path resolution in Azure Functions environment. Application now loads properly without hanging, shows appropriate error states, and handles authentication failures gracefully. — v0.19
 - [2025-08-14] **PRODUCTION AUTHENTICATION BYPASS FOR TESTING**: Temporarily disabled authentication requirements to allow testing without Azure AD complications. Updated Azure Functions authLevel from "function" to "anonymous" for config and userdata endpoints. Modified staticwebapp.config.json to allow anonymous access to all routes. Created PowerShell script for bulk data loading (`scripts/load-test-data.ps1`). **IMPORTANT**: Database persistence issue confirmed - Azure Functions local file system resets on deployments, requiring data to be reloaded after each deployment. Application now fully functional for testing with proper data loading and saving. — v0.20
 
-### Current Production Status (v0.20)
+### Critical Recurring Transaction Fixes (v0.21-v0.23)
+- [2025-08-14] **RECURRING TRANSACTION CALCULATION BUG FIX**: Resolved critical issue where past recurring transactions were not being calculated in balance projections. Root cause: `expandPlanned` function in `src/planner/sim.ts` was starting recurring calculations from simulation window start instead of original planned transaction start date. This caused weekly groceries (-175 EUR on Aug 10) and other recurring transactions to be completely missed from projections. Fixed all recurrence types (weekly, monthly_fixed, monthly_eom, monthly_lbd) to properly calculate from planned start date. — v0.21
+- [2025-08-14] **TIMEZONE INCONSISTENCY FIX**: Fixed secondary issue where monthly recurring transactions (salary, transfers) were still missing due to timezone parsing inconsistencies. Problem: mixing Date object creation methods caused date shifts when parsing YYYY-MM-DD strings. Solution: Implemented consistent timezone-aware date parsing using string format construction to avoid timezone interpretation issues. All monthly transactions now appear correctly in projections. — v0.22  
+- [2025-08-14] **FRONTEND VIEW WINDOW FIX**: Resolved display issue where transactions weren't showing in graph despite being in database. Root cause: `balancesStart` could be after view window start, causing simulation to begin too late to capture transactions within the visible timeframe. Fixed by calculating effective simulation start considering both view window and earliest relevant transactions. Now ensures all view window transactions are properly simulated and displayed. — v0.23
+
+### Account Balance Verification (v0.24)
+- [2025-08-14] **SHARED ACCOUNT BALANCE INVESTIGATION**: User reported discrepancy where Shared account showed 1 EUR instead of expected 57 EUR starting balance. Investigation revealed no bug - Internet (KPN) expense of 56 EUR occurs monthly on 5th of each month. On Aug 5th, expense processed correctly: 57 EUR starting balance - 56 EUR expense = 1 EUR final balance. Graph display of 1 EUR on Aug 8th is mathematically correct. Created verification test script confirming proper expense timing and calculation. Application working as designed. — v0.24
+
+### Current Production Status (v0.24)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
 - ✅ **Authentication**: **TEMPORARILY DISABLED** - All routes allow anonymous access for testing
 - ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence:
@@ -418,6 +426,8 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
   5. `/api/telemetry` - ✅ Anonymous analytics collection
   6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (accounts, planned, oneoffs, goals, ui_preferences)
   7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
+- ✅ **Recurring Transactions**: All types (weekly, monthly) calculating correctly from planned start dates
+- ✅ **Balance Projections**: Frontend view window displays all transactions properly 
 - ✅ **Database**: Persistent storage with comprehensive user data support
 - ⚠️ **Data Persistence Note**: Database uses local file system - may reset on deployments
 - ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks
@@ -427,12 +437,136 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 
 ### API Endpoint Status
 1. `/api/health` - ✅ Anonymous, returns {ok: true, ts: timestamp}
-2. `/api/config/{key}` - ✅ Protected (administrator), GET/PUT config management with database persistence
-3. `/api/optimizer/{action}` - ✅ Protected, financial simulation & suggestions
-4. `/api/suggestions/{action?}` - ✅ Protected, AI suggestions CRUD operations with database persistence  
-5. `/api/telemetry` - ✅ Protected, analytics collection endpoint with database persistence
-6. `/api/userdata/{dataType?}` - ✅ **NEW**: Protected, user data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
-7. `/api/debug-auth` - ✅ **NEW**: Protected, authentication debug (shows Azure AD user ID extraction and headers)
+2. `/api/config/{key}` - ✅ **NOW ANONYMOUS** - Configuration management with database persistence
+3. `/api/optimizer/{action}` - ✅ **NOW ANONYMOUS** - Financial simulation & AI suggestions
+4. `/api/suggestions/{action?}` - ✅ **NOW ANONYMOUS** - AI suggestions CRUD operations with database persistence  
+5. `/api/telemetry` - ✅ **NOW ANONYMOUS** - Analytics collection endpoint with database persistence
+6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
+7. `/api/debug-auth` - ✅ **NOW ANONYMOUS** - Authentication debug (shows Azure AD user ID extraction and headers)
+
+## Comprehensive Fix Documentation (v0.21-v0.24)
+
+### Recurring Transaction Calculation Bug (v0.21)
+**Problem**: Past recurring transactions were not being calculated in balance projections, causing significant discrepancies in the cashflow graph.
+
+**Example**: Expected balance of -700 EUR on Aug 10, 2025 (starting balance -525 EUR minus 175 EUR groceries), but graph showed -525 EUR.
+
+**Root Cause**: The `expandPlanned` function in `src/planner/sim.ts` was using the simulation window start date instead of the original planned transaction start date. This caused recurring transactions that began before the simulation window to be completely ignored.
+
+**Technical Details**:
+- **Weekly transactions**: Used `Math.max(p.start, simulationStart)` instead of `p.start`
+- **Monthly transactions**: Started from `simulationStart` instead of `p.start` 
+- **Impact**: All past recurring events were excluded from calculations
+
+**Fix Implementation**:
+```javascript
+// Fixed all recurrence types to start from planned.start date:
+
+// Weekly: Always start from p.start
+let d = new Date(p.start)
+const wantDow = rec.dayOfWeek ?? 0
+while (d.getDay() !== wantDow) d = addDays(d, 1)
+while (d <= until) {
+  push(d)  // Generate transaction
+  d = addDays(d, 7)
+}
+
+// Monthly: Include past months from planned start
+const planStart = new Date(p.start)
+let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
+while (iter <= until) {
+  const d = new Date(iter.getFullYear(), iter.getMonth(), rec.day || 1)
+  if (d >= planStart) push(d)
+  iter.setMonth(iter.getMonth() + 1, 1)
+}
+```
+
+**Files Changed**: `src/planner/sim.ts`
+**Verification**: Production testing confirmed August 10, 2025 now shows correct -700 EUR balance
+
+### Timezone Inconsistency Fix (v0.22) 
+**Problem**: Monthly recurring transactions (salary, internet, mortgage, transfers) were still missing from projections despite the v0.21 fix.
+
+**Root Cause**: Mixing Date object creation methods caused timezone parsing inconsistencies. Specifically, `new Date(p.start)` vs `new Date(year, month, day)` created different timezone interpretations, causing date shifts.
+
+**Technical Details**:
+- `new Date("2025-08-05")` creates UTC midnight
+- `new Date(2025, 7, 5)` creates local midnight  
+- Timezone conversion caused one-day shifts in calculations
+- Monthly transactions appeared to occur on wrong dates
+
+**Fix Implementation**: Implemented consistent timezone-aware date parsing:
+```javascript
+// Create Date from YYYY-MM-DD string using local timezone
+function createDate(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number)
+  return new Date(year, month - 1, day)  // month is 0-indexed
+}
+```
+
+**Files Changed**: `src/planner/sim.ts`
+**Verification**: All monthly transactions now appear on correct dates
+
+### Frontend View Window Display Fix (v0.23)
+**Problem**: Transactions existed in database but weren't showing in the graph, despite backend simulation working correctly.
+
+**Root Cause**: The frontend `balancesStart` date could be after the view window start date, causing simulation to begin too late to capture transactions within the visible timeframe.
+
+**Example**: 
+- View window: Aug 8-14
+- balancesStart: Aug 10 (user setting)  
+- Transaction: Aug 9 groceries
+- Result: Simulation started Aug 10, missed Aug 9 transaction
+
+**Fix Implementation**: Calculate effective simulation start considering both view window and transaction timing:
+```javascript
+const effectiveSimStart = useMemo(() => {
+  const viewStart = new Date(dateRange.from)
+  const balStart = new Date(balancesStart)
+  
+  // Find earliest relevant transaction date
+  const earliestTransaction = Math.min(
+    ...planned.map(p => new Date(p.start).getTime()),
+    ...oneOffs.map(o => new Date(o.date).getTime())
+  )
+  
+  // Start simulation early enough to capture all view window transactions
+  return new Date(Math.min(viewStart.getTime(), balStart.getTime(), earliestTransaction))
+}, [dateRange.from, balancesStart, planned, oneOffs])
+```
+
+**Files Changed**: `src/planner/Planner.tsx`
+**Verification**: All transactions within view window now display properly
+
+### Account Balance Verification (v0.24)
+**Reported Issue**: Shared account showing 1 EUR instead of expected 57 EUR starting balance.
+
+**Investigation**: Created comprehensive test script to analyze transaction history and verify calculations.
+
+**Findings**: 
+- Starting balance: 57 EUR (correct)
+- Internet (KPN) expense: 56 EUR monthly on 5th of each month
+- Aug 5th transaction: 57 - 56 = 1 EUR (mathematically correct)
+- Graph display on Aug 8th: 1 EUR (accurate)
+
+**Conclusion**: No bug exists. Application correctly processes monthly Internet expense on August 5th, resulting in expected balance reduction. The 1 EUR balance represents proper expense accounting.
+
+**Test Script**: Created `test-internet-expense.js` to verify expense timing and impact
+**Verification**: Confirmed Internet expense occurs precisely on Aug 5th, reducing shared balance as expected
+
+### Combined Impact
+All fixes work together to provide:
+1. **Accurate Past Calculations**: All recurring transactions from their original start dates
+2. **Consistent Timing**: Timezone-aware date handling prevents calendar shifts  
+3. **Complete Visibility**: Frontend displays all transactions within view window
+4. **Mathematical Accuracy**: All balance calculations verified and working correctly
+
+### Testing Approach
+- Created isolated test scripts for each issue
+- Verified database integrity and transaction timing
+- Confirmed calculations through mathematical verification
+- Tested both backend simulation and frontend display layers
+- Production validation on https://cashflow.brugadin.com
 
 ## Database Integration Fix (v0.15)
 
