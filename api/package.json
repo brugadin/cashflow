@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@azure/functions": "^4.5.0",
-    "openai": "^5.12.2",
-    "archiver": "^7.0.1"
+    "openai": "^5.12.2"
   }
 }

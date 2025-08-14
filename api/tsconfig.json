@@ -15,5 +15,5 @@
     "skipLibCheck": true
   },
   "include": ["**/*.ts"],
-  "exclude": ["node_modules", "dist", "dist-api", "**/*.d.ts"]
+  "exclude": ["node_modules", "dist", "dist-api", "**/*.d.ts", "autopilot"]
 }

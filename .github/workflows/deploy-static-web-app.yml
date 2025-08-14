@@ -15,7 +15,6 @@ env:
   APP_LOCATION: /
   OUTPUT_LOCATION: dist
   API_LOCATION: api
-  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1  # speed up: no browsers needed for deploy-only pipeline
 
 jobs:
   build_and_deploy:
