@@ -8,3 +8,8 @@
 
 html, body, #root { height: 100%; }
 body { margin: 0; }
+
+@keyframes shimmer {
+  0% { transform: translateX(-40%); }
+  100% { transform: translateX(160%); }
+}

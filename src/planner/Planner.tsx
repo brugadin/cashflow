@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react'
+import LoadingIndicator from '@/components/ui/loading-indicator'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -409,12 +410,13 @@ export default function Planner(){
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
           {/* Loading & Sync Status */}
-          {(accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading) && (
-            <div className="text-sm text-blue-600 flex items-center gap-2">
-              <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-              Loading...
-            </div>
-          )}
+          {(accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading) && (()=>{
+            const loadingStates = [accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading]
+            const total = loadingStates.length
+            const done = loadingStates.filter(x=> !x).length
+            const progress = done/total
+            return <LoadingIndicator progress={progress} />
+          })()}
           {hasPendingSync && (
             <div className="text-xs text-amber-600 flex items-center gap-1" title={`${pendingCount} items pending sync`}>
               <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></div>
