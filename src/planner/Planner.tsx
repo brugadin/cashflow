@@ -1039,8 +1039,13 @@ type EditableGoal = {
 
 function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onChange: (g: EditableGoal[])=>void; accounts: Record<string, number> }){
   const [list, setList] = useState<EditableGoal[]>(()=> JSON.parse(JSON.stringify(goals||[])))
-
-  useEffect(()=>{ setList(JSON.parse(JSON.stringify(goals||[]))) }, [JSON.stringify(goals)])
+  
+  // Use useMemo to create a stable dependency for the goals comparison
+  const goalsKey = useMemo(() => JSON.stringify(goals||[]), [goals])
+  
+  useEffect(()=>{ 
+    setList(JSON.parse(JSON.stringify(goals||[]))) 
+  }, [goalsKey])
 
   const update = (id: string, patch: Partial<EditableGoal>) => setList(curr=> curr.map(g=> g.id===id ? { ...g, ...patch } : g))
   const remove = (id: string) => setList(curr=> curr.filter(g=> g.id!==id))

@@ -399,6 +399,9 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 ### New UI Enhancement
 - [2025-08-14] **PROFESSIONAL LOADING INDICATOR**: Replaced plain spinner + text with a reusable `LoadingIndicator` component (conic ring, shimmer bar, coarse progress % across dataset loads). Added accessible aria-live region, smooth progress width transition using `cubic-bezier(.4,0,.2,1)`, and graceful blur + lift fade-out once loading completes (auto unmount after ~650ms). Minimal CSS additions (`shimmer`, `fadeOutSoft` keyframes) keeping bundle impact negligible. — v0.18
 
+### Critical Production Fixes
+- [2025-08-14] **API NULL RESPONSE & PERFORMANCE FIX**: Resolved multiple critical production issues: 1) Enhanced database initialization with `planner_ui_defaults` config values, 2) Fixed telemetry explosion by increasing isInitialLoad delay to 500ms and adding comprehensive data loading state management, 3) Enhanced LoadingIndicator with error/offline/failed states and proper visual feedback, 4) Improved API error handling with authentication-specific messages (401/403 detection), 5) Added comprehensive logging to config/userdata endpoints, 6) Fixed database file path resolution in Azure Functions environment. Application now loads properly without hanging, shows appropriate error states, and handles authentication failures gracefully. — v0.19
+
 ### Current Production Status (v0.17)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
 - ✅ **Authentication**: Azure AD with administrator role enforcement working
