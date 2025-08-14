@@ -1,7 +1,7 @@
 // Data synchronization layer for moving from localStorage to API-backed storage
 // Provides seamless migration and real-time sync capabilities
 
-type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals'
+type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range'
 
 interface DataSyncOptions {
   enableAutoSync?: boolean

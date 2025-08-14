@@ -59,8 +59,15 @@ const PIE_COLORS: Record<string, string> = {
 // simulate and computeProfitSeries now imported from '@/planner/sim'
 
 export default function Planner(){
-  const [start, setStart] = useState<string>(iso(startDefault))
-  const [end, setEnd] = useState<string>(iso(endDefault))
+  // Persisted simulation filter window (cross-device)
+  const { data: dateRange, setData: setDateRange, isLoading: dateRangeLoading, error: dateRangeError, isOffline: dateRangeOffline } = usePersistedState<{ start:string; end:string }>(
+    'date_range',
+    { start: iso(startDefault), end: iso(endDefault) }
+  )
+  const start = dateRange.start || iso(startDefault)
+  const end = dateRange.end || iso(endDefault)
+  const setStart = (v:string)=> setDateRange(dr=> ({ ...dr, start: v }))
+  const setEnd = (v:string)=> setDateRange(dr=> ({ ...dr, end: v }))
   // Balances have their own effective start date, independent from the filter
   const [balancesStart, setBalancesStart] = useState<string>(()=>{
     try{ return localStorage.getItem('planner_balances_start') || iso(startDefault) }catch{ return iso(startDefault) }
@@ -280,15 +287,14 @@ export default function Planner(){
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Mark initial load complete when ALL data sources are loaded AND stable
+  // Mark initial load complete when ALL data sources (including date range) are loaded AND stable
   // This prevents telemetry explosion during startup
   useEffect(() => {
-    if (serverConfigLoaded && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading && !budgetActualsLoading) {
-      // Add extra delay to ensure all useEffect hooks have settled
+    if (serverConfigLoaded && !dateRangeLoading && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading && !budgetActualsLoading) {
       const timeoutId = setTimeout(() => setIsInitialLoad(false), 500)
       return () => clearTimeout(timeoutId)
     }
-  }, [serverConfigLoaded, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading])
+  }, [serverConfigLoaded, dateRangeLoading, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading])
 
   // Keep balances start in localStorage for now (session-specific)
   useEffect(()=>{ try{ localStorage.setItem('planner_balances_start', balancesStart) }catch{} }, [balancesStart])
@@ -598,11 +604,11 @@ export default function Planner(){
     <div className="min-h-screen bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
       {/* Global sync / loading notifier */}
       <StatusNotifier
-        loading={accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
+        loading={dateRangeLoading || accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
         syncing={hasPendingSync}
         pendingCount={pendingCount}
-        offline={accountsOffline || plannedOffline || oneOffsOffline || goalsOffline || uiPrefsOffline || budgetActualsOffline}
-        error={(accountsError||plannedError||oneOffsError||goalsError||uiPrefsError||budgetActualsError) as any}
+        offline={dateRangeOffline || accountsOffline || plannedOffline || oneOffsOffline || goalsOffline || uiPrefsOffline || budgetActualsOffline}
+        error={(dateRangeError||accountsError||plannedError||oneOffsError||goalsError||uiPrefsError||budgetActualsError) as any}
         initial={isInitialLoad}
       />
       <div className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b">
@@ -1344,21 +1350,15 @@ type EditableGoal = {
 
 function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onChange: (g: EditableGoal[])=>void; accounts: Record<string, number> }){
   const [list, setList] = useState<EditableGoal[]>(()=> JSON.parse(JSON.stringify(goals||[])))
-  
-  // Use useMemo to create a stable dependency for the goals comparison
+  // Stable key to detect goal list changes
   const goalsKey = useMemo(() => JSON.stringify(goals||[]), [goals])
-  
   useEffect(()=>{ 
     setList(JSON.parse(JSON.stringify(goals||[]))) 
   }, [goalsKey])
-
   const update = (id: string, patch: Partial<EditableGoal>) => setList(curr=> curr.map(g=> g.id===id ? { ...g, ...patch } : g))
   const remove = (id: string) => setList(curr=> curr.filter(g=> g.id!==id))
   const add = () => setList(curr=> [...curr, { id: 'g-'+Date.now(), name: 'New Goal', accountId: 'dr_flights', startingBalance: 0, targetAmount: 1000, priority: 3, allowBorrowFrom: true, autoContribution: { amount: 0, cadence: 'monthly', day: 27 } }])
-
-  const save = () => {
-    onChange(list)
-  }
+  const save = () => { onChange(list) }
 
   return (
     <div className="grid gap-3">

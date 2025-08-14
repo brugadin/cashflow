@@ -117,7 +117,7 @@ export function useUserData() {
       const dataSync = getDataSync()
       const allData: Record<string, any> = {}
       
-      const dataTypes: DataType[] = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences']
+  const dataTypes: DataType[] = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'date_range']
       
       for (const dataType of dataTypes) {
         try {
