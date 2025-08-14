@@ -7,7 +7,6 @@ import { suggestionsRouter } from './routes/suggestions'
 import { telemetryRouter } from './routes/telemetry'
 import { configRouter } from './routes/config'
 import { optimizerRouter } from './routes/optimizer'
-import { autopilotRouter } from './routes/autopilot'
 
 // Load environment variables from .env if present
 dotenv.config()
@@ -28,7 +27,6 @@ app.use('/api/telemetry', telemetryRouter)
 app.use('/api/suggestions', suggestionsRouter)
 app.use('/api/config', configRouter)
 app.use('/api/optimizer', optimizerRouter)
-app.use('/api/autopilot', autopilotRouter)
 
 const port = Number(process.env.PORT || 8787)
 

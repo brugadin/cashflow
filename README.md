@@ -12,7 +12,7 @@ Production (Azure Static Web Apps): https://cashflow.brugadin.com (alias of ambi
 1) Copy `.env.example` to `.env` and set your keys:
 
 ```
-OPENAI_API_KEY=sk-...   # Needed for LLM + vision features; without it, safe heuristics are used
+OPENAI_API_KEY=sk-...   # Needed for LLM suggestions; without it, safe heuristics are used
 OPENAI_MODEL=gpt-4o-mini
 PORT=8787
 ```
@@ -85,8 +85,7 @@ Update the GitHub secret `AZURE_STATIC_WEB_APPS_API_TOKEN` with the new value:
 gh secret set AZURE_STATIC_WEB_APPS_API_TOKEN --body <NEW_TOKEN>
 ```
 
-### Speeding up CI
-- Browser downloads (Playwright) are skipped in the deploy workflow.
-- If you later add tests needing browsers, remove the skip env var and add a dedicated test workflow.
+### Notes
+- Headless UI autopilot & vision features were removed; simpler optimizer-only admin retained.
 
 

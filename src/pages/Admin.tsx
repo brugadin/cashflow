@@ -6,7 +6,6 @@ export function Admin(){
   const [key, setKey] = useState('planner_settings')
   const [value, setValue] = useState('')
   const [simOut, setSimOut] = useState<any>(null)
-  const [autopilotOut, setAutopilotOut] = useState<any>(null)
   const [copied, setCopied] = useState(false)
 
   useEffect(()=>{
@@ -59,48 +58,7 @@ export function Admin(){
           fetch('/api/suggestions').then(r=>r.json()).then(setSuggestions)
         }}>Analyze telemetry and propose enhancements</button>
       </section>
-      <section className="grid gap-2">
-        <h2 className="font-medium mb-1">Autopilot (vision-driven)</h2>
-        <button className="border rounded px-2 py-1 text-sm" onClick={async ()=>{
-          const resp = await fetch('/api/autopilot/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoApply: false, baseUrl: window.location.origin }) })
-          const js = await resp.json().catch(()=>null)
-          setAutopilotOut(js)
-          // Refresh suggestions list
-          fetch('/api/suggestions').then(r=>r.json()).then(setSuggestions).catch(()=>{})
-        }}>Run headless UI walkthrough</button>
-        {autopilotOut && (
-          <div className="text-xs border rounded p-2 grid gap-1">
-            <div>Artifacts: <code>{autopilotOut?.sim?.outDir}</code></div>
-            <div className="flex gap-2 items-center">
-              <button className="border rounded px-2 py-0.5 w-max" onClick={async ()=>{
-                try{
-                  const r = await fetch('/api/autopilot/zip-latest')
-                  const j = await r.json()
-                  if (j?.zipPath){
-                    alert('ZIP created at '+j.zipPath+' on server. You can fetch it via static file explorer on the host.')
-                  } else {
-                    alert('ZIP failed: '+(j?.error||'unknown'))
-                  }
-                }catch{ alert('ZIP failed') }
-              }}>Create artifacts.zip</button>
-              <a className="border rounded px-2 py-0.5" href="/README-AGENTS.md" target="_blank" rel="noreferrer">Open README-AGENTS</a>
-            </div>
-            {autopilotOut?.agentPrompt && (
-              <div className="grid gap-1">
-                <div className="font-medium">Next code agent prompt</div>
-                <textarea className="border p-2 h-40" readOnly value={autopilotOut.agentPrompt} />
-                <button className="border rounded px-2 py-0.5 w-max" onClick={async ()=>{
-                  try{ await navigator.clipboard.writeText(autopilotOut.agentPrompt); setCopied(true); setTimeout(()=>setCopied(false), 1500) } catch {}
-                }}>{copied? 'Copied' : 'Copy prompt'}</button>
-              </div>
-            )}
-            <details>
-              <summary className="cursor-pointer select-none">Output</summary>
-              <pre className="whitespace-pre-wrap">{JSON.stringify(autopilotOut, null, 2)}</pre>
-            </details>
-          </div>
-        )}
-      </section>
+  {/* Autopilot feature removed; headless UI walkthrough & vision suggestions deprecated. */}
       <section>
         <h2 className="font-medium mb-2">AI suggestions</h2>
         <div className="text-xs border rounded divide-y max-h-96 overflow-auto">

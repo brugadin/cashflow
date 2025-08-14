@@ -4,18 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"vite\" \"npm:server\"",
-    "build": "vite build && tsc -p server/tsconfig.json && tsc -p api/tsconfig.json",
+  "dev": "concurrently \"vite\" \"npm:server\"",
+  "build": "vite build && tsc -p server/tsconfig.json && tsc -p api/tsconfig.json",
     "preview": "vite preview",
     "server": "tsx server/index.ts",
     "start": "tsx server/index.ts",
-    "simulate": "tsx ./scripts/simulate.ts",
-    "test": "vitest run --reporter=default",
-    "test:ui": "vitest",
-    "postinstall": "playwright install chromium"
+  "test": "vitest run --reporter=default",
+  "test:ui": "vitest"
   },
   "dependencies": {
-    "archiver": "^7.0.1",
     "cors": "^2.8.5",
     "dotenv": "^17.2.1",
     "express": "^4.19.2",
@@ -35,13 +32,12 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.19",
-    "concurrently": "^8.2.2",
-    "playwright": "^1.46.0",
+  "concurrently": "^8.2.2",
     "postcss": "^8.4.39",
     "tailwindcss": "^3.4.10",
     "tsx": "^4.16.2",
     "typescript": "^5.5.4",
     "vite": "^5.4.2",
-    "vitest": "^2.0.5"
+  "vitest": "^2.0.5"
   }
 }
