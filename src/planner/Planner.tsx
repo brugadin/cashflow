@@ -24,6 +24,7 @@ import {
   fmtEUR,
   recurrenceSummary,
   Recurrence,
+  monthDateRange,
 } from '@/planner/model'
 import { simulate, computeProfitSeries } from '@/planner/sim'
 import { sendTelemetry } from '@/planner/telemetry'
@@ -1134,8 +1135,8 @@ export default function Planner(){
                   if (!y||!m) return <div className="text-sm text-gray-500">Invalid month.</div>
                   const first = new Date(y, m-1, 1)
                   const last = new Date(y, m, 0)
-                  const rangeStart = iso(first)
-                  const rangeEnd = iso(last)
+                  // Stable month boundaries (avoids timezone ISO shifts)
+                  const { start: rangeStart, end: rangeEnd } = monthDateRange(first)
                   const weeksInMonth = Math.round(last.getDate()/7)
                   // Progress within the selected month (used for ideal consumption)
                   const today = new Date()
@@ -1706,6 +1707,14 @@ const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: Account
     return today
   })
   const [account,setAccount] = React.useState<AccountId>(defaultAccount)
+  // Keep date clamped if the selected budget month changes
+  React.useEffect(()=>{
+    setDate(d=>{
+      if (d < monthRange.start) return monthRange.start
+      if (d > monthRange.end) return monthRange.end
+      return d
+    })
+  }, [monthRange.start, monthRange.end])
   function submit(){
     const v = parseFloat(amount)
     if (!v || v<=0) return
@@ -1725,7 +1734,12 @@ const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: Account
       </div>
       <div className="col-span-1 sm:col-span-auto">
         <label className="block text-[10px] uppercase opacity-60">Date</label>
-        <input value={date} min={monthRange.start} max={monthRange.end} onChange={e=> setDate(e.target.value)} type="date" className="border rounded px-1 py-1 w-full" />
+        <input value={date} min={monthRange.start} max={monthRange.end} onChange={e=> {
+          const v = e.target.value
+          if (v < monthRange.start) setDate(monthRange.start)
+          else if (v > monthRange.end) setDate(monthRange.end)
+          else setDate(v)
+        }} type="date" className="border rounded px-1 py-1 w-full" />
       </div>
       <div className="col-span-1 sm:col-span-auto">
         <label className="block text-[10px] uppercase opacity-60">Account</label>

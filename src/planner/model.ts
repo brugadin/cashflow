@@ -223,6 +223,18 @@ export function monthDate(year: number, month: number, day: number) {
   return new Date(year, month, day, 0, 0, 0, 0)
 }
 
+// Returns start/end (YYYY-MM-DD) for the month containing the provided Date (local TZ, no ISO timezone shift)
+export function monthDateRange(d: Date): { start: string; end: string } {
+  const y = d.getFullYear()
+  const m = d.getMonth() + 1 // 1-based
+  const mm = String(m).padStart(2, '0')
+  const start = `${y}-${mm}-01`
+  const last = new Date(y, m, 0) // last day of month (passing next month day 0)
+  const dd = String(last.getDate()).padStart(2, '0')
+  const end = `${y}-${mm}-${dd}`
+  return { start, end }
+}
+
 // Basic CSV builder (escaped + robust newlines)
 export function buildCsv(rows: any[]): string {
   if (!rows || rows.length === 0) return ''
