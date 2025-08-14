@@ -209,17 +209,17 @@ export default function Planner(){
   }, [migrateFromLocalStorage])
 
   // derive planned with goals auto-contributions injected
+  const stableGoals = useMemo(() => goals, [JSON.stringify(goals)])
   useEffect(()=>{
     try{
       const adaptedPlanned = sanitizePlanned(planned) as unknown as GoalPlanned[]
-      const adaptedGoals = (goals||[]) as unknown as GoalModel[]
+      const adaptedGoals = (stableGoals||[]) as unknown as GoalModel[]
       const next = syncGoalsIntoPlanned(adaptedPlanned, adaptedGoals, start) as unknown as Planned[]
        if (JSON.stringify(next) !== JSON.stringify(planned)){
          setPlanned(next)
        }
      }catch{}
-   // eslint-disable-next-line react-hooks/exhaustive-deps
-   }, [JSON.stringify(goals), start])
+   }, [stableGoals, start])
 
   // Load server-side config override if present
   useEffect(()=>{
@@ -390,7 +390,8 @@ export default function Planner(){
   const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
   const showSafety = minPersonal < settings.overdraftLimit
 
-  const allocSum = settings.alloc.ai + settings.alloc.tech + settings.alloc.global
+  const safeSettings = ensureSettings(settings)
+  const allocSum = safeSettings.alloc.ai + safeSettings.alloc.tech + safeSettings.alloc.global
   const allocWarn = allocSum !== 100 ? `Allocation totals ${allocSum}%.` : ''
 
   function applyPreset(name: 'minimal'|'investing'|'detailed'){
@@ -828,9 +829,9 @@ export default function Planner(){
                       <div className="mt-2">
                         <h5 className="font-semibold">Portfolio split</h5>
                         <div className="grid grid-cols-3 gap-2 items-end">
-                          <div><Label>AI %</Label><Input type="number" value={settings.alloc.ai} onChange={e=>setSettings(s=>ensureSettings({...s, alloc:{...s.alloc, ai: Number(e.target.value)}}))} /></div>
-                          <div><Label>Tech %</Label><Input type="number" value={settings.alloc.tech} onChange={e=>setSettings(s=>ensureSettings({...s, alloc:{...s.alloc, tech: Number(e.target.value)}}))} /></div>
-                          <div><Label>Global %</Label><Input type="number" value={settings.alloc.global} onChange={e=>setSettings(s=>ensureSettings({...s, alloc:{...s.alloc, global: Number(e.target.value)}}))} /></div>
+                          <div><Label>AI %</Label><Input type="number" value={safeSettings.alloc.ai} onChange={e=>setSettings(s=>ensureSettings({...s, alloc:{...s.alloc, ai: Number(e.target.value)}}))} /></div>
+                          <div><Label>Tech %</Label><Input type="number" value={safeSettings.alloc.tech} onChange={e=>setSettings(s=>ensureSettings({...s, alloc:{...s.alloc, tech: Number(e.target.value)}}))} /></div>
+                          <div><Label>Global %</Label><Input type="number" value={safeSettings.alloc.global} onChange={e=>setSettings(s=>ensureSettings({...s, alloc:{...s.alloc, global: Number(e.target.value)}}))} /></div>
                           {allocWarn && <div className="col-span-3 text-xs text-amber-600">{allocWarn} (we'll normalize to 100% automatically)</div>}
                         </div>
                         <h5 className="font-semibold mt-3">Return assumptions (annual)</h5>
@@ -840,17 +841,17 @@ export default function Planner(){
                           <div className="font-medium text-center">Base</div>
                           <div className="font-medium text-center">Bull</div>
                           <div>AI</div>
-                          <Input type="number" value={settings.returns.ai.bear*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, ai:{...s.returns.ai, bear: Number(e.target.value)/100}}}))} />
-                          <Input type="number" value={settings.returns.ai.base*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, ai:{...s.returns.ai, base: Number(e.target.value)/100}}}))} />
-                          <Input type="number" value={settings.returns.ai.bull*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, ai:{...s.returns.ai, bull: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.ai.bear*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, ai:{...s.returns.ai, bear: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.ai.base*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, ai:{...s.returns.ai, base: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.ai.bull*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, ai:{...s.returns.ai, bull: Number(e.target.value)/100}}}))} />
                           <div>Tech</div>
-                          <Input type="number" value={settings.returns.tech.bear*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, tech:{...s.returns.tech, bear: Number(e.target.value)/100}}}))} />
-                          <Input type="number" value={settings.returns.tech.base*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, tech:{...s.returns.tech, base: Number(e.target.value)/100}}}))} />
-                          <Input type="number" value={settings.returns.tech.bull*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, tech:{...s.returns.tech, bull: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.tech.bear*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, tech:{...s.returns.tech, bear: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.tech.base*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, tech:{...s.returns.tech, base: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.tech.bull*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, tech:{...s.returns.tech, bull: Number(e.target.value)/100}}}))} />
                           <div>Global</div>
-                          <Input type="number" value={settings.returns.global.bear*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, global:{...s.returns.global, bear: Number(e.target.value)/100}}}))} />
-                          <Input type="number" value={settings.returns.global.base*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, global:{...s.returns.global, base: Number(e.target.value)/100}}}))} />
-                          <Input type="number" value={settings.returns.global.bull*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, global:{...s.returns.global, bull: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.global.bear*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, global:{...s.returns.global, bear: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.global.base*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, global:{...s.returns.global, base: Number(e.target.value)/100}}}))} />
+                          <Input type="number" value={safeSettings.returns.global.bull*100} onChange={e=>setSettings(s=>ensureSettings({...s, returns:{...s.returns, global:{...s.returns.global, bull: Number(e.target.value)/100}}}))} />
                         </div>
                         <h5 className="font-semibold mt-3">Visibility</h5>
                         <div className="grid grid-cols-2 gap-2 text-sm">
