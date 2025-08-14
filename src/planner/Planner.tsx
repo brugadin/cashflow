@@ -191,9 +191,12 @@ export default function Planner(){
   const [panel, setPanel] = useState<'safety'|'balances'|'oneoff'|'recurring'|'settings'|'goals'>('safety')
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
-  const [mainTab, setMainTab] = useState<'planned'|'editor'|'snapshot'>(()=>{
+  const [mainTab, setMainTab] = useState<'planned'|'budgets'|'editor'|'snapshot'>(()=>{
     const t = sessionStorage.getItem('planner.initialTab') as any
-    return t === 'editor' ? 'editor' : t === 'snapshot' ? 'snapshot' : 'planned'
+    return t === 'editor' ? 'editor' : t === 'snapshot' ? 'snapshot' : t==='budgets' ? 'budgets' : 'planned'
+  })
+  const [budgetMonth, setBudgetMonth] = useState<string>(()=>{
+    const d = new Date(); return d.toISOString().slice(0,7)
   })
   const [chartTab, setChartTab] = useState<'projection'|'balances'|'allocation'>('projection')
   const [editPlanned, setEditPlanned] = useState<Planned|null>(null)
@@ -670,9 +673,9 @@ export default function Planner(){
         <Card>
           <CardContent className="p-4 space-y-3">
             <div className="flex flex-wrap gap-2">
-              {(['planned','snapshot','editor'] as const).map(t => (
+        {(['planned','budgets','snapshot','editor'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }}>
-                  {t==='planned'?'Planned':t==='editor'?'Editor':'Weekly'}
+          {t==='planned'?'Planned':t==='budgets'?'Budgets':t==='editor'?'Editor':'Weekly'}
                 </Button>
               ))}
             </div>
@@ -1015,6 +1018,88 @@ export default function Planner(){
               </div>
             )}
 
+            {/* BUDGETS TAB */}
+            {mainTab==='budgets' && (
+              <div className="space-y-3">
+                <h3 className="font-semibold">Budgets</h3>
+                <div className="flex flex-wrap gap-3 items-end">
+                  <div>
+                    <Label>Month</Label>
+                    <Input type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
+                  </div>
+                  <div className="text-xs text-gray-600 max-w-sm">Track cumulative spend vs planned recurring amounts for categories you flagged as budget items. Weekly items are prorated within the month.</div>
+                </div>
+                {(() => {
+                  const ym = budgetMonth
+                  const [y,m] = ym.split('-').map(Number)
+                  if (!y||!m) return <div className="text-sm text-gray-500">Invalid month.</div>
+                  const first = new Date(y, m-1, 1)
+                  const last = new Date(y, m, 0)
+                  const rangeStart = iso(first)
+                  const rangeEnd = iso(last)
+                  // planned budgets: recurring expense with budgetCategory
+                  const budgetPlanned = planned.filter(p=> p.active && p.type==='expense' && p.budgetCategory && p.recurrence?.kind!=='none')
+                  if (budgetPlanned.length===0) return <div className="text-sm text-gray-500">No budget categories yet. Edit a recurring expense and enable "Include in Budgets".</div>
+                  // For each category compute planned amount for the month (simple: use amount if monthly, amount * weeks-in-month if weekly)
+                  const weeksInMonth = (()=>{ const days = (last.getDate()); return Math.round(days/7) })()
+                  const categoryMap: Record<string, { planned: number; spent: number; items: string[] }> = {}
+                  for (const p of budgetPlanned){
+                    const cat = p.budgetCategory as string
+                    if (!categoryMap[cat]) categoryMap[cat] = { planned:0, spent:0, items:[] }
+                    let plannedAmt = 0
+                    if (p.recurrence.kind==='weekly') plannedAmt = p.amount * weeksInMonth
+                    else plannedAmt = p.amount // monthly variants
+                    categoryMap[cat].planned += plannedAmt
+                    categoryMap[cat].items.push(p.label)
+                  }
+                  // Actual spend: sum oneOff expenses in month tagged with budgetCategory + recurring generated instances inside month
+                  // For simplicity, approximate recurring actual spend == planned unless we later log one-offs (future: integrate actuals) and add any one-offs with that category
+                  const monthOneOffs = oneOffs.filter(o=> o.type==='expense' && o.budgetCategory && o.date>=rangeStart && o.date<=rangeEnd)
+                  for (const o of monthOneOffs){
+                    const cat = o.budgetCategory as string
+                    if (!categoryMap[cat]) categoryMap[cat] = { planned:0, spent:0, items:[] }
+                    categoryMap[cat].spent += o.amount
+                    if (!categoryMap[cat].items.includes(o.label)) categoryMap[cat].items.push(o.label)
+                  }
+                  // Assume baseline recurring has occurred fully up to today if month <= current month; for forward months we show planned only until now (keeping simple: treat spent==planned portion if month == current)
+                  const now = new Date()
+                  const isCurrentMonth = now.getFullYear()===y && now.getMonth()===(m-1)
+                  for (const cat of Object.keys(categoryMap)){
+                    if (isCurrentMonth){
+                      // prorate by day
+                      const day = now.getDate()
+                      const daysInMonth = last.getDate()
+                      const prorate = day / daysInMonth
+                      categoryMap[cat].spent += categoryMap[cat].planned * prorate
+                    } else if (now > last){
+                      categoryMap[cat].spent += categoryMap[cat].planned
+                    }
+                  }
+                  const rows = Object.entries(categoryMap).map(([cat, v])=> ({ cat, ...v, pct: v.planned>0 ? (v.spent / v.planned) : 0 }))
+                  return (
+                    <div className="grid gap-3">
+                      {rows.map(r=> {
+                        const pct = Math.min(1.2, r.pct)
+                        const over = r.spent > r.planned
+                        return (
+                          <div key={r.cat} className="border rounded p-3 space-y-2 bg-white/60">
+                            <div className="flex items-center justify-between">
+                              <div className="font-medium">{r.cat}</div>
+                              <div className={`text-sm ${over? 'text-red-600':'text-gray-700'}`}>{fmtEUR(r.spent)} / {fmtEUR(r.planned)}</div>
+                            </div>
+                            <div className="h-2 bg-gray-100 rounded overflow-hidden">
+                              <div className={`h-full ${over? 'bg-red-500':'bg-emerald-500'}`} style={{ width: `${Math.min(100, Math.round(pct*100))}%` }} />
+                            </div>
+                            <div className="text-xs text-gray-500 flex flex-wrap gap-1">{r.items.map(i=> <span key={i} className="px-2 py-0.5 bg-gray-100 rounded-full">{i}</span>)}</div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
+
             {/* SNAPSHOT TAB */}
             {mainTab==='snapshot' && (
               <div className="p-1">
@@ -1208,6 +1293,7 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
   const [account, setAccount] = useState<AccountId>('personal')
   const [from, setFrom] = useState<AccountId>('personal')
   const [to, setTo] = useState<AccountId>('shared')
+  const [budgetCategory, setBudgetCategory] = useState<string>('')
   const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
   return (
     <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
@@ -1233,6 +1319,10 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
       <div>
         <Label>Date</Label>
         <Input type="date" value={date} onChange={e=> setDate(e.target.value)} />
+      </div>
+      <div>
+        <Label>Budget cat (optional)</Label>
+        <Input value={budgetCategory} onChange={e=> setBudgetCategory(e.target.value)} placeholder="e.g. Groceries" />
       </div>
       {type!== 'transfer' ? (
         <div>
@@ -1270,6 +1360,7 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
         <Button onClick={()=>{
           const payload: Partial<OneOff> = { type, amount, label: label||'One‑off', date }
           if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
+          if (budgetCategory.trim()) (payload as any).budgetCategory = budgetCategory.trim()
           onAdd(payload)
           setAmount(0); setLabel('')
         }}>Add</Button>
@@ -1290,6 +1381,8 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
   const [recurrenceKind, setRecurrenceKind] = useState<Recurrence['kind']>('none')
   const [dayOfWeek, setDayOfWeek] = useState<number>(0)
   const [day, setDay] = useState<number>(27)
+  const [includeBudget, setIncludeBudget] = useState<boolean>(false)
+  const [budgetCategory, setBudgetCategory] = useState<string>('')
   const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
   return (
     <div className="grid grid-cols-1 md:grid-cols-7 gap-2 items-end">
@@ -1361,6 +1454,14 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
           </SelectContent>
         </Select>
       </div>
+      <div className="flex items-center gap-2 col-span-1 md:col-span-2">
+        <label className="flex items-center gap-2 text-xs mt-4">
+          <input type="checkbox" checked={includeBudget} onChange={e=> setIncludeBudget(e.target.checked)} /> Include in Budgets
+        </label>
+        {includeBudget && (
+          <Input placeholder="Category" value={budgetCategory} onChange={e=> setBudgetCategory(e.target.value)} />
+        )}
+      </div>
       {recurrenceKind==='weekly' && (
         <div>
           <Label>Day of week</Label>
@@ -1378,6 +1479,7 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
           const rec: Recurrence = recurrenceKind==='weekly' ? { kind:'weekly', dayOfWeek } : recurrenceKind==='monthly_fixed' ? { kind:'monthly_fixed', day } : { kind: recurrenceKind }
           const payload: Partial<Planned> = { type, amount, label: label||'Planned', start: startDate, recurrence: rec }
           if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
+          if (includeBudget && budgetCategory.trim()) (payload as any).budgetCategory = budgetCategory.trim()
           onAdd(payload)
           setAmount(0); setLabel('')
         }}>Add</Button>
@@ -1392,6 +1494,13 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
   useEffect(()=>{ setDraft(JSON.parse(JSON.stringify(item))) }, [item?.id])
   const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
   const update = (patch: Partial<Planned>) => setDraft(d=> ({ ...d, ...patch }))
+  const toggleBudget = () => {
+    if (draft.budgetCategory){
+      update({ budgetCategory: undefined })
+    } else {
+      update({ budgetCategory: draft.label.split(' ')[0] || 'Budget' })
+    }
+  }
   const setRecurrenceKind = (k: Recurrence['kind']) => update({ recurrence: { kind: k } as any })
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
@@ -1480,6 +1589,14 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
                   <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="col-span-2 flex items-center gap-2 mt-2">
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={!!draft.budgetCategory} onChange={toggleBudget} /> Include in Budgets
+              </label>
+              {draft.budgetCategory && (
+                <Input value={draft.budgetCategory} onChange={e=> update({ budgetCategory: e.target.value })} />
+              )}
             </div>
             {draft.recurrence?.kind==='weekly' && (
               <div className="col-span-2">

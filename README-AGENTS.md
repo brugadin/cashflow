@@ -414,6 +414,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 
 ### Account Balance Verification (v0.24)
 - [2025-08-14] **SHARED ACCOUNT BALANCE INVESTIGATION**: User reported discrepancy where Shared account showed 1 EUR instead of expected 57 EUR starting balance. Investigation revealed no bug - Internet (KPN) expense of 56 EUR occurs monthly on 5th of each month. On Aug 5th, expense processed correctly: 57 EUR starting balance - 56 EUR expense = 1 EUR final balance. Graph display of 1 EUR on Aug 8th is mathematically correct. Created verification test script confirming proper expense timing and calculation. Application working as designed. — v0.24
+- [2025-08-14] **BUDGETS SUBTAB & CATEGORY FLAG**: Added Budgets tab to Planner main navigation for monthly budget tracking. Introduced optional `budgetCategory` field on recurring planned expenses and one-off expenses. Added checkbox + category input in Add Planned form and Edit Planned dialog to include an expense in budgets. Defaults applied to existing Wants and Groceries recurring items. Budgets view aggregates planned monthly amounts (weekly prorated) and estimates current month spend (prorated) plus tagged one-offs; visual progress bar with over‑budget highlighting. — v0.26
 
 ### Current Production Status (v0.24)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  

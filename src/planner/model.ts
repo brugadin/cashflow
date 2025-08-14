@@ -31,6 +31,8 @@ export type Planned = {
   label: string
   start: string
   recurrence: Recurrence
+  // Optional budget category flag: if set and recurring expense, appears in Budgets tab
+  budgetCategory?: string
 }
 
 export type OneOff = {
@@ -42,6 +44,8 @@ export type OneOff = {
   to?: AccountId
   account?: AccountId
   label: string
+  // If this one‑off is an actual spend tracked against a recurring budget category
+  budgetCategory?: string
 }
 
 export type AccountsMap = Record<AccountId, number>
@@ -91,8 +95,8 @@ export const defaultPlanned: Planned[] = [
   { id: 'justyna2shared', active: true, type: 'income', amount: 2500, account: 'shared', label: 'Justyna → Shared (LBD)', start: '2025-08-30', recurrence: { kind: 'monthly_lbd' } },
   { id: 'subs', active: true, type: 'expense', amount: 34.98, account: 'personal', label: 'Spotify+PayPal', start: '2025-08-18', recurrence: { kind: 'monthly_fixed', day: 18 } },
   { id: 'health', active: true, type: 'expense', amount: 166, account: 'personal', label: 'Health insurance', start: '2025-08-31', recurrence: { kind: 'monthly_eom' } },
-  { id: 'wants', active: true, type: 'expense', amount: 330, account: 'personal', label: 'Wants (monthly)', start: '2025-08-27', recurrence: { kind: 'monthly_fixed', day: 27 } },
-  { id: 'groceries', active: true, type: 'expense', amount: 175, account: 'personal', label: 'Groceries (weekly)', start: '2025-08-10', recurrence: { kind: 'weekly', dayOfWeek: 0 } },
+  { id: 'wants', active: true, type: 'expense', amount: 330, account: 'personal', label: 'Wants (monthly)', start: '2025-08-27', recurrence: { kind: 'monthly_fixed', day: 27 }, budgetCategory: 'Wants' },
+  { id: 'groceries', active: true, type: 'expense', amount: 175, account: 'personal', label: 'Groceries (weekly)', start: '2025-08-10', recurrence: { kind: 'weekly', dayOfWeek: 0 }, budgetCategory: 'Groceries' },
   { id: 'mortgage', active: true, type: 'expense', amount: 2190, account: 'shared', label: 'Mortgage', start: '2025-09-01', recurrence: { kind: 'monthly_fixed', day: 1 } },
   { id: 'internet', active: true, type: 'expense', amount: 56, account: 'shared', label: 'Internet (KPN)', start: '2025-08-05', recurrence: { kind: 'monthly_fixed', day: 5 } },
   { id: 'loan', active: true, type: 'expense', amount: 514.06, account: 'shared', label: 'Loan (EOM)', start: '2025-08-31', recurrence: { kind: 'monthly_eom' } },
@@ -169,6 +173,7 @@ export function sanitizePlanned(list: any[]): Planned[] {
     label: String(p.label ?? 'Planned'),
     start: String(p.start ?? iso(new Date())),
     recurrence: p.recurrence && typeof p.recurrence.kind === 'string' ? p.recurrence : { kind: 'none' },
+  budgetCategory: p.budgetCategory ? String(p.budgetCategory) : undefined,
   }))
 }
 
