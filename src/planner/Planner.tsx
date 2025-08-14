@@ -234,7 +234,10 @@ export default function Planner(){
   useEffect(()=>{
     fetch('/api/config/planner_settings').then(r=>r.json()).then((res)=>{
       if (res && res.value){
-        setSettings((s)=> ensureSettings({ ...s, ...res.value }))
+        setSettings((s)=> {
+          const currentSettings = s || defaultSettings
+          return ensureSettings({ ...currentSettings, ...res.value })
+        })
       }
       setServerConfigLoaded(true)
     }).catch(()=>{
@@ -399,7 +402,8 @@ export default function Planner(){
   const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
   const showSafety = minPersonal < settings.overdraftLimit
 
-  const safeSettings = ensureSettings(settings)
+  // Ensure settings is never undefined/null and has proper structure
+  const safeSettings = settings ? ensureSettings(settings) : ensureSettings(defaultSettings)
   const allocSum = safeSettings.alloc.ai + safeSettings.alloc.tech + safeSettings.alloc.global
   const allocWarn = allocSum !== 100 ? `Allocation totals ${allocSum}%.` : ''
 
