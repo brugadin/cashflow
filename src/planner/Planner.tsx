@@ -1,10 +1,9 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react'
-import LoadingIndicator from '@/components/ui/loading-indicator'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
+import { Select, SelectItem } from '@/components/ui/select'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
@@ -515,76 +514,62 @@ export default function Planner(){
   }
 
   return (
-    <div className="min-h-screen bg-white text-gray-900 p-4 md:p-6 grid gap-6">
+    <div className="min-h-screen bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
+      {/* Global sync / loading notifier */}
+      <StatusNotifier
+        loading={accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
+        syncing={hasPendingSync}
+        pendingCount={pendingCount}
+        offline={accountsOffline || plannedOffline || oneOffsOffline || goalsOffline || uiPrefsOffline || budgetActualsOffline}
+        error={(accountsError||plannedError||oneOffsError||goalsError||uiPrefsError||budgetActualsError) as any}
+        initial={isInitialLoad}
+      />
       <div className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b">
-        <div className="flex flex-col gap-2 py-2">
-          {/* Top row: title, KPIs, loading/sync, date range, quick buttons, preset, export */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Left cluster: title, KPIs, loading */}
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
-              {/* KPI chips */}
-              <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-2 py-2 px-1 sm:px-0">
+          {/* Top row: title, KPIs, date range, quick buttons, preset, export */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Left cluster: title, KPIs */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-semibold">Cashflow Planner</h1>
+              {/* KPI chips - responsive layout */}
+              <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
                 <Chip label={`Next dip: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
-                <Chip label={`Min personal: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < settings.guardrailFloor ? 'warn' : 'ok'} />
+                <Chip label={`Min: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < settings.guardrailFloor ? 'warn' : 'ok'} />
               </div>
-              {/* Loading & Sync Status */}
-              {(()=>{
-                const loadingStates = [accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading]
-                const errorStates = [accountsError, plannedError, oneOffsError, goalsError, uiPrefsError, budgetActualsError]
-                const offlineStates = [accountsOffline, plannedOffline, oneOffsOffline, goalsOffline, uiPrefsOffline, budgetActualsOffline]
-                const anyLoading = loadingStates.some(Boolean)
-                const anyError = errorStates.some(Boolean)
-                const anyOffline = offlineStates.some(Boolean)
-                const total = loadingStates.length
-                const done = loadingStates.filter(x=>!x).length
-                const progress = done/total
-                const [hide, setHide] = React.useState(false)
-                const [finishedAt, setFinishedAt] = React.useState<number|null>(null)
-                React.useEffect(()=>{ if (!anyLoading && finishedAt==null) setFinishedAt(Date.now()) }, [anyLoading, finishedAt])
-                React.useEffect(()=>{ if (finishedAt!=null && !anyError){ const t=setTimeout(()=> setHide(true), 650); return ()=> clearTimeout(t) } }, [finishedAt, anyError])
-                if (hide) return null
-                if (!anyLoading && !anyError && !anyOffline && finishedAt==null) return null
-                return <LoadingIndicator progress={progress} done={!anyLoading && !anyError && !anyOffline} error={anyError} offline={anyOffline && !anyError} label={anyError ? 'Connection failed' : anyOffline ? 'Working offline' : undefined} />
-              })()}
-              {hasPendingSync && (
-                <div className="text-xs text-amber-600 flex items-center gap-1" title={`${pendingCount} items pending sync`}>
-                  <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" />
-                  Syncing ({pendingCount})
-                </div>
-              )}
             </div>
             {/* Right cluster: date range, quick buttons, preset, export */}
-            <div className="flex flex-wrap items-end gap-3 text-xs md:text-sm">
-              <div className="flex gap-2 items-end">
-                <div>
-                  <label className="block text-[10px] uppercase opacity-60">Start</label>
-                  <input type="date" value={start} onChange={e=> setStart(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2 sm:gap-3 text-xs sm:text-sm">
+              <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2">
+                  <div>
+                    <label className="block text-[10px] uppercase opacity-60">Start</label>
+                    <input type="date" value={start} onChange={e=> setStart(e.target.value)} className="border rounded px-2 py-1 text-sm w-full sm:w-auto" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase opacity-60">End</label>
+                    <input type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm w-full sm:w-auto" />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[10px] uppercase opacity-60">End</label>
-                  <input type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-                </div>
-                <div className="flex items-center gap-1 mb-[-2px] ml-1">
+                <div className="flex items-center justify-center sm:justify-start gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,3))) }}>3m</Button>
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,6))) }}>6m</Button>
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,12))) }}>12m</Button>
                 </div>
               </div>
-              <div>
-                <label className="block text-[10px] uppercase opacity-60">Preset</label>
-                <Select onValueChange={(v:any)=> applyPreset(v)}>
-                  <SelectTrigger className="h-8 px-2 py-1 text-sm w-[120px]">Apply…</SelectTrigger>
-                  <SelectContent>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+                <div>
+                  <label className="block text-[10px] uppercase opacity-60">Preset</label>
+                  <Select onValueChange={(v:any)=> applyPreset(v)} value="" className="h-8 px-2 py-1 text-sm w-full sm:w-[120px]">
+                    <option value="" disabled>Apply…</option>
                     <SelectItem value="minimal">Minimal</SelectItem>
                     <SelectItem value="investing">Investing</SelectItem>
                     <SelectItem value="detailed">Detailed</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex gap-2 items-end ml-2">
-                <Button size="sm" variant="outline" onClick={exportPlanJson}>Export</Button>
-                <Button size="sm" onClick={restorePlanFromFile}>Restore</Button>
+                  </Select>
+                </div>
+                <div className="flex gap-2 justify-stretch sm:justify-start">
+                  <Button size="sm" variant="outline" onClick={exportPlanJson} className="flex-1 sm:flex-none">Export</Button>
+                  <Button size="sm" onClick={restorePlanFromFile} className="flex-1 sm:flex-none">Restore</Button>
+                </div>
               </div>
             </div>
           </div>
@@ -723,9 +708,9 @@ export default function Planner(){
         <Card>
           <CardContent className="p-4 space-y-3">
             {/* Main tabs */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 overflow-x-auto pb-1">
               {(['planned','budgets','snapshot','editor'] as const).map(t => (
-                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }}>
+                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
                   {t==='planned'?'Planned':t==='budgets'?'Budgets':t==='editor'?'Editor':'Weekly'}
                 </Button>
               ))}
@@ -735,9 +720,9 @@ export default function Planner(){
             {mainTab==='editor' && (
               <div className="space-y-3">
                 <h3 className="font-semibold">Editor</h3>
-                <div className="flex flex-wrap gap-2 text-sm">
+                <div className="flex flex-wrap gap-1 sm:gap-2 text-sm">
                   {(['safety','settings','balances','oneoff','recurring','goals'] as const).map(p => (
-                    <Button key={p} size="sm" variant={panel===p?'secondary':'outline'} onClick={()=>{ setPanel(p); sendTelemetry({ event:'editor_panel_changed', panel:p }) }}>
+                    <Button key={p} size="sm" variant={panel===p?'secondary':'outline'} onClick={()=>{ setPanel(p); sendTelemetry({ event:'editor_panel_changed', panel:p }) }} className="flex-shrink-0 text-xs sm:text-sm">
                       {p==='safety'?'Safety':p==='settings'?'Settings':p==='balances'?'Balances':p==='oneoff'?'One‑off':p==='recurring'?'Recurring':'Goals'}
                     </Button>
                   ))}
@@ -1206,7 +1191,7 @@ function CompactTooltip({ active, payload, label }: any){
 
 function Chip({ label, tone }:{ label:string; tone:'risk'|'warn'|'ok'|'calm' }){
   const cls = tone==='risk' ? 'bg-red-50 text-red-700' : tone==='warn' ? 'bg-amber-50 text-amber-700' : tone==='ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700'
-  return <span className={`text-xs px-2 py-1 rounded-full ${cls}`}>{label}</span>
+  return <span className={`text-xs sm:text-xs px-1.5 sm:px-2 py-1 rounded-full whitespace-nowrap ${cls}`}>{label}</span>
 }
 
 // --- Goals Editor Panel ---
@@ -1301,11 +1286,8 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
                     <div>
                       <Label>Cadence</Label>
                       <Select value={g.autoContribution?.cadence||'monthly'} onValueChange={(v:any)=> update(g.id, { autoContribution: { ...(g.autoContribution||{ amount:0, day:27 }), cadence: v } })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="monthly">monthly</SelectItem>
-                          <SelectItem value="weekly">weekly</SelectItem>
-                        </SelectContent>
+                        <SelectItem value="monthly">monthly</SelectItem>
+                        <SelectItem value="weekly">weekly</SelectItem>
                       </Select>
                     </div>
                     <div>
@@ -1354,12 +1336,9 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
       <div>
         <Label>Type</Label>
         <Select value={type} onValueChange={(v:any)=> setType(v)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="income">income</SelectItem>
-            <SelectItem value="expense">expense</SelectItem>
-            <SelectItem value="transfer">transfer</SelectItem>
-          </SelectContent>
+          <SelectItem value="income">income</SelectItem>
+          <SelectItem value="expense">expense</SelectItem>
+          <SelectItem value="transfer">transfer</SelectItem>
         </Select>
       </div>
       <div>
@@ -1382,10 +1361,7 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
         <div>
           <Label>Account</Label>
           <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-            </SelectContent>
+            {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
           </Select>
         </div>
       ) : (
@@ -1393,19 +1369,13 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
           <div>
             <Label>From</Label>
             <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-              </SelectContent>
+              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
             </Select>
           </div>
           <div>
             <Label>To</Label>
             <Select value={to} onValueChange={(v:any)=> setTo(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-              </SelectContent>
+              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
             </Select>
           </div>
         </>
@@ -1443,12 +1413,9 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
       <div>
         <Label>Type</Label>
         <Select value={type} onValueChange={(v:any)=> setType(v)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="income">income</SelectItem>
-            <SelectItem value="expense">expense</SelectItem>
-            <SelectItem value="transfer">transfer</SelectItem>
-          </SelectContent>
+          <SelectItem value="income">income</SelectItem>
+          <SelectItem value="expense">expense</SelectItem>
+          <SelectItem value="transfer">transfer</SelectItem>
         </Select>
       </div>
       <div>
@@ -1467,10 +1434,7 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
         <div>
           <Label>Account</Label>
           <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-            </SelectContent>
+            {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
           </Select>
         </div>
       ) : (
@@ -1478,19 +1442,13 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
           <div>
             <Label>From</Label>
             <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-              </SelectContent>
+              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
             </Select>
           </div>
           <div>
             <Label>To</Label>
             <Select value={to} onValueChange={(v:any)=> setTo(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-              </SelectContent>
+              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
             </Select>
           </div>
         </>
@@ -1498,14 +1456,11 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
       <div>
         <Label>Recurrence</Label>
         <Select value={recurrenceKind} onValueChange={(v:any)=> setRecurrenceKind(v)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">none</SelectItem>
-            <SelectItem value="weekly">weekly</SelectItem>
-            <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
-            <SelectItem value="monthly_eom">monthly_eom</SelectItem>
-            <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
-          </SelectContent>
+          <SelectItem value="none">none</SelectItem>
+          <SelectItem value="weekly">weekly</SelectItem>
+          <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
+          <SelectItem value="monthly_eom">monthly_eom</SelectItem>
+          <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
         </Select>
       </div>
       <div className="flex items-center gap-2 col-span-1 md:col-span-2">
@@ -1573,12 +1528,9 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
             <div>
               <Label>Type</Label>
               <Select value={draft.type} onValueChange={(v:any)=> update({ type: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="income">income</SelectItem>
-                  <SelectItem value="expense">expense</SelectItem>
-                  <SelectItem value="transfer">transfer</SelectItem>
-                </SelectContent>
+                <SelectItem value="income">income</SelectItem>
+                <SelectItem value="expense">expense</SelectItem>
+                <SelectItem value="transfer">transfer</SelectItem>
               </Select>
             </div>
             <div>
@@ -1603,10 +1555,7 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
               <div>
                 <Label>Account</Label>
                 <Select value={draft.account as any} onValueChange={(v:any)=> update({ account: v, from: undefined, to: undefined })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-                  </SelectContent>
+                  {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
                 </Select>
               </div>
             ) : (
@@ -1614,19 +1563,13 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
                 <div>
                   <Label>From</Label>
                   <Select value={draft.from as any} onValueChange={(v:any)=> update({ from: v, account: undefined })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-                    </SelectContent>
+                    {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
                   </Select>
                 </div>
                 <div>
                   <Label>To</Label>
                   <Select value={draft.to as any} onValueChange={(v:any)=> update({ to: v, account: undefined })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-                    </SelectContent>
+                    {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
                   </Select>
                 </div>
               </>
@@ -1634,14 +1577,11 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
             <div className="col-span-2">
               <Label>Recurrence</Label>
               <Select value={draft.recurrence?.kind||'none'} onValueChange={(v:any)=> setRecurrenceKind(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">none</SelectItem>
-                  <SelectItem value="weekly">weekly</SelectItem>
-                  <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
-                  <SelectItem value="monthly_eom">monthly_eom</SelectItem>
-                  <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
-                </SelectContent>
+                <SelectItem value="none">none</SelectItem>
+                <SelectItem value="weekly">weekly</SelectItem>
+                <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
+                <SelectItem value="monthly_eom">monthly_eom</SelectItem>
+                <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
               </Select>
             </div>
             <div className="col-span-2 flex items-center gap-2 mt-2">
@@ -1714,6 +1654,65 @@ const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: Account
       <div className="ml-auto flex gap-2 items-end">
         <button onClick={submit} className="bg-emerald-600 text-white px-2 py-1 rounded disabled:opacity-40" disabled={!amount}>Add</button>
       </div>
+    </div>
+  )
+}
+
+// --- Global status notifier (toast / modal hybrid) ---
+function StatusNotifier({ loading, syncing, pendingCount, offline, error, initial }:{ loading:boolean; syncing:boolean; pendingCount:number; offline:boolean; error?: any; initial:boolean }){
+  const [recentlyDone, setRecentlyDone] = useState(false)
+  // Track transitions to show a brief "Saved" state
+  useEffect(()=>{
+    if (!loading && !syncing){
+      setRecentlyDone(true)
+      const t = setTimeout(()=> setRecentlyDone(false), 2000)
+      return ()=> clearTimeout(t)
+    }
+  }, [loading, syncing])
+
+  // Full-screen modal during very first load for clearer feedback
+  if (initial && loading){
+    return (
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white/80 backdrop-blur-sm" aria-live="assertive" role="status">
+        <div className="px-6 py-5 rounded-xl shadow-lg bg-white border w-[340px] text-center space-y-3">
+          <Spinner className="mx-auto" />
+          <div className="font-medium">Loading your plan…</div>
+          <div className="text-xs text-gray-500">Fetching accounts, planned items, goals & budgets.</div>
+        </div>
+      </div>
+    )
+  }
+
+  // Decide content
+  let tone: 'info'|'warn'|'error'|'ok' = 'info'
+  let msg = ''
+  if (error){ tone='error'; msg='Error syncing data. Some changes may not be saved.' }
+  else if (offline){ tone='warn'; msg='Offline – working locally. Sync will resume automatically.' }
+  else if (loading){ tone='info'; msg='Loading…' }
+  else if (syncing){ tone='info'; msg = pendingCount>1 ? `Syncing ${pendingCount} changes…` : 'Syncing change…' }
+  else if (recentlyDone){ tone='ok'; msg='All changes saved' }
+  else return null
+
+  const baseCls = 'pointer-events-auto flex items-center gap-3 rounded-full shadow-lg px-4 py-2 text-sm border'
+  const toneCls = tone==='error' ? 'bg-red-600 text-white border-red-700' : tone==='warn' ? 'bg-amber-500 text-black border-amber-600' : tone==='ok' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-gray-900 text-white border-gray-800'
+
+  return (
+    <div aria-live="polite" className="fixed z-[55] inset-x-0 bottom-3 flex justify-center md:justify-end md:bottom-auto md:top-4 md:right-4 md:left-auto px-3 md:px-0">
+      <div className={`${baseCls} ${toneCls} backdrop-blur-md`}> 
+        {(loading || syncing) && <Spinner small />}
+        {tone==='ok' && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300" />}
+        {tone==='warn' && <span className="inline-block w-2 h-2 rounded-full bg-black/40" />}
+        {tone==='error' && <span className="inline-block w-2 h-2 rounded-full bg-white/70" />}
+        <span>{msg}</span>
+      </div>
+    </div>
+  )
+}
+
+function Spinner({ small, className='' }:{ small?:boolean; className?:string }){
+  return (
+    <div className={`relative ${className}`} role="progressbar" aria-label="Loading">
+      <div className={`animate-spin rounded-full border-2 ${small?'h-4 w-4':'h-6 w-6'} border-current border-t-transparent`} />
     </div>
   )
 }

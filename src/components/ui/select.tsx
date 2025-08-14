@@ -19,11 +19,12 @@ export function Select({ onValueChange, onChange, className, children, ...rest }
   )
 }
 
-export const SelectTrigger: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ children, ...rest }) => (
-  <div {...rest}>{children}</div>
+// For compatibility - these are no longer used with native select
+export const SelectTrigger: React.FC<React.HTMLAttributes<HTMLSelectElement>> = ({ children, className, ...rest }) => (
+  <select {...rest} className={`border rounded px-2 py-1 text-sm ${className||''}`}>{children}</select>
 )
-export const SelectContent: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ children, ...rest }) => (
-  <div {...rest}>{children}</div>
+export const SelectContent: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ children }) => (
+  <>{children}</>
 )
 export const SelectItem: React.FC<React.OptionHTMLAttributes<HTMLOptionElement>> = ({ children, ...rest }) => (
   <option {...rest}>{children}</option>
