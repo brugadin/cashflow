@@ -302,14 +302,8 @@ export default function Planner(){
 
   // Compute synthetic overspend one-offs derived from budget actuals vs planned budgets per category per month
   const overspendSyntheticOneOffs = useMemo(()=>{
-    // Group actuals by YYYY-MM and category
-    const groups: Record<string, Record<string, number>> = {}
-    for (const a of budgetActuals){
-      const ym = a.date.slice(0,7)
-      groups[ym] = groups[ym] || {}
-      groups[ym][a.category] = (groups[ym][a.category]||0) + a.amount
-    }
     const result: OneOff[] = []
+    
     // Helper to get planned budget for category for a month
     function plannedBudgetFor(cat: string, year: number, month: number){
       const first = new Date(year, month-1, 1)
@@ -323,24 +317,77 @@ export default function Planner(){
       }
       return total
     }
-    for (const ym of Object.keys(groups)){
+
+    // Group actuals by YYYY-MM and category, then process chronologically
+    const monthlyGroups: Record<string, Record<string, BudgetActual[]>> = {}
+    for (const a of budgetActuals){
+      const ym = a.date.slice(0,7)
+      monthlyGroups[ym] = monthlyGroups[ym] || {}
+      monthlyGroups[ym][a.category] = monthlyGroups[ym][a.category] || []
+      monthlyGroups[ym][a.category].push(a)
+    }
+
+    // Process each month and category
+    for (const ym of Object.keys(monthlyGroups)){
       const [y,m] = ym.split('-').map(Number)
       if (!y||!m) continue
-      for (const cat of Object.keys(groups[ym])){
-        const actual = groups[ym][cat]
+      
+      for (const cat of Object.keys(monthlyGroups[ym])){
         const budget = plannedBudgetFor(cat, y, m)
-        const overspend = actual - budget
-        if (overspend > 0.01){
-          // Choose account from first planned with category, else personal
-          const src = planned.find(p=> p.budgetCategory===cat && p.account) as any
-          const acct: AccountId = src?.account || 'personal'
-            // Date: last day of month
-          const lastDay = new Date(y, m, 0)
-          const oo: OneOff = { id: `overspend-${cat}-${ym}`, date: iso(lastDay), type:'expense', amount: overspend, account: acct, label: `Overspend ${cat}`, budgetCategory: cat }
-          result.push(oo)
+        const actualsForCategory = monthlyGroups[ym][cat].sort((a, b) => a.date.localeCompare(b.date))
+        
+        let runningSpend = 0
+        
+        // Process each actual chronologically
+        for (const actual of actualsForCategory) {
+          const previousSpend = runningSpend
+          runningSpend += actual.amount
+          
+          // Check if this actual caused an overspend
+          if (runningSpend > budget && previousSpend <= budget) {
+            // This actual caused us to go over budget
+            const overspendAmount = runningSpend - budget
+            const actualOverspend = Math.min(overspendAmount, actual.amount) // Only the excess from this specific actual
+            
+            if (actualOverspend > 0.01) {
+              // Choose account from first planned with category, else personal
+              const src = planned.find(p=> p.budgetCategory===cat && p.account) as any
+              const acct: AccountId = src?.account || 'personal'
+              
+              // Create overspend one-off on the specific date of the actual
+              const oo: OneOff = { 
+                id: `overspend-${cat}-${actual.id}`, 
+                date: actual.date, 
+                type:'expense', 
+                amount: actualOverspend, 
+                account: acct, 
+                label: `Overspend ${cat} (${actual.label || 'expense'})`, 
+                budgetCategory: cat 
+              }
+              result.push(oo)
+            }
+          } else if (previousSpend > budget) {
+            // We were already over budget, so the entire actual is overspend
+            if (actual.amount > 0.01) {
+              const src = planned.find(p=> p.budgetCategory===cat && p.account) as any
+              const acct: AccountId = src?.account || 'personal'
+              
+              const oo: OneOff = { 
+                id: `overspend-${cat}-${actual.id}`, 
+                date: actual.date, 
+                type:'expense', 
+                amount: actual.amount, 
+                account: acct, 
+                label: `Overspend ${cat} (${actual.label || 'expense'})`, 
+                budgetCategory: cat 
+              }
+              result.push(oo)
+            }
+          }
         }
       }
     }
+    
     return result
   }, [budgetActuals, planned])
 
@@ -383,7 +430,11 @@ export default function Planner(){
   
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
-  const kpiProjection = useMemo(()=> simulate(accounts, planned, oneOffs, new Date(balancesStart), kpiEndDate, settings), [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings])
+  const kpiProjection = useMemo(()=> {
+    // Include synthetic overspend one-offs in KPI calculations for accurate dip detection
+    const kpiMergedOneOffs = [...oneOffs, ...overspendSyntheticOneOffs]
+    return simulate(accounts, planned, kpiMergedOneOffs, new Date(balancesStart), kpiEndDate, settings)
+  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, kpiEndDate, settings])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
@@ -487,7 +538,9 @@ export default function Planner(){
   // KPI bar and banners — compute from balancesStart→+12m
   const minPersonal = Math.min(...kpiProjection.days.map(d=>d.personal))
   const minDate = kpiProjection.days[kpiProjection.days.findIndex(d=>d.personal===minPersonal)]?.date
-  const nextDip = minPersonal < settings.guardrailFloor ? minDate : null
+  // Find the FIRST dip below guardrail floor, not the minimum
+  const firstDipDay = kpiProjection.days.find(d => d.personal < settings.guardrailFloor)
+  const nextDip = firstDipDay ? firstDipDay.date : null
   const goalsOnTrack = goals.filter((g:any)=>{
     try { return goalIsOnTrack(g, start, accounts) !== false } catch { return true }
   }).length
@@ -1063,7 +1116,7 @@ export default function Planner(){
                     <Label>Month</Label>
                     <Input type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
                   </div>
-                  <div className="text-xs text-gray-600 max-w-sm">Enter actual expenses per category. Any amount above the planned monthly total is injected into the projection automatically as an overspend one‑off at month end.</div>
+                  <div className="text-xs text-gray-600 max-w-sm">Enter actual expenses per category. Any amount above the planned monthly total is injected into the projection automatically as an overspend expense on the specific date it was added.</div>
                 </div>
                 {(()=>{
                   const ym = budgetMonth
@@ -1129,7 +1182,7 @@ export default function Planner(){
                               setBudgetActuals(curr=> [...curr, { id:'ba-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), category:r.cat, amount: amt, label, date, account: acct }])
                               sendTelemetry({ event:'budget_actual_added', category: r.cat, amount: amt })
                             }} monthRange={{ start: rangeStart, end: rangeEnd }} />
-                            {r.overspend>0 && <div className="text-xs text-red-600">Overspend impacting projection (added at month end).</div>}
+                            {r.overspend>0 && <div className="text-xs text-red-600">Overspend impacting projection (added on specific dates).</div>}
                           </div>
                         )
                       })}
