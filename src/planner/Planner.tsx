@@ -111,7 +111,8 @@ export default function Planner(){
   const priorities = uiPrefs.priorities
   const setPriorities = (value: any) => setUiPrefs(prev => ({ ...prev, priorities: value }))
 
-  // Local state for settings (these are handled separately via the config API)
+  const [isInitialLoad, setIsInitialLoad] = useState(true)
+  const [serverConfigLoaded, setServerConfigLoaded] = useState(false)
   const [settings, setSettings] = useState<SettingsState>(()=>{
     const saved = localStorage.getItem('planner_settings')
     try{ return ensureSettings(saved ? JSON.parse(saved) : defaultSettings) } catch{ return ensureSettings(defaultSettings) }
@@ -225,7 +226,10 @@ export default function Planner(){
       if (res && res.value){
         setSettings((s)=> ensureSettings({ ...s, ...res.value }))
       }
-    }).catch(()=>{})
+      setServerConfigLoaded(true)
+    }).catch(()=>{
+      setServerConfigLoaded(true)
+    })
   fetch('/api/config/planner_ui_defaults').then(r=>r.json()).then((res)=>{
       if (res && res.value){
         const v = res.value || {}
@@ -235,6 +239,13 @@ export default function Planner(){
     }).catch(()=>{})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Mark initial load complete when both server config and all persisted data are loaded
+  useEffect(() => {
+    if (serverConfigLoaded && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading) {
+      setTimeout(() => setIsInitialLoad(false), 100)
+    }
+  }, [serverConfigLoaded, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading])
 
   // Keep balances start in localStorage for now (session-specific)
   useEffect(()=>{ try{ localStorage.setItem('planner_balances_start', balancesStart) }catch{} }, [balancesStart])
@@ -313,24 +324,43 @@ export default function Planner(){
   const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
   // send lightweight telemetry on settings change and one-off additions
-  useEffect(()=>{ sendTelemetry({ event:'settings_changed', settings }) }, [settings])
+  // Use JSON.stringify to compare settings deeply and avoid infinite loops
+  // Skip telemetry during initial load to prevent spam
+  const settingsJson = JSON.stringify(settings)
+  useEffect(()=> { 
+    if (!isInitialLoad) {
+      sendTelemetry({ event:'settings_changed', settings })
+    }
+  }, [settingsJson, isInitialLoad])
+  
   useEffect(()=>{
-    sendTelemetry({ event:'planned_changed', plannedCount: planned.length })
-  }, [planned.length])
+    if (!isInitialLoad) {
+      sendTelemetry({ event:'planned_changed', plannedCount: planned.length })
+    }
+  }, [planned.length, isInitialLoad])
+  
   useEffect(()=>{
-    sendTelemetry({ event:'date_range_changed', start, end })
-  }, [start, end])
+    if (!isInitialLoad) {
+      sendTelemetry({ event:'date_range_changed', start, end })
+    }
+  }, [start, end, isInitialLoad])
+  
   useEffect(()=>{
-    sendTelemetry({ event:'ui_toggle', showCats, showScens })
-  }, [showCats, showScens])
+    if (!isInitialLoad) {
+      sendTelemetry({ event:'ui_toggle', showCats, showScens })
+    }
+  }, [showCats, showScens, isInitialLoad])
 
   // Post current risk zone for analysis (use KPI horizon)
+  // Skip telemetry during initial load to prevent spam
   useEffect(()=>{
-    const kpiMinPersonal = Math.min(...kpiProjection.days.map((d:any)=>d.personal))
-    const riskZone = kpiMinPersonal < settings.overdraftLimit ? 'overdraft' : kpiMinPersonal < settings.guardrailFloor ? 'guardrail' : 'ok'
-    sendTelemetry({ event:'risk_status', minPersonal: kpiMinPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor, riskZone })
+    if (!isInitialLoad) {
+      const kpiMinPersonal = Math.min(...kpiProjection.days.map((d:any)=>d.personal))
+      const riskZone = kpiMinPersonal < settings.overdraftLimit ? 'overdraft' : kpiMinPersonal < settings.guardrailFloor ? 'guardrail' : 'ok'
+      sendTelemetry({ event:'risk_status', minPersonal: kpiMinPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor, riskZone })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kpiProjection.days])
+  }, [kpiProjection.days, isInitialLoad])
 
   function addOneOff(o: Partial<OneOff>){
     const id = `oo-${Date.now()}`
