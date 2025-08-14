@@ -21,11 +21,11 @@ function getUserId(req) {
     }
     // Fallback to other headers that might be available (for compatibility)
     const principalId = req.headers['x-ms-client-principal-id'];
-    if (principalId) {
+    if (principalId && principalId !== 'anonymous') {
         return principalId;
     }
     const principalName = req.headers['x-ms-client-principal-name'];
-    if (principalName) {
+    if (principalName && principalName !== 'anonymous') {
         return principalName;
     }
     // Default fallback for local development and testing

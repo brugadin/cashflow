@@ -28,12 +28,12 @@ function getUserId(req: any): string {
     
     // Fallback to other headers that might be available (for compatibility)
     const principalId = req.headers['x-ms-client-principal-id'] as string;
-    if (principalId) {
+    if (principalId && principalId !== 'anonymous') {
         return principalId;
     }
     
     const principalName = req.headers['x-ms-client-principal-name'] as string;
-    if (principalName) {
+    if (principalName && principalName !== 'anonymous') {
         return principalName;
     }
     
