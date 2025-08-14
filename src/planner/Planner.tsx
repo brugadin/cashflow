@@ -131,6 +131,19 @@ export default function Planner(){
   const priorities = uiPrefs.priorities || { reduceWants: true, smoothEOM: true, keepETF: true }
   const setPriorities = (value: any) => setUiPrefs(prev => ({ ...prev, priorities: value }))
 
+  // Determine current preset based on showCats and showScens values
+  const getCurrentPreset = (): 'minimal' | 'investing' | 'detailed' | '' => {
+    const isMinimal = !showCats.ai && !showCats.tech && !showCats.global && !showScens.bear && !showScens.base && !showScens.bull
+    const isInvesting = !showCats.ai && !showCats.tech && !showCats.global && !showScens.bear && showScens.base && showScens.bull
+    const isDetailed = showCats.ai && showCats.tech && showCats.global && showScens.bear && showScens.base && showScens.bull
+    
+    if (isMinimal) return 'minimal'
+    if (isInvesting) return 'investing' 
+    if (isDetailed) return 'detailed'
+    return ''
+  }
+  const currentPreset = getCurrentPreset()
+
   const [isInitialLoad, setIsInitialLoad] = useState(true)
   const [serverConfigLoaded, setServerConfigLoaded] = useState(false)
   const [settings, setSettings] = useState<SettingsState>(()=>{
@@ -603,25 +616,22 @@ export default function Planner(){
                     <input type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm w-full sm:w-auto" />
                   </div>
                 </div>
-                <div className="flex items-center justify-center sm:justify-start gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
-                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,3))) }}>3m</Button>
-                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,6))) }}>6m</Button>
-                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,12))) }}>12m</Button>
+                <div className="grid grid-cols-4 gap-1 sm:flex sm:gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
+                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,1))) }} className="text-xs">1m</Button>
+                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,3))) }} className="text-xs">3m</Button>
+                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,6))) }} className="text-xs">6m</Button>
+                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,12))) }} className="text-xs">12m</Button>
                 </div>
               </div>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
                 <div>
                   <label className="block text-[10px] uppercase opacity-60">Preset</label>
-                  <Select onValueChange={(v:any)=> applyPreset(v)} value="" className="h-8 px-2 py-1 text-sm w-full sm:w-[120px]">
+                  <Select onValueChange={(v:any)=> applyPreset(v)} value={currentPreset} className="h-8 px-2 py-1 text-sm w-full sm:w-[120px]">
                     <option value="" disabled>Apply…</option>
                     <SelectItem value="minimal">Minimal</SelectItem>
                     <SelectItem value="investing">Investing</SelectItem>
                     <SelectItem value="detailed">Detailed</SelectItem>
                   </Select>
-                </div>
-                <div className="flex gap-2 justify-stretch sm:justify-start">
-                  <Button size="sm" variant="outline" onClick={exportPlanJson} className="flex-1 sm:flex-none">Export</Button>
-                  <Button size="sm" onClick={restorePlanFromFile} className="flex-1 sm:flex-none">Restore</Button>
                 </div>
               </div>
             </div>
