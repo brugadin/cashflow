@@ -212,12 +212,12 @@ export default function Planner(){
   }
 
   // UI simplification states
-  const [panel, setPanel] = useState<'safety'|'balances'|'oneoff'|'recurring'|'settings'|'goals'>('safety')
+  const [panel, setPanel] = useState<'safety'|'balances'|'oneoff'|'recurring'|'settings'>('safety')
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
-  const [mainTab, setMainTab] = useState<'planned'|'budgets'|'editor'|'snapshot'>(()=>{
+  const [mainTab, setMainTab] = useState<'planned'|'budgets'|'goals'|'editor'>(()=>{
     const t = sessionStorage.getItem('planner.initialTab') as any
-    return t === 'editor' ? 'editor' : t === 'snapshot' ? 'snapshot' : t==='budgets' ? 'budgets' : 'planned'
+    return t === 'editor' ? 'editor' : t==='budgets' ? 'budgets' : t==='goals' ? 'goals' : 'planned'
   })
   const [budgetMonth, setBudgetMonth] = useState<string>(()=>{
     const d = new Date(); return d.toISOString().slice(0,7)
@@ -466,23 +466,7 @@ export default function Planner(){
     })
   }, [projection.days, projection.etfInflowsByDate, settings, viewDays])
 
-  const weekly = useMemo(()=>{
-    const out: any[] = []
-    const days = viewDays
-    if (!days.length) return out
-    for (let idx=0; idx<days.length; idx+=7){
-      const weekStart = days[idx]
-      const endIdx = Math.min(idx + 6, days.length-1)
-      const weekEnd = days[endIdx]
-      out.push({
-        week: `${weekStart.date} → ${weekEnd.date}`,
-        personalStart: weekStart.personal, personalEnd: weekEnd.personal,
-        sharedStart: weekStart.shared, sharedEnd: weekEnd.shared,
-        investEnd: weekEnd.invest,
-      })
-    }
-    return out
-  }, [projection.days])
+  // Removed weekly snapshot logic (weekly sub-tab deprecated in v0.28)
 
   // Balances at the end date for the pie chart
   const endBalancesData = useMemo(()=>{
@@ -734,34 +718,7 @@ export default function Planner(){
                 </div>
                 <div className="mt-2 text-sm">Total: <span className="font-medium">{fmtEUR(endTotal)}</span></div>
                 {/* Goal progress list based on projection and current date filter */}
-                <div className="mt-3 space-y-2">
-                  <div className="font-semibold text-sm">Goals</div>
-                  {goals.map((g:any)=>{
-                    const safeTarget = Number(g.targetAmount||0)
-                    const hasTarget = safeTarget > 0
-                    // Evaluate progress by the end of current filter or goal target, whichever comes first
-                    const evalISO = (g.targetDate && new Date(g.targetDate) < new Date(end)) ? g.targetDate : end
-                    const dayExact = projection.days.find((d:any)=> d.date === evalISO)
-                    const dayNear = dayExact || [...projection.days].reverse().find((d:any)=> d.date <= evalISO) || projection.days[projection.days.length-1]
-                    const predicted = Number(dayNear?.[g.accountId] ?? (accounts[g.accountId]||g.startingBalance||0))
-                    const pctNum = hasTarget ? Math.min(100, Math.max(0, Math.round((predicted/Math.max(1, safeTarget))*100))) : 0
-                    const pct = `${pctNum}%`
-                    const barColor = hasTarget && predicted >= safeTarget && g.targetDate && (new Date(g.targetDate) <= new Date(end)) ? 'bg-emerald-600' : 'bg-blue-600'
-                    const eta = (()=>{ try{ return goalEstimateEta(g, start, accounts) }catch{return null} })()
-                    const rightText = g.targetDate
-                      ? `By ${evalISO}: ${pct}`
-                      : (eta ? `ETA ${eta}` : '')
-                    return (
-                      <div key={g.id} className="text-xs flex items-center gap-2">
-                        <div className="w-28 truncate" title={g.name}>{g.name}</div>
-                        <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden" title={`${pct} (${fmtEUR(predicted)} of ${fmtEUR(safeTarget)})`}>
-                          <div className={`h-full ${barColor}`} style={{ width: pct }} />
-                        </div>
-                        <div className="w-32 text-right text-gray-600 truncate" title={rightText}>{rightText}</div>
-                      </div>
-                    )
-                  })}
-                </div>
+                {/* Goals progress moved to dedicated Goals tab (v0.28) */}
               </div>
             </div>
           </CardContent>
@@ -773,9 +730,9 @@ export default function Planner(){
           <CardContent className="p-4 space-y-3">
             {/* Main tabs */}
             <div className="flex items-center gap-1 overflow-x-auto pb-1">
-              {(['planned','budgets','snapshot','editor'] as const).map(t => (
+        {(['planned','budgets','goals','editor'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
-                  {t==='planned'?'Planned':t==='budgets'?'Budgets':t==='editor'?'Editor':'Weekly'}
+          {t==='planned'?'Planned':t==='budgets'?'Budgets':t==='goals'?'Goals':'Editor'}
                 </Button>
               ))}
             </div>
@@ -785,9 +742,9 @@ export default function Planner(){
               <div className="space-y-3">
                 <h3 className="font-semibold">Editor</h3>
                 <div className="flex flex-wrap gap-1 sm:gap-2 text-sm">
-                  {(['safety','settings','balances','oneoff','recurring','goals'] as const).map(p => (
+          {(['safety','settings','balances','oneoff','recurring'] as const).map(p => (
                     <Button key={p} size="sm" variant={panel===p?'secondary':'outline'} onClick={()=>{ setPanel(p); sendTelemetry({ event:'editor_panel_changed', panel:p }) }} className="flex-shrink-0 text-xs sm:text-sm">
-                      {p==='safety'?'Safety':p==='settings'?'Settings':p==='balances'?'Balances':p==='oneoff'?'One‑off':p==='recurring'?'Recurring':'Goals'}
+            {p==='safety'?'Safety':p==='settings'?'Settings':p==='balances'?'Balances':p==='oneoff'?'One‑off':'Recurring'}
                     </Button>
                   ))}
                 </div>
@@ -1053,11 +1010,7 @@ export default function Planner(){
                   <div><AddPlannedForm onAdd={(p)=> addPlanned(p)} /></div>
                 )}
 
-                {panel==='goals' && (
-                  <div>
-                    <GoalsEditor goals={goals as any[]} onChange={(next)=>{ setGoals(next) }} accounts={accounts as any} />
-                  </div>
-                )}
+                {/* Goals editor moved to its own main tab (v0.28) */}
               </div>
             )}
 
@@ -1224,19 +1177,41 @@ export default function Planner(){
               </div>
             )}
 
-            {/* SNAPSHOT TAB */}
-            {mainTab==='snapshot' && (
-              <div className="p-1">
-                <div className="font-semibold mb-2">Weekly snapshot</div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-sm">
-                  {weekly.map((w,i)=> (
-                    <div key={i} className="border rounded p-2">
-                      <div className="font-medium mb-1">{w.week}</div>
-                      <div>Personal: {fmtEUR(w.personalStart)} → {fmtEUR(w.personalEnd)}</div>
-                      <div>Shared: {fmtEUR(w.sharedStart)} → {fmtEUR(w.sharedEnd)}</div>
-                      <div>Invest (end): {fmtEUR(w.investEnd)}</div>
-                    </div>
-                  ))}
+            {/* GOALS TAB */}
+            {mainTab==='goals' && (
+              <div className="space-y-6">
+                <div className="space-y-3">
+                  <h3 className="font-semibold">Goals Overview</h3>
+                  <div className="text-xs text-gray-600 max-w-prose">Track progress toward each savings goal. Bars show projected balance by the selected end date or goal target date (if earlier). ETA uses current auto‑contribution cadence.</div>
+                  <div className="space-y-2">
+                    {goals.length===0 && <div className="text-sm text-gray-500">No goals yet. Use Add goal below.</div>}
+                    {goals.map((g:any)=>{
+                      const safeTarget = Number(g.targetAmount||0)
+                      const hasTarget = safeTarget > 0
+                      const evalISO = (g.targetDate && new Date(g.targetDate) < new Date(end)) ? g.targetDate : end
+                      const dayExact = projection.days.find((d:any)=> d.date === evalISO)
+                      const dayNear = dayExact || [...projection.days].reverse().find((d:any)=> d.date <= evalISO) || projection.days[projection.days.length-1]
+                      const predicted = Number(dayNear?.[g.accountId] ?? (accounts[g.accountId]||g.startingBalance||0))
+                      const pctNum = hasTarget ? Math.min(100, Math.max(0, Math.round((predicted/Math.max(1, safeTarget))*100))) : 0
+                      const pct = `${pctNum}%`
+                      const barColor = hasTarget && predicted >= safeTarget && g.targetDate && (new Date(g.targetDate) <= new Date(end)) ? 'bg-emerald-600' : 'bg-blue-600'
+                      const eta = (()=>{ try{ return goalEstimateEta(g, start, accounts) }catch{return null} })()
+                      const rightText = g.targetDate ? `By ${evalISO}: ${pct}` : (eta ? `ETA ${eta}` : '')
+                      return (
+                        <div key={g.id} className="text-xs flex items-center gap-3">
+                          <div className="w-32 sm:w-40 truncate font-medium" title={g.name}>{g.name}</div>
+                          <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden" title={`${pct} (${fmtEUR(predicted)} of ${fmtEUR(safeTarget)})`}>
+                            <div className={`h-full ${barColor} transition-all`} style={{ width: pct }} />
+                          </div>
+                          <div className="w-40 text-right text-gray-600 truncate" title={rightText}>{rightText}</div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  <h3 className="font-semibold">Edit Goals</h3>
+                  <GoalsEditor goals={goals as any[]} onChange={(next)=>{ setGoals(next) }} accounts={accounts as any} />
                 </div>
               </div>
             )}

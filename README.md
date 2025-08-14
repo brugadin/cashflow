@@ -210,6 +210,13 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ## Recent Updates
 
+### v0.28 - Goals Main Tab & Weekly Snapshot Removal (August 14, 2025)
+- Added dedicated Goals main tab combining progress bars and goal editor in one location
+- Removed deprecated Weekly snapshot tab and its aggregation logic (projection + budgets already cover timeframe analysis)
+- Cleaned Planner editor panels (Goals panel removed; editing now lives in Goals tab)
+- Relocated goals progress list from Allocation sidebar to Goals tab for clarity and reduced visual noise
+- Documentation & change logs updated (README-AGENTS.md, README.md)
+
 ### v0.14 - Risk Detection & Dip Analysis Fix (August 14, 2025)
 - **Fixed Critical Dip Detection Logic**: Resolved issue where "Next dip" showed incorrect dates (showing minimum balance date instead of first dip occurrence)
 - **Enhanced Risk Detection**: "Next dip" now properly shows the first date the account balance goes below the guardrail threshold
