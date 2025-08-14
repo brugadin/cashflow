@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.default = default_1;
 const cosmos_1 = require("../shared/cosmos");
-const httpTrigger = async (context, req) => {
+async function default_1(context, req) {
     try {
         const cosmosEnabled = (0, cosmos_1.isCosmosEnabled)();
         const envVars = {
@@ -48,5 +49,4 @@ const httpTrigger = async (context, req) => {
             }
         };
     }
-};
-exports.default = httpTrigger;
+}

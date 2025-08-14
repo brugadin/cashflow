@@ -1,7 +1,6 @@
-import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 import { isCosmosEnabled, getCosmosAdapter } from "../shared/cosmos";
 
-const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+export default async function (context: any, req: any): Promise<void> {
     try {
         const cosmosEnabled = isCosmosEnabled();
         const envVars = {
@@ -49,6 +48,4 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
             }
         };
     }
-};
-
-export default httpTrigger;
+}
