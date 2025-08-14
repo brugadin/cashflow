@@ -33,6 +33,8 @@ export type Planned = {
   recurrence: Recurrence
   // Optional budget category flag: if set and recurring expense, appears in Budgets tab
   budgetCategory?: string
+  // Conscious spending classification (v0.29)
+  spendClass?: 'fixed' | 'investments' | 'savings' | 'wants'
 }
 
 export type OneOff = {
@@ -46,6 +48,8 @@ export type OneOff = {
   label: string
   // If this one‑off is an actual spend tracked against a recurring budget category
   budgetCategory?: string
+  // Propagated classification from originating planned (if any)
+  spendClass?: 'fixed' | 'investments' | 'savings' | 'wants'
 }
 
 export type AccountsMap = Record<AccountId, number>
@@ -174,6 +178,7 @@ export function sanitizePlanned(list: any[]): Planned[] {
     start: String(p.start ?? iso(new Date())),
     recurrence: p.recurrence && typeof p.recurrence.kind === 'string' ? p.recurrence : { kind: 'none' },
   budgetCategory: p.budgetCategory ? String(p.budgetCategory) : undefined,
+  spendClass: ['fixed','investments','savings','wants'].includes(p.spendClass) ? p.spendClass : undefined,
   }))
 }
 

@@ -210,6 +210,15 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ## Recent Updates
 
+### v0.29 - Conscious Spending Classification & Chart (August 14, 2025)
+- Added conscious spending classes for recurring expenses: fixed / investments / savings / wants
+- New selector in Add/Edit Recurring forms allows tagging a planned item with a spend class
+- Simulation now propagates classification to each expanded occurrence
+- Replaced previous Allocation pie panel with a stacked bar summarizing classified spending in the current date filter window
+- Transfers to Invest automatically counted as Investments; transfers to travel/ski goal accounts counted as Savings
+- Goals progress now exclusively in Goals tab (from v0.28); sidebar focuses on classification insight
+- Lays groundwork for future ratio targets / optimization heuristics
+
 ### v0.28 - Goals Main Tab & Weekly Snapshot Removal (August 14, 2025)
 - Added dedicated Goals main tab combining progress bars and goal editor in one location
 - Removed deprecated Weekly snapshot tab and its aggregation logic (projection + budgets already cover timeframe analysis)

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectItem } from '@/components/ui/select'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell, BarChart, Bar, Legend } from 'recharts'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 import { usePersistedState, useUserData, useSyncStatus } from '@/hooks/usePersistedState'
@@ -480,6 +480,36 @@ export default function Planner(){
   }, [viewDays, projection.days])
   const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
+  // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
+  const consciousSpending = useMemo(()=>{
+    const sums: Record<'fixed'|'investments'|'savings'|'wants', number> = { fixed:0, investments:0, savings:0, wants:0 }
+    for (const t of projection.txs){
+      if (t.date < start || t.date > end) continue
+      const cls = (t as any).spendClass as keyof typeof sums | undefined
+      if (t.type==='expense'){
+        // Directly classified expense
+        if (cls && sums[cls] != null) sums[cls] += t.amount
+      } else if (t.type==='transfer'){
+        // If user explicitly classified the transfer, respect that (e.g., personal->shared marked Fixed)
+        if (cls && sums[cls] != null) {
+          sums[cls] += t.amount
+        } else {
+          // Otherwise infer Investments / Savings from destination accounts
+            if (t.to==='invest') sums.investments += t.amount
+            else if (['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(String(t.to))) sums.savings += t.amount
+        }
+      }
+    }
+    const segments = [
+      { key:'fixed', label:'Fixed', value: sums.fixed, color:'#64748b' },
+      { key:'investments', label:'Investments', value: sums.investments, color:'#2563eb' },
+      { key:'savings', label:'Savings', value: sums.savings, color:'#16a34a' },
+      { key:'wants', label:'Wants', value: sums.wants, color:'#d97706' }
+    ]
+    return segments.filter(s=> s.value > 0.01)
+  }, [projection.txs, start, end])
+  const consciousTotal = useMemo(()=> consciousSpending.reduce((a,b)=> a + b.value, 0), [consciousSpending])
+
   // send lightweight telemetry on settings change and one-off additions
   // Use JSON.stringify to compare settings deeply and avoid infinite loops
   // Skip telemetry during initial load to prevent spam
@@ -526,7 +556,7 @@ export default function Planner(){
   }
   function addPlanned(p: Partial<Planned>){
     const id = `pl-${Date.now()}`
-    setPlanned(curr=>[...sanitizePlanned(curr), { id, active: true, type: p.type!, amount: Number(p.amount)||0, from: p.from as AccountId, to: p.to as AccountId, account: p.account as AccountId, label: p.label || 'Planned', start: p.start || start, recurrence: p.recurrence || { kind: 'none' } }])
+  setPlanned(curr=>[...sanitizePlanned(curr), { id, active: true, type: p.type!, amount: Number(p.amount)||0, from: p.from as AccountId, to: p.to as AccountId, account: p.account as AccountId, label: p.label || 'Planned', start: p.start || start, recurrence: p.recurrence || { kind: 'none' }, spendClass: p as any && (p as any).spendClass }])
   sendTelemetry({ event:'planned_added', p })
   }
   function removePlanned(id: string){ setPlanned(curr=>curr.filter(x=>x.id!==id)) }
@@ -689,36 +719,79 @@ export default function Planner(){
                 {/* Removed footer labels under the chart per feedback */}
               </div>
 
-              {/* Allocation (right) */}
+              {/* Conscious Spending (right, replaces previous allocation pie chart) */}
               <div className={`${chartTab==='balances' ? 'block' : 'hidden'} md:block`}>
                 <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-xl font-semibold">Allocation</h2>
+                  <h2 className="text-xl font-semibold">Conscious Spending</h2>
                 </div>
-                {/* existing donut renamed semantically */}
-                <div className="h-56 md:h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={endBalancesData}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={60}
-                        outerRadius={90}
-                        paddingAngle={1}
-                        label={false}
-                        labelLine={false}
-                      >
-                        {endBalancesData.map((entry, index) => (
-                          <Cell key={`cell-${entry.key}-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(v:any, n:any)=> [fmtEUR(Number(v)), n]} />
-                    </PieChart>
-                  </ResponsiveContainer>
+        <div className="h-56 md:h-80 flex flex-col">
+                  {consciousTotal > 0 ? (
+          <div className="flex-1 relative">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={consciousSpending}
+                            dataKey="value"
+                            nameKey="label"
+                            innerRadius={60}
+                            outerRadius={"80%"}
+                            paddingAngle={2}
+                            stroke="#fff"
+                            strokeWidth={2}
+                            isAnimationActive={true}
+                            labelLine={false}
+                            label={(p:any)=>{
+                              const pct = (p.value / consciousTotal) * 100
+                              if (pct < 6) return null
+                              return `${p.name} ${pct.toFixed(pct<10?1:0)}%`
+                            }}
+                          >
+                            {consciousSpending.map(s=> (
+                              <Cell key={s.key} fill={s.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip formatter={(v:any,n:any)=> [fmtEUR(Number(v)), n as string]} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      {/* Center label overlay */}
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-xs sm:text-sm select-none">
+                        <div className="font-semibold tracking-wide">Total</div>
+                        <div className="font-medium tabular-nums">{fmtEUR(consciousTotal)}</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex-1 flex items-center justify-center text-xs text-gray-500">No classified spending in range</div>
+                  )}
+                  {/* Legend (desktop) */}
+                  <div className="hidden md:flex flex-wrap justify-center gap-x-6 gap-y-2 mt-4 text-xs">
+                    {consciousSpending.map(s=>{
+                      const pct = consciousTotal ? (s.value / consciousTotal) * 100 : 0
+                      return (
+                        <div key={s.key} className="flex items-center gap-2" title={`${s.label} ${fmtEUR(s.value)} (${pct.toFixed(1)}%)`}>
+                          <span className="w-3 h-3 rounded-sm" style={{ background:s.color }} />
+                          <span className="font-medium">{s.label}</span>
+                          <span className="tabular-nums text-gray-600">{pct.toFixed(1)}%</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {/* Legend (mobile) */}
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-2 text-[11px] sm:text-xs md:hidden">
+                    {consciousSpending.map(s=>{
+                      const pct = consciousTotal ? (s.value / consciousTotal) * 100 : 0
+                      return (
+                        <div key={s.key} className="flex items-center gap-1 truncate" title={`${s.label} ${fmtEUR(s.value)} (${pct.toFixed(1)}%)`}>
+                          <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ background:s.color }} />
+                          <span className="truncate">{s.label}</span>
+                          <span className="ml-auto tabular-nums text-gray-600">{pct.toFixed(1)}%</span>
+                        </div>
+                      )
+                    })}
+                  </div>
                 </div>
-                <div className="mt-2 text-sm">Total: <span className="font-medium">{fmtEUR(endTotal)}</span></div>
-                {/* Goal progress list based on projection and current date filter */}
-                {/* Goals progress moved to dedicated Goals tab (v0.28) */}
+                <div className="mt-2 text-[11px] text-gray-500 leading-snug">
+                  Recurring & one‑off expenses classified as Fixed / Investments / Savings / Wants within range. Transfers to Invest counted as Investments; transfers to travel/ski accounts as Savings.
+                </div>
               </div>
             </div>
           </CardContent>
@@ -1038,6 +1111,7 @@ export default function Planner(){
                 <div className="text-gray-600 text-xs sm:text-sm sm:col-span-3">{recurrenceSummary(p)}</div>
                 <div className="text-gray-600 truncate text-xs sm:text-sm sm:col-span-2" title={p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}>
                   {p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}
+                  {p.spendClass && <span className="ml-1 text-[10px] uppercase text-gray-400">({p.spendClass[0]})</span>}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1 sm:pt-0 sm:col-span-2 sm:justify-end">
                   <Button size="sm" variant="outline" onClick={()=> setEditPlanned(p)}>Edit</Button>
@@ -1467,9 +1541,10 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
   const [day, setDay] = useState<number>(27)
   const [includeBudget, setIncludeBudget] = useState<boolean>(false)
   const [budgetCategory, setBudgetCategory] = useState<string>('')
+  const [spendClass, setSpendClass] = useState<string>('')
   const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
   return (
-    <div className="grid grid-cols-1 md:grid-cols-7 gap-2 items-end">
+  <div className="grid grid-cols-1 md:grid-cols-8 gap-2 items-end">
       <div>
         <Label>Type</Label>
         <Select value={type} onValueChange={(v:any)=> setType(v)}>
@@ -1531,6 +1606,16 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
           <Input placeholder="Category" value={budgetCategory} onChange={e=> setBudgetCategory(e.target.value)} />
         )}
       </div>
+      <div>
+        <Label>Spend class</Label>
+        <Select value={spendClass} onValueChange={(v:any)=> setSpendClass(v)}>
+          <SelectItem value="">(none)</SelectItem>
+          <SelectItem value="fixed">fixed</SelectItem>
+          <SelectItem value="investments">investments</SelectItem>
+          <SelectItem value="savings">savings</SelectItem>
+          <SelectItem value="wants">wants</SelectItem>
+        </Select>
+      </div>
       {recurrenceKind==='weekly' && (
         <div>
           <Label>Day of week</Label>
@@ -1543,12 +1628,13 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
           <Input type="number" value={day} onChange={e=> setDay(Math.min(31, Math.max(1, Number(e.target.value)||1)))} />
         </div>
       )}
-      <div className="md:ml-auto">
+    <div className="md:ml-auto">
         <Button onClick={()=>{
           const rec: Recurrence = recurrenceKind==='weekly' ? { kind:'weekly', dayOfWeek } : recurrenceKind==='monthly_fixed' ? { kind:'monthly_fixed', day } : { kind: recurrenceKind }
           const payload: Partial<Planned> = { type, amount, label: label||'Planned', start: startDate, recurrence: rec }
           if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
           if (includeBudget && budgetCategory.trim()) (payload as any).budgetCategory = budgetCategory.trim()
+      if (spendClass) (payload as any).spendClass = spendClass as any
           onAdd(payload)
           setAmount(0); setLabel('')
         }}>Add</Button>
@@ -1583,7 +1669,7 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
             <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
           </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="grid grid-cols-2 gap-2 items-end">
             <div>
               <Label>Type</Label>
@@ -1608,6 +1694,16 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
             <div>
               <Label>Active</Label>
               <Button size="sm" variant={draft.active?'secondary':'outline'} onClick={()=> update({ active: !draft.active })}>{draft.active?'On':'Off'}</Button>
+            </div>
+            <div className="col-span-2">
+              <Label>Spend class</Label>
+              <Select value={draft.spendClass||''} onValueChange={(v:any)=> update({ spendClass: v || undefined })}>
+                <SelectItem value="">(none)</SelectItem>
+                <SelectItem value="fixed">fixed</SelectItem>
+                <SelectItem value="investments">investments</SelectItem>
+                <SelectItem value="savings">savings</SelectItem>
+                <SelectItem value="wants">wants</SelectItem>
+              </Select>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 items-end">

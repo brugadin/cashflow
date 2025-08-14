@@ -46,6 +46,8 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
       to: p.to,
       account: p.account,
       label: p.label,
+  // propagate conscious spending classification if present
+  spendClass: (p as any).spendClass,
     })
   }
 
