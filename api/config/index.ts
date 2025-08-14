@@ -1,5 +1,5 @@
 export default async function (context: any, req: any): Promise<void> {
-  const key = context.bindingData.key;
+  const key = req.params.key;
 
   if (req.method === "GET") {
     // For now, return dummy config data since we don't have DB integration yet

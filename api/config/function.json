@@ -5,7 +5,8 @@
       "type": "httpTrigger",
       "direction": "in",
       "name": "req",
-      "methods": ["get", "put"]
+      "methods": ["get", "put"],
+      "route": "config/{key}"
     },
     {
       "type": "http",

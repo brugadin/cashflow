@@ -1,5 +1,5 @@
 export default async function (context: any, req: any): Promise<void> {
-  const action = context.bindingData.action;
+  const action = req.params.action;
 
   if (req.method === "POST" && !action) {
     // Record a suggestion

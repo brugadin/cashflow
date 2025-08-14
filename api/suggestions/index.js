@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.default = default_1;
 async function default_1(context, req) {
-    const action = context.bindingData.action;
+    const action = req.params.action;
     if (req.method === "POST" && !action) {
         // Record a suggestion
         context.res = {
