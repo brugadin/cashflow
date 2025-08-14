@@ -13,6 +13,16 @@ This doc is the first read for any autonomous/code agent picking up this project
     - Azure CLI to troubleshoot azure resources if MCP is not available
     - HTTP Commands to test endpoints and functionality, try to avoid UI testing
 - **Documentation**: Always update this file once done with the action, and update the README.md when appropiate
+- **Architecture Guideline**: Follow The Clean Architecture (Uncle Bob)
+    - Organize code into concentric layers:
+    - Core/Entities → business rules and models.
+    - Use Cases → application-specific business logic.
+    - Interface Adapters → controllers, presenters, gateways.
+    - Frameworks & Drivers → UI, DB, external systems.
+    - Rules:
+        - No framework imports in Core or Use Case layers — frameworks only belong in Frameworks & Drivers.
+        - Core and Use Case layers must be fully testable without a DB, network, or UI — use mocks or in-memory implementations
+        - Dependencies always point inward — outer layers may depend on inner layers, never the reverse.
 
 ### Local Development
 - **Frontend only**: `npm run dev` (Vite dev server on http://localhost:5173)
@@ -377,20 +387,29 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - [2025-08-13] Role lock: switched to custom `administrator` role only (global). Simplified staticwebapp.config, documented intermittent 403 race + mitigations. Default planner filter window changed to today→+3 months. — v0.10
 - [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*). Autopilot removed subsequently. — v0.11
 
-### Recent Major Changes (v0.12-v0.15)
+### Recent Major Changes (v0.12-v0.16)
 - [2025-08-14] **COMPLETE AUTOPILOT REMOVAL**: Eliminated all autopilot/vision features, Playwright dependencies, and chromium requirements. Removed server/ directory, scripts/simulate.ts, archiver package. Simplified Admin UI to focus on telemetry/suggestions only. Reduced bundle size by ~200MB+. — v0.12
 - [2025-08-14] **AZURE FUNCTIONS v3 MIGRATION**: Resolved "Failed to deploy Azure Functions" issues by converting from v4 to v3 programming model. Created function.json bindings for all endpoints, fixed TypeScript compilation errors, established stable deployment pipeline. All API endpoints now operational with proper authentication flow. Enhanced GitHub Actions with health verification. — v0.13
 - [2025-08-14] **CONFIG ENDPOINT PROTECTED**: /api/config/* switched from anonymous to protected (authLevel:function; removed anonymous allowance in staticwebapp.config). Docs & endpoint status updated. — v0.14
 - [2025-08-14] **DATABASE INTEGRATION FIX**: Resolved critical issue where `planner_settings` API endpoint returned `{ key: "planner_settings", value: null }` causing slow app loading. Root cause was placeholder Azure Functions code lacking database integration. Fixed by implementing proper database layer using shared/db.ts with same pattern as Express server. All endpoints (config, telemetry, suggestions) now use proper database persistence. Database auto-initializes with sensible defaults in production. Performance issue resolved - endpoint now returns actual settings data immediately. — v0.15
+- [2025-08-14] **DATABASE-BACKED STATE MANAGEMENT**: Completely replaced localStorage with database persistence for all user data. Added new `/api/userdata` endpoint with full CRUD operations for accounts, planned transactions, one-offs, goals, and UI preferences. Created comprehensive data synchronization layer with offline fallback, automatic migration from localStorage, and real-time sync status. All user data now persists across deployments and devices. Enhanced database schema with `userData` table and proper user isolation using real Azure AD user IDs (via `x-ms-client-principal` header decoding) with fallback for local development. Added React hooks (`usePersistedState`, `useSyncStatus`) for seamless integration. Removed all localStorage dependencies except session-specific data (balances start date). Added loading states and sync indicators to UI. — v0.16
 
-### Current Production Status (v0.15)
-- ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps
+### Current Production Status (v0.16)
+- ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
 - ✅ **Authentication**: Azure AD with administrator role enforcement working
-- ✅ **API Functions**: All 5 endpoints (health, config, optimizer, suggestions, telemetry) deployed and functional with proper database integration
-- ✅ **Database**: Persistent storage working across all endpoints with auto-initialization
+- ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence:
+  1. `/api/health` - ✅ Anonymous health check
+  2. `/api/config/{key}` - ✅ Protected configuration management 
+  3. `/api/optimizer/{action}` - ✅ Protected financial simulation & AI suggestions
+  4. `/api/suggestions/{action?}` - ✅ Protected AI suggestions CRUD operations
+  5. `/api/telemetry` - ✅ Protected analytics collection
+  6. `/api/userdata/{dataType?}` - ✅ **NEW**: Protected user data persistence (accounts, planned, oneoffs, goals, ui_preferences)
+  7. `/api/debug-auth` - ✅ **NEW**: Protected authentication debug endpoint (shows user ID extraction)
+- ✅ **Database**: Persistent storage with comprehensive user data support
 - ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks
 - ✅ **Custom Domain**: https://cashflow.brugadin.com operational with SSL
 - ✅ **Dependencies**: Clean codebase without heavy automation dependencies
+- ✅ **Data Persistence**: **NEW**: Database-backed state management replacing localStorage
 
 ### API Endpoint Status
 1. `/api/health` - ✅ Anonymous, returns {ok: true, ts: timestamp}
@@ -398,6 +417,8 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 3. `/api/optimizer/{action}` - ✅ Protected, financial simulation & suggestions
 4. `/api/suggestions/{action?}` - ✅ Protected, AI suggestions CRUD operations with database persistence  
 5. `/api/telemetry` - ✅ Protected, analytics collection endpoint with database persistence
+6. `/api/userdata/{dataType?}` - ✅ **NEW**: Protected, user data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
+7. `/api/debug-auth` - ✅ **NEW**: Protected, authentication debug (shows Azure AD user ID extraction and headers)
 
 ## Database Integration Fix (v0.15)
 

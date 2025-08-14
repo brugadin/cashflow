@@ -7,6 +7,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell } from 'recharts'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
+import { usePersistedState, useUserData, useSyncStatus } from '@/hooks/usePersistedState'
 import {
   AccountId,
   AccountsMap,
@@ -64,62 +65,56 @@ export default function Planner(){
     try{ return localStorage.getItem('planner_balances_start') || iso(startDefault) }catch{ return iso(startDefault) }
   })
 
-  // v2 migration: run once per session to map legacy keys to tacp.v2.*
-  useEffect(()=>{
-    try{
-      if (!localStorage.getItem('tacp.v2.migratedAt')){
-        const v1Accounts = localStorage.getItem('planner_accounts_v2') || localStorage.getItem('planner_accounts')
-        const v1Planned = localStorage.getItem('planner_planned')
-        const v1Settings = localStorage.getItem('planner_settings')
-        if (v1Accounts) localStorage.setItem('tacp.v2.accounts', v1Accounts)
-        if (v1Planned) localStorage.setItem('tacp.v2.planned', v1Planned)
-        if (v1Settings) localStorage.setItem('tacp.v2.settings', v1Settings)
-        // Map known destination accounts into initial goals as a convenience
-        const accs = v1Accounts ? JSON.parse(v1Accounts) : {}
-        const seedGoals = [
-          { id:'g-dr-flights', name:'DR Flights', accountId:'dr_flights', targetAmount: 2500 },
-          { id:'g-dr-resort', name:'DR Resort', accountId:'dr_resort', targetAmount: 1200 },
-          { id:'g-dr-car', name:'DR Car', accountId:'dr_car', targetAmount: 700 },
-          { id:'g-dr-exc', name:'DR Excursions', accountId:'dr_excursions', targetAmount: 600 },
-          { id:'g-ski', name:'Ski Fund', accountId:'ski_fund', targetAmount: 2000 },
-        ].map(g=> ({ id:g.id, name:g.name, targetAmount:g.targetAmount, startingBalance: Number(accs[g.accountId]||0), priority:3, accountId: g.accountId as any, allowBorrowFrom: true }))
-        if (!localStorage.getItem('tacp.v2.goals')) localStorage.setItem('tacp.v2.goals', JSON.stringify(seedGoals))
-        localStorage.setItem('tacp.v2.migratedAt', new Date().toISOString())
-      }
-    }catch{}
-  }, [])
+  // Use database-backed state instead of localStorage
+  const { data: accounts, setData: setAccounts, isLoading: accountsLoading } = usePersistedState<AccountsMap>(
+    'accounts', 
+    defaultAccounts
+  )
 
-  const [accounts, setAccounts] = useState<AccountsMap>(()=>{
-    const savedV2 = localStorage.getItem('tacp.v2.accounts')
-    if (savedV2) return JSON.parse(savedV2)
-    const saved = localStorage.getItem('planner_accounts_v2')
-    return saved ? JSON.parse(saved) : defaultAccounts
+  const { data: planned, setData: setPlanned, isLoading: plannedLoading } = usePersistedState<Planned[]>(
+    'planned', 
+    defaultPlanned, 
+    (data) => sanitizePlanned(data), // serialize
+    (data) => sanitizePlanned(data)  // deserialize
+  )
+
+  const { data: oneOffs, setData: setOneOffs, isLoading: oneOffsLoading } = usePersistedState<OneOff[]>(
+    'oneoffs', 
+    []
+  )
+
+  const { data: goals, setData: setGoals, isLoading: goalsLoading } = usePersistedState<any[]>(
+    'goals', 
+    []
+  )
+
+  // UI preferences stored together
+  const { data: uiPrefs, setData: setUiPrefs, isLoading: uiPrefsLoading } = usePersistedState<{
+    showCats: { ai: boolean; tech: boolean; global: boolean }
+    showScens: { bear: boolean; base: boolean; bull: boolean }
+    priorities: { reduceWants: boolean; smoothEOM: boolean; keepETF: boolean }
+  }>('ui_preferences', {
+    showCats: { ai: true, tech: true, global: true },
+    showScens: { bear: false, base: true, bull: true },
+    priorities: { reduceWants: true, smoothEOM: true, keepETF: true }
   })
-  const [planned, setPlanned] = useState<Planned[]>(()=>{
-    const savedV2 = localStorage.getItem('tacp.v2.planned')
-    if (savedV2) try{ return sanitizePlanned(JSON.parse(savedV2)) }catch{}
-    const saved = localStorage.getItem('planner_planned')
-    try{ return sanitizePlanned(saved ? JSON.parse(saved) : defaultPlanned) } catch{ return sanitizePlanned(defaultPlanned) }
-  })
-  const [oneOffs, setOneOffs] = useState<OneOff[]>(()=>{
-    const saved = localStorage.getItem('planner_oneoffs')
-    return saved ? JSON.parse(saved) : []
-  })
+
+  // Sync status for UI feedback
+  const { pendingCount, hasPendingSync } = useSyncStatus()
+  const { migrateFromLocalStorage } = useUserData()
+
+  // Extract UI preferences
+  const showCats = uiPrefs.showCats
+  const setShowCats = (value: any) => setUiPrefs(prev => ({ ...prev, showCats: value }))
+  const showScens = uiPrefs.showScens  
+  const setShowScens = (value: any) => setUiPrefs(prev => ({ ...prev, showScens: value }))
+  const priorities = uiPrefs.priorities
+  const setPriorities = (value: any) => setUiPrefs(prev => ({ ...prev, priorities: value }))
+
+  // Local state for settings (these are handled separately via the config API)
   const [settings, setSettings] = useState<SettingsState>(()=>{
     const saved = localStorage.getItem('planner_settings')
     try{ return ensureSettings(saved ? JSON.parse(saved) : defaultSettings) } catch{ return ensureSettings(defaultSettings) }
-  })
-  const [showCats, setShowCats] = useState(()=>{
-    const saved = localStorage.getItem('planner_showCats')
-    return saved ? JSON.parse(saved) : { ai:true, tech:true, global:true }
-  })
-  const [showScens, setShowScens] = useState(()=>{
-    const saved = localStorage.getItem('planner_showScens')
-    return saved ? JSON.parse(saved) : { bear:false, base:true, bull:true }
-  })
-  const [priorities, setPriorities] = useState<{ reduceWants:boolean; smoothEOM:boolean; keepETF:boolean }>(()=>{
-    const saved = localStorage.getItem('planner_priorities')
-    return saved ? JSON.parse(saved) : { reduceWants: true, smoothEOM: true, keepETF: true }
   })
   const [llmProposals, setLlmProposals] = useState<any[] | null>(null)
   const [llmSummary, setLlmSummary] = useState<string>('')
@@ -192,21 +187,24 @@ export default function Planner(){
   const [chartTab, setChartTab] = useState<'projection'|'balances'|'allocation'>('projection')
   const [editPlanned, setEditPlanned] = useState<Planned|null>(null)
 
-  // goals state (read-only here; editing is on Goals page)
-  const [goals, setGoals] = useState<any[]>(()=>{
-    try{ return JSON.parse(localStorage.getItem('tacp.v2.goals')||'[]') }catch{ return [] }
-  })
-  useEffect(()=>{
-    const id = setInterval(()=>{
-      try{ setGoals(JSON.parse(localStorage.getItem('tacp.v2.goals')||'[]')) }catch{}
-    }, 1500)
-    return ()=> clearInterval(id)
-  }, [])
+  // Migration effect - run once to migrate localStorage data to database
+  useEffect(() => {
+    const performMigration = async () => {
+      try {
+        const migrationKey = 'tacp.v2.migratedToDatabase'
+        if (!localStorage.getItem(migrationKey)) {
+          console.log('Performing one-time migration from localStorage to database...')
+          await migrateFromLocalStorage()
+          localStorage.setItem(migrationKey, new Date().toISOString())
+          console.log('Migration completed successfully')
+        }
+      } catch (error) {
+        console.error('Migration failed:', error)
+      }
+    }
 
-  // persist v2 keys alongside legacy for one session
-  useEffect(()=>{ localStorage.setItem('tacp.v2.accounts', JSON.stringify(accounts)); localStorage.setItem('planner_accounts_v2', JSON.stringify(accounts)) }, [accounts])
-  useEffect(()=>{ localStorage.setItem('tacp.v2.planned', JSON.stringify(sanitizePlanned(planned))); localStorage.setItem('planner_planned', JSON.stringify(sanitizePlanned(planned))) }, [planned])
-  useEffect(()=>{ /* settings set below already targets legacy; mirror to v2 in that effect */ }, [])
+    performMigration()
+  }, [migrateFromLocalStorage])
 
   // derive planned with goals auto-contributions injected
   useEffect(()=>{
@@ -238,11 +236,9 @@ export default function Planner(){
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(()=>{ localStorage.setItem('planner_accounts_v2', JSON.stringify(accounts)) }, [accounts])
-  useEffect(()=>{ localStorage.setItem('planner_planned', JSON.stringify(sanitizePlanned(planned))) }, [planned])
-  useEffect(()=>{ localStorage.setItem('planner_oneoffs', JSON.stringify(oneOffs)) }, [oneOffs])
-  useEffect(()=>{ localStorage.setItem('planner_settings', JSON.stringify(ensureSettings(settings))); localStorage.setItem('tacp.v2.settings', JSON.stringify(ensureSettings(settings))) }, [settings])
+  // Keep balances start in localStorage for now (session-specific)
   useEffect(()=>{ try{ localStorage.setItem('planner_balances_start', balancesStart) }catch{} }, [balancesStart])
+  
   // Persist overdraft settings server-side so they survive devices/sessions
   useEffect(()=>{
     const payload = {
@@ -263,8 +259,6 @@ export default function Planner(){
     }, 300)
     return ()=>{ clearTimeout(t); ctrl.abort() }
   }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
-  useEffect(()=>{ localStorage.setItem('planner_showCats', JSON.stringify(showCats)) }, [showCats])
-  useEffect(()=>{ localStorage.setItem('planner_showScens', JSON.stringify(showScens)) }, [showScens])
 
   const projection = useMemo(()=> simulate(accounts, planned, oneOffs, new Date(balancesStart), new Date(end), settings), [accounts, planned, oneOffs, balancesStart, end, settings])
   
@@ -382,7 +376,22 @@ export default function Planner(){
   return (
     <div className="min-h-screen bg-white text-gray-900 p-4 md:p-6 grid gap-6">
       <div className="sticky top-0 z-10 bg-white/90 backdrop-blur flex flex-col md:flex-row md:items-center md:justify-between gap-3 py-2 border-b">
-        <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-semibold">Cashflow Planner</h1>
+          {/* Loading & Sync Status */}
+          {(accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading) && (
+            <div className="text-sm text-blue-600 flex items-center gap-2">
+              <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+              Loading...
+            </div>
+          )}
+          {hasPendingSync && (
+            <div className="text-xs text-amber-600 flex items-center gap-1" title={`${pendingCount} items pending sync`}>
+              <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></div>
+              Syncing ({pendingCount})
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* KPI bar */}
           <div className="hidden md:flex items-center gap-2 mr-3 text-xs">
@@ -831,7 +840,7 @@ export default function Planner(){
 
                 {panel==='goals' && (
                   <div>
-                    <GoalsEditor goals={goals as any[]} onChange={(next)=>{ try { localStorage.setItem('tacp.v2.goals', JSON.stringify(next)); setGoals(next) } catch {} }} accounts={accounts as any} />
+                    <GoalsEditor goals={goals as any[]} onChange={(next)=>{ setGoals(next) }} accounts={accounts as any} />
                   </div>
                 )}
               </div>

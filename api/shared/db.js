@@ -57,19 +57,33 @@ class Database {
             writable: true,
             value: void 0
         });
+        Object.defineProperty(this, "lastUserDataId", {
+            enumerable: true,
+            configurable: true,
+            writable: true,
+            value: void 0
+        });
         // In Azure Functions, use the TEMP directory for file storage
         this.file = path.resolve(file);
-        this.data = { telemetry: [], suggestions: [], config: {} };
+        this.data = { telemetry: [], suggestions: [], config: {}, userData: [] };
         this.lastId = 0;
+        this.lastUserDataId = 0;
         this.load();
     }
     load() {
         try {
             if (fs.existsSync(this.file)) {
                 const raw = JSON.parse(fs.readFileSync(this.file, 'utf-8'));
-                this.data = raw || this.data;
+                this.data = {
+                    telemetry: raw.telemetry || [],
+                    suggestions: raw.suggestions || [],
+                    config: raw.config || {},
+                    userData: raw.userData || []
+                };
                 const maxId = Math.max(0, ...this.data.telemetry.map(r => r.id || 0), ...this.data.suggestions.map(r => r.id || 0));
                 this.lastId = maxId;
+                const maxUserDataId = Math.max(0, ...this.data.userData.map(r => parseInt(r.id) || 0));
+                this.lastUserDataId = maxUserDataId;
             }
             else {
                 // Initialize with default configuration for first-time setup
@@ -95,9 +109,11 @@ class Database {
                     guardrailFloor: -1200,
                     autoProtectFloor: true
                 }
-            }
+            },
+            userData: []
         };
         this.lastId = 0;
+        this.lastUserDataId = 0;
     }
     save() {
         try {
@@ -109,6 +125,41 @@ class Database {
     }
     nextId() {
         return ++this.lastId;
+    }
+    nextUserDataId() {
+        return ++this.lastUserDataId;
+    }
+    // User data management methods
+    getUserData(userId, dataType) {
+        const entry = this.data.userData
+            .filter(u => u.userId === userId && u.dataType === dataType)
+            .sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())[0];
+        return entry ? entry.data : null;
+    }
+    setUserData(userId, dataType, data) {
+        // Remove existing entries for this user/dataType combination
+        this.data.userData = this.data.userData.filter(u => !(u.userId === userId && u.dataType === dataType));
+        // Add new entry
+        const entry = {
+            id: this.nextUserDataId().toString(),
+            ts: new Date().toISOString(),
+            userId,
+            dataType,
+            data: JSON.parse(JSON.stringify(data)) // Deep copy
+        };
+        this.data.userData.push(entry);
+        this.save();
+    }
+    getAllUserData(userId) {
+        const result = {};
+        const dataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences'];
+        for (const dataType of dataTypes) {
+            const data = this.getUserData(userId, dataType);
+            if (data !== null) {
+                result[dataType] = data;
+            }
+        }
+        return result;
     }
     insertTelemetry(event, payload) {
         const row = {
