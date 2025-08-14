@@ -1137,6 +1137,11 @@ export default function Planner(){
                   const rangeStart = iso(first)
                   const rangeEnd = iso(last)
                   const weeksInMonth = Math.round(last.getDate()/7)
+                  // Progress within the selected month (used for ideal consumption)
+                  const today = new Date()
+                  const isCurrentMonth = today.getFullYear()===y && (today.getMonth()+1)===m
+                  const daysInMonth = last.getDate()
+                  const dayProgress = isCurrentMonth ? Math.min(1, today.getDate()/daysInMonth) : 1
                   // Build map from planned recurring expenses marked as budgetCategory
                   const budgetPlanned = planned.filter(p=> p.active && p.type==='expense' && p.budgetCategory)
                   if (budgetPlanned.length===0 && budgetActuals.length===0) return <div className="text-sm text-gray-500">No budget categories yet. Edit a recurring expense and enable "Include in Budgets".</div>
@@ -1160,22 +1165,38 @@ export default function Planner(){
                     const spent = v.actuals.reduce((s,a)=> s+a.amount, 0)
                     const overspend = Math.max(0, spent - v.planned)
                     const pct = v.planned>0 ? spent / v.planned : 0
-                    return { cat, planned: v.planned, items: v.items, actuals: v.actuals, spent, overspend, pct }
+                    const ideal = v.planned * dayProgress
+                    const idealPct = v.planned>0 ? ideal / v.planned : 0
+                    return { cat, planned: v.planned, items: v.items, actuals: v.actuals, spent, overspend, pct, ideal, idealPct }
                   }).sort((a,b)=> a.cat.localeCompare(b.cat))
                   return (
                     <div className="grid gap-4">
                       {rows.map(r=>{
                         const pct = Math.min(1.3, r.pct)
                         const over = r.spent > r.planned && r.planned>0
+                        const idealLeft = `${Math.min(100, Math.round(r.idealPct*100))}%`
                         return (
                           <div key={r.cat} className="border rounded p-3 space-y-2 bg-white/60">
                             <div className="flex items-center justify-between gap-4">
                               <div className="font-medium flex items-center gap-2">{r.cat}{over && <span className="text-xs text-red-600 font-normal">Over by {fmtEUR(r.overspend)}</span>}</div>
                               <div className={`text-sm ${over? 'text-red-600':'text-gray-700'}`}>{fmtEUR(r.spent)} / {fmtEUR(r.planned)}</div>
                             </div>
-                            <div className="h-2 bg-gray-100 rounded overflow-hidden">
-                              <div className={`h-full ${over? 'bg-red-500':'bg-emerald-500'}`} style={{ width: `${Math.min(100, Math.round(pct*100))}%` }} />
+                            <div className="relative h-3 bg-gray-100 rounded overflow-hidden">
+                              {/* Actual spend fill */}
+                              <div className={`absolute inset-y-0 left-0 ${over? 'bg-red-500':'bg-emerald-500'} transition-all`} style={{ width: `${Math.min(100, Math.round(pct*100))}%` }} />
+                              {/* Ideal consumption marker (only meaningful for current month & non-zero planned) */}
+                              {r.planned>0 && dayProgress>0 && (
+                                <div className="absolute inset-y-0" style={{ left: idealLeft }}>
+                                  <div className="w-0.5 h-full bg-amber-500/80" />
+                                </div>
+                              )}
                             </div>
+                            {isCurrentMonth && r.planned>0 && (
+                              <div className="flex items-center justify-between text-[10px] font-medium text-amber-600">
+                                <span>Ideal by today: {fmtEUR(r.ideal)}</span>
+                                <span className="text-gray-500">Spent: {fmtEUR(r.spent)}</span>
+                              </div>
+                            )}
                             {r.actuals.length>0 && (
                               <div className="text-xs divide-y border rounded bg-white">
                                 {r.actuals.map(a=> (
@@ -1692,30 +1713,30 @@ const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: Account
     setAmount(''); setLabel('')
   }
   return (
-    <div className="flex flex-wrap items-end gap-2 text-xs border rounded p-2 bg-gray-50">
-      <div className="font-medium text-gray-700 mr-2">Add</div>
-      <div>
+    <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-end gap-2 text-xs border rounded p-2 bg-gray-50">
+      <div className="font-medium text-gray-700 col-span-2 sm:col-span-1 sm:mr-2">Add</div>
+      <div className="col-span-1 sm:col-span-auto">
         <label className="block text-[10px] uppercase opacity-60">Amount</label>
-        <input value={amount} onChange={e=> setAmount(e.target.value)} type="number" step="0.01" className="border rounded px-1 py-0.5 w-24" placeholder="0.00" />
+        <input value={amount} onChange={e=> setAmount(e.target.value)} type="number" step="0.01" className="border rounded px-1 py-1 w-full sm:w-24" placeholder="0.00" />
       </div>
-      <div>
+      <div className="col-span-2 sm:col-span-auto sm:w-auto">
         <label className="block text-[10px] uppercase opacity-60">Label</label>
-        <input value={label} onChange={e=> setLabel(e.target.value)} type="text" className="border rounded px-1 py-0.5 w-36" placeholder="Optional" />
+        <input value={label} onChange={e=> setLabel(e.target.value)} type="text" className="border rounded px-1 py-1 w-full sm:w-36" placeholder="Optional" />
       </div>
-      <div>
+      <div className="col-span-1 sm:col-span-auto">
         <label className="block text-[10px] uppercase opacity-60">Date</label>
-        <input value={date} min={monthRange.start} max={monthRange.end} onChange={e=> setDate(e.target.value)} type="date" className="border rounded px-1 py-0.5" />
+        <input value={date} min={monthRange.start} max={monthRange.end} onChange={e=> setDate(e.target.value)} type="date" className="border rounded px-1 py-1 w-full" />
       </div>
-      <div>
+      <div className="col-span-1 sm:col-span-auto">
         <label className="block text-[10px] uppercase opacity-60">Account</label>
-        <select value={account} onChange={e=> setAccount(e.target.value as AccountId)} className="border rounded px-1 py-0.5">
+        <select value={account} onChange={e=> setAccount(e.target.value as AccountId)} className="border rounded px-1 py-1 w-full">
           <option value="personal">Personal</option>
           <option value="shared">Shared</option>
           <option value="invest">Invest</option>
         </select>
       </div>
-      <div className="ml-auto flex gap-2 items-end">
-        <button onClick={submit} className="bg-emerald-600 text-white px-2 py-1 rounded disabled:opacity-40" disabled={!amount}>Add</button>
+      <div className="col-span-2 sm:ml-auto flex gap-2 items-end justify-end">
+        <button onClick={submit} className="bg-emerald-600 text-white px-3 py-1 rounded font-medium disabled:opacity-40 disabled:cursor-not-allowed" disabled={!amount}>Add</button>
       </div>
     </div>
   )
