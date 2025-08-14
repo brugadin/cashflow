@@ -110,7 +110,7 @@ az staticwebapp users list --name cashflow-swa --resource-group mealplan
    fetch('/.auth/me').then(r=>r.json()).then(d=>console.log(d[0].userRoles))
    ```
 
-## Troubleshooting
+### Troubleshooting
 
 ### Common Issues
 - **No OpenAI Key**: AI suggestions fall back to safe heuristic recommendations
@@ -118,10 +118,13 @@ az staticwebapp users list --name cashflow-swa --resource-group mealplan
 - **API Errors**: Functions may have cold start delay (~2-3 seconds)
 - **Build Failures**: Check GitHub Actions logs for Azure Functions deployment status
 
-### Development
+### Development & Debugging Tools
 - **Port Conflicts**: Use different ports or kill existing processes
 - **TypeScript Errors**: Ensure `@azure/functions ^3.5.1` for v3 model compatibility
 - **Function Routing**: Verify `function.json` bindings match expected routes
+- **Risk Detection Debug**: Use `debug-dip-detection.cjs` to verify dip detection logic
+- **Transaction Verification**: Use `test-fixed-dip-logic.cjs` to test edge cases
+- **Balance Analysis**: Debug scripts available for investigating calculation discrepancies
 
 ### Production Monitoring
 - **Health Check**: `curl https://cashflow.brugadin.com/api/health`
@@ -201,8 +204,17 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ---
 
-**Last Updated**: August 14, 2025 (v0.13)  
+**Last Updated**: August 14, 2025 (v0.27)  
 **Production Status**: ✅ Fully Operational  
-**Known Issues**: None
+**Known Issues**: None  
+
+## Recent Updates
+
+### v0.14 - Risk Detection & Dip Analysis Fix (August 14, 2025)
+- **Fixed Critical Dip Detection Logic**: Resolved issue where "Next dip" showed incorrect dates (showing minimum balance date instead of first dip occurrence)
+- **Enhanced Risk Detection**: "Next dip" now properly shows the first date the account balance goes below the guardrail threshold
+- **Improved User Warning**: Users now get early warning of cashflow risks instead of only being alerted at the worst-case scenario
+- **Debug Tooling**: Added comprehensive debug scripts to analyze and verify dip detection algorithms
+- **Mathematical Accuracy**: All balance calculations and risk projections now mathematically verified and consistent with visual graph representations
 
 
