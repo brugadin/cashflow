@@ -448,6 +448,16 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 ### Conscious Spending Classification & Chart (v0.29)
 - [2025-08-14] **CONSCIOUS SPENDING SYSTEM**: Added optional `spendClass` field (`fixed | investments | savings | wants`) to both `Planned` and `OneOff` items plus UI selectors in Add / Edit Recurring dialogs. Simulation (`expandPlanned`) now propagates classification onto generated occurrences so downstream aggregations remain pure. Replaced prior Allocation pie snapshot with a **stacked bar chart** (Fixed / Investments / Savings / Wants) aggregating classified negative cashflows (expenses) over the current filtered date range; Investments & Savings also infer amounts from internal transfer patterns (ETF / travel / ski accounts) to reflect intentional allocation. Planned list now shows compact spendClass badges for quick scanning. Documentation updated (README.md v0.29) and telemetry taxonomy unchanged (future improvement: add dedicated classification interaction events). Provides clearer behavioral insight vs static snapshot, aligning with conscious spending methodology. — v0.29
 
+### Tab Reorder, Date Range Persistence & Load Gating (v0.30)
+- [2025-08-14] **NAVIGATION REORDER**: Main Planner tabs now: `budgets` (default) → `goals` → `planned` → `editor` (settings). Improves first‑time focus on budgeting & classification before deep planning.
+- **PERSISTED DATE RANGE**: Added new `date_range` dataset (start/end) to unified userdata persistence layer. Previously transient; now survives reload & multi-device usage. Stored under `/api/userdata/date_range` via existing hook `usePersistedState('date_range', ...)`.
+- **TELEMETRY**: Added `date_range_changed` event (fires only after full initial load). Ensures analytics capture user driven window adjustments while avoiding initialization spam.
+- **INITIAL LOAD GATING IMPROVEMENT**: Status / loading logic updated so telemetry + UI dependent effects wait for `date_range` alongside `accounts`, `planned`, `oneoffs`, `goals`, `ui_preferences`. Prevents race conditions & flicker when restoring persisted view window.
+- **STATUS COMPONENT CHANGES**: `StatusNotifier` / loading indicator extended with `dateRangeLoading / dateRangeOffline / dateRangeError` flags (mirrors other datasets) for consistent progress computation.
+- **DEFAULT TAB CHANGE**: `mainTab` fallback now `budgets`; adjust any automated tests or scripts expecting previous default (`planned`).
+- **DOC UPDATES**: README & Agent Guide updated; ensure future agents list `date_range` when modifying persistence or migrations.
+- **ACTION ITEMS FOR FUTURE AGENTS**: (1) Consider adding quick preset chips (3/6/12m) now that date range is persisted; (2) Potential telemetry for preset vs manual selection; (3) Monitor classification + budgets adoption after navigation reorder.
+
 ### API Endpoint Status
 1. `/api/health` - ✅ Anonymous, returns {ok: true, ts: timestamp}
 2. `/api/config/{key}` - ✅ **NOW ANONYMOUS** - Configuration management with database persistence
@@ -457,14 +467,15 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
 7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
 
-### Current Production Status (v0.27)
+### Current Production Status (v0.30)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
 - ✅ **Authentication**: **TEMPORARILY DISABLED** - All routes allow anonymous access for testing
 - ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence
 - ✅ **Recurring Transactions**: All types (weekly, monthly) calculating correctly from planned start dates
 - ✅ **Balance Projections**: Frontend view window displays all transactions properly 
 - ✅ **Risk Detection**: "Next dip" now shows first occurrence dates instead of minimum balance dates for early warning
-- ✅ **Budget Tracking**: Monthly budget categories with progress indicators and overspend alerts
+- ✅ **Budget Tracking**: Monthly budget categories with progress indicators and overspend alerts (Budgets now default tab)
+- ✅ **Date Range Persistence**: View filter window (start/end) persisted in userdata; included in loading gating
 - ✅ **Database**: Persistent storage with comprehensive user data support
 - ⚠️ **Data Persistence Note**: Database uses local file system - may reset on deployments
 - ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks

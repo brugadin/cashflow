@@ -204,11 +204,19 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ---
 
-**Last Updated**: August 14, 2025 (v0.27)  
+**Last Updated**: August 14, 2025 (v0.30)  
 **Production Status**: ✅ Fully Operational  
 **Known Issues**: None  
 
 ## Recent Updates
+
+### v0.30 - Tab Order Reorder & Date Range Persistence (August 14, 2025)
+- Reordered main Planner navigation: Budgets (new default) → Goals → Planned → Settings (Editor) for more natural budgeting-first workflow
+- Added persisted date range filter (`date_range`) stored in database (was in-memory); survives reloads & multi-device sessions
+- Introduced new telemetry event `date_range_changed` (emitted only after initial full data load to avoid noise)
+- Extended initial load gating & loading indicator to include date range dataset; prevents premature telemetry and UI flashes
+- Updated Status/Loading components to treat date range alongside accounts / planned / oneoffs / goals / ui_preferences
+- Documentation & agent guide updated to reflect new default tab and persistence change
 
 ### v0.29 - Conscious Spending Classification & Chart (August 14, 2025)
 - Added conscious spending classes for recurring expenses: fixed / investments / savings / wants

@@ -222,9 +222,11 @@ export default function Planner(){
   const [panel, setPanel] = useState<'safety'|'balances'|'oneoff'|'recurring'|'settings'>('safety')
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
+  // Reordered main tabs: Budgets → Goals → Planned → Editor (per request)
   const [mainTab, setMainTab] = useState<'planned'|'budgets'|'goals'|'editor'>(()=>{
     const t = sessionStorage.getItem('planner.initialTab') as any
-    return t === 'editor' ? 'editor' : t==='budgets' ? 'budgets' : t==='goals' ? 'goals' : 'planned'
+    // Default now Budgets if no stored preference
+    return t==='editor' ? 'editor' : t==='planned' ? 'planned' : t==='goals' ? 'goals' : 'budgets'
   })
   const [budgetMonth, setBudgetMonth] = useState<string>(()=>{
     const d = new Date(); return d.toISOString().slice(0,7)
@@ -809,9 +811,9 @@ export default function Planner(){
           <CardContent className="p-4 space-y-3">
             {/* Main tabs */}
             <div className="flex items-center gap-1 overflow-x-auto pb-1">
-        {(['planned','budgets','goals','editor'] as const).map(t => (
+        {(['budgets','goals','planned','editor'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
-          {t==='planned'?'Planned':t==='budgets'?'Budgets':t==='goals'?'Goals':'Editor'}
+          {t==='budgets'?'Budgets':t==='goals'?'Goals':t==='planned'?'Planned':'Editor'}
                 </Button>
               ))}
             </div>
