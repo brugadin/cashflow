@@ -1262,12 +1262,17 @@ export default function Planner(){
             {/* GOALS TAB */}
             {mainTab==='goals' && (
               <div className="space-y-6">
-                <div className="space-y-3">
-                  <h3 className="font-semibold">Goals Overview</h3>
-                  <div className="text-xs text-gray-600 max-w-prose">Track progress toward each savings goal. Bars show projected balance by the selected end date or goal target date (if earlier). ETA uses current auto‑contribution cadence.</div>
-                  <div className="space-y-2">
+                <div className="space-y-4">
+                  <div className="flex items-baseline gap-4 flex-wrap">
+                    <h3 className="font-semibold text-base">Goals Overview</h3>
+                    {goals.length>0 && (
+                      <div className="text-[11px] text-gray-500 tracking-wide uppercase">{goals.length} goal{goals.length>1?'s':''}</div>
+                    )}
+                  </div>
+                  <div className="text-xs text-gray-600 max-w-prose">Track progress toward each savings goal. Bars show projected balance by the selected end date or goal target date (whichever is earlier). ETA uses current auto‑contribution cadence.</div>
+                  <div className="space-y-3">
                     {goals.length===0 && <div className="text-sm text-gray-500">No goals yet. Use Add goal below.</div>}
-                    {goals.map((g:any)=>{
+                    {goals.map((g:any, idx:number)=>{
                       const safeTarget = Number(g.targetAmount||0)
                       const hasTarget = safeTarget > 0
                       const evalISO = (g.targetDate && new Date(g.targetDate) < new Date(end)) ? g.targetDate : end
@@ -1276,16 +1281,33 @@ export default function Planner(){
                       const predicted = Number(dayNear?.[g.accountId] ?? (accounts[g.accountId]||g.startingBalance||0))
                       const pctNum = hasTarget ? Math.min(100, Math.max(0, Math.round((predicted/Math.max(1, safeTarget))*100))) : 0
                       const pct = `${pctNum}%`
-                      const barColor = hasTarget && predicted >= safeTarget && g.targetDate && (new Date(g.targetDate) <= new Date(end)) ? 'bg-emerald-600' : 'bg-blue-600'
+                      // color scale tiers
+                      const reached = hasTarget && predicted >= safeTarget
+                      const tierColor = reached ? 'bg-emerald-600' : pctNum >= 75 ? 'bg-emerald-500' : pctNum >= 50 ? 'bg-blue-600' : pctNum >= 25 ? 'bg-amber-500' : 'bg-gray-300'
                       const eta = (()=>{ try{ return goalEstimateEta(g, start, accounts) }catch{return null} })()
-                      const rightText = g.targetDate ? `By ${evalISO}: ${pct}` : (eta ? `ETA ${eta}` : '')
+                      const rightPrimary = hasTarget ? `${fmtEUR(predicted)} / ${fmtEUR(safeTarget)}` : fmtEUR(predicted)
+                      const rightSecondary = reached ? 'Target reached' : (g.targetDate ? `By ${evalISO}` : (eta ? `ETA ${eta}` : ''))
+                      // removed status chip (reached/on track) per request; keeping internal reached logic for color only
                       return (
-                        <div key={g.id} className="text-xs flex items-center gap-3">
-                          <div className="w-32 sm:w-40 truncate font-medium" title={g.name}>{g.name}</div>
-                          <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden" title={`${pct} (${fmtEUR(predicted)} of ${fmtEUR(safeTarget)})`}>
-                            <div className={`h-full ${barColor} transition-all`} style={{ width: pct }} />
+                        <div key={g.id} className="rounded-md border border-gray-200/70 bg-white/50 backdrop-blur-sm shadow-sm px-3 py-2 transition hover:border-gray-300">
+                          <div className="flex items-start justify-between gap-4 mb-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="font-medium text-sm truncate max-w-[14rem]" title={g.name}>{idx+1}. {g.name}</div>
+                              {hasTarget && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 tracking-wide">{pct}</span>}
+                            </div>
+                            <div className="text-[11px] leading-snug text-right text-gray-500">
+                              <div className="font-medium tabular-nums text-gray-700">{rightPrimary}</div>
+                              {/* removed 'Target reached' wording; keep only date/ETA */}
+                              {rightSecondary && <div className="opacity-70">{rightSecondary === 'Target reached' ? '' : rightSecondary}</div>}
+                            </div>
                           </div>
-                          <div className="w-40 text-right text-gray-600 truncate" title={rightText}>{rightText}</div>
+                          <div className="h-3 relative bg-gray-100 rounded-full overflow-hidden" title={hasTarget?`${pct} (${fmtEUR(predicted)} of ${fmtEUR(safeTarget)})`:fmtEUR(predicted)}>
+                            <div className={`absolute left-0 top-0 h-full ${tierColor} transition-all`} style={{ width: pct }} />
+                            {/* subtle grid tick markers at 25/50/75 if target */}
+                            {hasTarget && [25,50,75].map(t=> (
+                              <div key={t} className="absolute top-0 bottom-0 w-px bg-white/50" style={{ left: t+'%' }} />
+                            ))}
+                          </div>
                         </div>
                       )
                     })}
