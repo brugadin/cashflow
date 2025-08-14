@@ -37,14 +37,22 @@ export function usePersistedState<T>(
         setError(null)
         
         const serverData = await dataSync.get(dataType)
-        
+
         if (mounted) {
           if (serverData !== null) {
             const parsedData = deserialize ? deserialize(serverData) : serverData
             setDataState(parsedData)
             setIsOffline(false)
           } else {
+            // No existing persisted value – initialize by persisting the provided default.
+            // This prevents repeated null->default cycles that can cause UI flicker when
+            // the loader treats the dataset as still "uninitialized" each mount.
             setDataState(defaultValue)
+            try {
+              const serialized = serialize ? serialize(defaultValue) : (defaultValue as any)
+              // Fire & forget; underlying DataSync will queue and PUT shortly.
+              dataSync.set(dataType, serialized)
+            } catch { /* ignore */ }
           }
         }
       } catch (err) {

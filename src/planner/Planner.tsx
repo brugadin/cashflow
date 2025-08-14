@@ -60,9 +60,13 @@ const PIE_COLORS: Record<string, string> = {
 
 export default function Planner(){
   // Persisted simulation filter window (cross-device)
+  // Stable memoized default to avoid re-instantiating the object each render (prevents
+  // the persistence hook effect from re-running unnecessarily and causing flicker when
+  // backend initially returns null).
+  const dateRangeDefault = React.useMemo(()=> ({ start: iso(startDefault), end: iso(endDefault) }), [])
   const { data: dateRange, setData: setDateRange, isLoading: dateRangeLoading, error: dateRangeError, isOffline: dateRangeOffline } = usePersistedState<{ start:string; end:string }>(
     'date_range',
-    { start: iso(startDefault), end: iso(endDefault) }
+    dateRangeDefault
   )
   const start = dateRange.start || iso(startDefault)
   const end = dateRange.end || iso(endDefault)

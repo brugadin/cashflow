@@ -467,7 +467,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
 7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
 
-### Current Production Status (v0.30)
+### Current Production Status (v0.31)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
 - ✅ **Authentication**: **TEMPORARILY DISABLED** - All routes allow anonymous access for testing
 - ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence
@@ -475,7 +475,8 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - ✅ **Balance Projections**: Frontend view window displays all transactions properly 
 - ✅ **Risk Detection**: "Next dip" now shows first occurrence dates instead of minimum balance dates for early warning
 - ✅ **Budget Tracking**: Monthly budget categories with progress indicators and overspend alerts (Budgets now default tab)
-- ✅ **Date Range Persistence**: View filter window (start/end) persisted in userdata; included in loading gating
+- ✅ **Date Range Persistence**: View filter window (start/end) persisted in userdata; included in loading gating (now self-initializes if missing)
+- ✅ **Date Range Flicker Fix (v0.31)**: Default auto-saved on first load when null; memoized default prevents re-fetch loops
 - ✅ **Database**: Persistent storage with comprehensive user data support
 - ⚠️ **Data Persistence Note**: Database uses local file system - may reset on deployments
 - ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks

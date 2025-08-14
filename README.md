@@ -204,13 +204,18 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ---
 
-**Last Updated**: August 14, 2025 (v0.30)  
+**Last Updated**: August 14, 2025 (v0.31)  
 **Production Status**: ✅ Fully Operational  
 **Known Issues**: None  
 
 ## Recent Updates
 
 ### v0.30 - Tab Order Reorder & Date Range Persistence (August 14, 2025)
+### v0.31 - Date Range Null Initialization Fix (August 14, 2025)
+- Fixed production flicker/infinite loading when `/api/userdata/date_range` returned null (no existing record)
+- Memoized default date range object to maintain stable reference
+- Auto-persist default date range to server on first load when missing (prevents repeated null cycles)
+- Result: smooth initial load, single GET + queued PUT, clean telemetry gating
 - Reordered main Planner navigation: Budgets (new default) → Goals → Planned → Settings (Editor) for more natural budgeting-first workflow
 - Added persisted date range filter (`date_range`) stored in database (was in-memory); survives reloads & multi-device sessions
 - Introduced new telemetry event `date_range_changed` (emitted only after initial full data load to avoid noise)
