@@ -265,7 +265,7 @@ export default function Planner(){
   }
 
   // UI simplification states
-  const [panel, setPanel] = useState<'balances'|'recurring'|'settings'>('balances') // 'recurring' label now shown as Planned inside Editor
+  const [panel, setPanel] = useState<'balances'|'settings'>('balances') // Planned sub-tab removed (handled by main Planned tab)
   const [showAddPlannedInline, setShowAddPlannedInline] = useState(false)
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
@@ -921,9 +921,9 @@ export default function Planner(){
               <div className="space-y-3">
                 <h3 className="font-semibold">Editor</h3>
                 <div className="flex flex-wrap gap-1 sm:gap-2 text-sm">
-          {(['balances','recurring','settings'] as const).map(p => (
+                  {(['balances','settings'] as const).map(p => (
                     <Button key={p} size="sm" variant={panel===p?'secondary':'outline'} onClick={()=>{ setPanel(p); sendTelemetry({ event:'editor_panel_changed', panel:p }) }} className="flex-shrink-0 text-xs sm:text-sm">
-            {p==='balances'?'Accounts':p==='recurring'?'Planned':'Settings'}
+                      {p==='balances'?'Accounts':'Settings'}
                     </Button>
                   ))}
                 </div>
@@ -1019,20 +1019,7 @@ export default function Planner(){
                   />
                 )}
 
-                {panel==='recurring' && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-semibold text-sm">Planned items</h4>
-                      <Button size="sm" onClick={()=> setShowAddPlannedInline(s=>!s)} variant={showAddPlannedInline? 'secondary':'outline'}>{showAddPlannedInline? 'Close form':'Add planned'}</Button>
-                    </div>
-                    {showAddPlannedInline && (
-                      <div className="border rounded p-3 bg-white/70">
-                        <AddPlannedForm onAdd={(p)=> { addPlanned(p); setShowAddPlannedInline(false) }} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} />
-                      </div>
-                    )}
-                    <div className="text-xs text-gray-600">Use the main Planned tab for bulk management & editing; this quick add lets you insert new recurring or one‑off items while reviewing accounts.</div>
-                  </div>
-                )}
+                {/* Removed Planned quick-add sub-tab; all planned management lives in main Planned tab */}
 
                 {/* Goals editor moved to its own main tab (v0.28) */}
               </div>
@@ -1300,7 +1287,7 @@ export default function Planner(){
                 </div>
                 <div className="space-y-3">
                   <h3 className="font-semibold">Edit Goals</h3>
-                  <GoalsEditor goals={goals as any[]} onChange={(next)=>{ setGoals(next) }} accounts={accounts as any} />
+                  <GoalsEditor goals={goals as any[]} onChange={(next)=>{ setGoals(next) }} accounts={accounts as any} dynamicAccounts={dynamicAccounts} />
                 </div>
               </div>
             )}
@@ -1348,26 +1335,24 @@ type EditableGoal = {
   id: string
   name: string
   accountId: string
-  startingBalance: number
   targetAmount: number
   targetDate?: string
-  priority: 1|2|3|4|5
-  autoContribution?: { amount: number; cadence: 'weekly'|'monthly'; day: number|'LBD' }
-  allowBorrowFrom: boolean
-  borrowLimitPct?: number
 }
 
-function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onChange: (g: EditableGoal[])=>void; accounts: Record<string, number> }){
-  const [list, setList] = useState<EditableGoal[]>(()=> JSON.parse(JSON.stringify(goals||[])))
-  // Stable key to detect goal list changes
-  const goalsKey = useMemo(() => JSON.stringify(goals||[]), [goals])
-  useEffect(()=>{ 
-    setList(JSON.parse(JSON.stringify(goals||[]))) 
-  }, [goalsKey])
-  const update = (id: string, patch: Partial<EditableGoal>) => setList(curr=> curr.map(g=> g.id===id ? { ...g, ...patch } : g))
-  const remove = (id: string) => setList(curr=> curr.filter(g=> g.id!==id))
-  const add = () => setList(curr=> [...curr, { id: 'g-'+Date.now(), name: 'New Goal', accountId: 'dr_flights', startingBalance: 0, targetAmount: 1000, priority: 3, allowBorrowFrom: true, autoContribution: { amount: 0, cadence: 'monthly', day: 27 } }])
-  const save = () => { onChange(list) }
+function GoalsEditor({ goals, onChange, accounts, dynamicAccounts }:{ goals: EditableGoal[]; onChange: (g: EditableGoal[])=>void; accounts: Record<string, number>; dynamicAccounts: string[] }){
+  const update = (id: string, patch: Partial<EditableGoal>) => {
+    const updated = goals.map(g=> g.id===id ? { ...g, ...patch } : g)
+    onChange(updated)
+  }
+  const remove = (id: string) => {
+    const updated = goals.filter(g=> g.id!==id)
+    onChange(updated)
+  }
+  const add = () => {
+    const newGoal = { id: 'g-'+Date.now(), name: 'New Goal', accountId: 'dr_flights', targetAmount: 1000 }
+    const updated = [...goals, newGoal]
+    onChange(updated)
+  }
 
   return (
     <div className="grid gap-3">
@@ -1375,13 +1360,12 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
         <div className="font-semibold">Goals</div>
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={add}>Add goal</Button>
-          <Button size="sm" onClick={save}>Save changes</Button>
         </div>
       </div>
-      {list.length===0 && <div className="text-sm text-gray-500">No goals yet. Click Add goal to create one.</div>}
+      {goals.length===0 && <div className="text-sm text-gray-500">No goals yet. Click Add goal to create one.</div>}
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {list.map((g)=>{
-          const bal = typeof accounts[g.accountId]==='number' ? accounts[g.accountId] : g.startingBalance
+        {goals.map((g)=>{
+          const bal = typeof accounts[g.accountId]==='number' ? accounts[g.accountId] : 0
           return (
             <Card key={g.id} className="rounded-2xl shadow-sm">
               <CardContent className="p-4 grid gap-3">
@@ -1398,15 +1382,9 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
                   </div>
                   <div>
                     <Label>Account</Label>
-          <Input className="w-full" value={g.accountId} onChange={e=> update(g.id, { accountId: e.target.value })} />
-                  </div>
-                  <div>
-                    <Label>Starting balance</Label>
-          <Input className="w-full" type="number" value={g.startingBalance} onChange={e=> update(g.id, { startingBalance: Number(e.target.value)||0 })} />
-                  </div>
-                  <div>
-                    <Label>Priority (1-5)</Label>
-          <Input className="w-full" type="number" value={g.priority} onChange={e=> update(g.id, { priority: Math.min(5, Math.max(1, Number(e.target.value)||3)) as any })} />
+                    <Select value={g.accountId} onValueChange={(v:any)=> update(g.id, { accountId: v })}>
+                      {dynamicAccounts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                    </Select>
                   </div>
                 </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-end">
@@ -1417,40 +1395,6 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
                   <div>
                     <Label>Target date (optional)</Label>
           <Input className="w-full" type="date" value={g.targetDate||''} onChange={e=> update(g.id, { targetDate: e.target.value||undefined })} />
-                  </div>
-                </div>
-                <div>
-                  <div className="font-medium text-sm">Auto‑contribution</div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
-                    <div>
-                      <Label>Amount</Label>
-            <Input className="w-full" type="number" value={g.autoContribution?.amount||0} onChange={e=> update(g.id, { autoContribution: { ...(g.autoContribution||{ cadence:'monthly', day:27, amount:0 }), amount: Number(e.target.value)||0 } })} />
-                    </div>
-                    <div>
-                      <Label>Cadence</Label>
-                      <Select value={g.autoContribution?.cadence||'monthly'} onValueChange={(v:any)=> update(g.id, { autoContribution: { ...(g.autoContribution||{ amount:0, day:27 }), cadence: v } })}>
-                        <SelectItem value="monthly">monthly</SelectItem>
-                        <SelectItem value="weekly">weekly</SelectItem>
-                      </Select>
-                    </div>
-                    <div>
-                      <Label>Day</Label>
-            <Input className="w-full" value={String(g.autoContribution?.day ?? 27)} onChange={e=>{
-                        const val = e.target.value
-                        const day: any = val==='LBD' ? 'LBD' : Number(val)||27
-                        update(g.id, { autoContribution: { ...(g.autoContribution||{ amount:0, cadence:'monthly' }), day } })
-                      }} />
-                    </div>
-                  </div>
-                </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
-                  <div className="col-span-2 flex items-center gap-2">
-                    <Label className="mr-2">Allow borrow from this goal</Label>
-                    <Button size="sm" variant={g.allowBorrowFrom?'secondary':'outline'} onClick={()=> update(g.id, { allowBorrowFrom: !g.allowBorrowFrom })}>{g.allowBorrowFrom? 'On':'Off'}</Button>
-                  </div>
-                  <div>
-                    <Label>Borrow cap (%)</Label>
-          <Input className="w-full" type="number" value={Math.round((g.borrowLimitPct ?? 0.3)*100)} onChange={e=> update(g.id, { borrowLimitPct: Math.max(0, Math.min(100, Number(e.target.value)||30))/100 })} />
                   </div>
                 </div>
                 <div className="text-xs text-gray-500">Live balance: {fmtEUR(bal)} · Editing here updates Goals instantly.</div>
@@ -1886,88 +1830,80 @@ function BalancesManagementPanel({
     return a.localeCompare(b)
   })
 
+  const totalBalanceEUR = useMemo(() => Object.values(accounts).reduce((a, b) => a + (Number(b) || 0), 0), [accounts])
+
   return (
     <div className="space-y-4">
-      <div className="flex items-end gap-2">
-        <div>
-          <Label>Balances as of</Label>
-          <Input type="date" value={balancesStart} onChange={e => onUpdateBalancesStart(e.target.value)} />
+      {/* Header / controls */}
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Balances as of</label>
+          <input type="date" value={balancesStart} onChange={e => onUpdateBalancesStart(e.target.value)} className="border rounded px-2 py-1 text-sm" />
         </div>
-        <Button 
-          variant="outline" 
-          size="sm"
-          onClick={() => setShowAddForm(!showAddForm)}
-        >
-          + Add Account
-        </Button>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Total</label>
+          {/* Styled like an input, but read-only & not focusable to avoid implying manual edit */}
+          <Input
+            readOnly
+            tabIndex={-1}
+            aria-readonly="true"
+            value={totalBalanceEUR.toLocaleString(undefined,{style:'currency',currency:'EUR'})}
+            className="text-sm font-semibold tabular-nums pointer-events-none bg-gray-50"
+          />
+        </div>
+        <div className="ml-auto flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => setShowAddForm(s=>!s)}>{showAddForm? 'Cancel':'Add Account'}</Button>
+        </div>
+        {showAddForm && (
+          <div className="basis-full bg-blue-50 border border-blue-200 rounded-md p-3 flex flex-wrap items-end gap-3">
+            <div className="flex flex-col gap-1 grow min-w-[160px]">
+              <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Account name</label>
+              <Input placeholder="e.g. Trip Fund" value={newAccountName} onChange={e=> setNewAccountName(e.target.value)} onKeyDown={e=> e.key==='Enter' && handleAddAccount()} />
+            </div>
+            <div className="flex flex-col gap-1 w-[140px]">
+              <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Starting balance</label>
+              <Input type="number" value={newAccountBalance} onChange={e=> setNewAccountBalance(Number(e.target.value)||0)} onKeyDown={e=> e.key==='Enter' && handleAddAccount()} />
+            </div>
+            <div className="pt-4 flex gap-2">
+              <Button size="sm" disabled={!newAccountName.trim()} onClick={handleAddAccount}>Add</Button>
+              <Button size="sm" variant="outline" onClick={()=> { setShowAddForm(false); setNewAccountName(''); }}>Close</Button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {showAddForm && (
-        <Card className="p-4 bg-blue-50 border-blue-200">
-          <div className="flex gap-2 items-end">
-            <div className="flex-1">
-              <Label>Account Name</Label>
-              <Input
-                placeholder="e.g., vacation_fund"
-                value={newAccountName}
-                onChange={e => setNewAccountName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleAddAccount()}
-              />
-            </div>
-            <div>
-              <Label>Starting Balance</Label>
-              <Input
-                type="number"
-                value={newAccountBalance}
-                onChange={e => setNewAccountBalance(Number(e.target.value) || 0)}
-                onKeyDown={e => e.key === 'Enter' && handleAddAccount()}
-              />
-            </div>
-            <Button onClick={handleAddAccount} size="sm">
-              Add
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setShowAddForm(false)}>
-              Cancel
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* Accounts grid */}
+      <div className="grid gap-2 sm:gap-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
         {sortedAccountEntries.map(([accountId, balance]) => {
           const isCore = isCoreRequiredAccount(accountId)
           const displayName = accountId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
-          
           return (
-            <Card key={accountId} className={isCore ? "border-blue-200 bg-blue-50" : ""}>
-              <CardContent className="p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <Label className="font-medium flex items-center gap-2">
-                    {displayName}
-                    {isCore && <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded">Required</span>}
-                  </Label>
-                  {!isCore && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => onRemoveAccount(accountId)}
-                      className="text-red-600 hover:text-red-800 hover:bg-red-50 p-1 h-6 w-6"
-                    >
-                      ×
-                    </Button>
-                  )}
-                </div>
+            <div key={accountId} className={`group relative rounded-md border bg-white/60 backdrop-blur-sm px-3 py-2 flex flex-col gap-1 shadow-sm ${isCore? 'border-blue-200':'border-gray-200 hover:border-gray-300'}`}>
+              <div className="flex items-center gap-2">
+                <div className="font-medium text-sm truncate" title={displayName}>{displayName}</div>
+                {isCore && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 tracking-wide">Required</span>}
+                {!isCore && (
+                  <button
+                    onClick={()=> onRemoveAccount(accountId)}
+                    className="ml-auto text-[11px] text-red-500 opacity-0 group-hover:opacity-100 transition px-1 py-0.5 rounded hover:bg-red-50"
+                    aria-label={`Remove ${displayName}`}
+                  >×</button>
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Balance</label>
                 <Input
                   type="number"
                   value={balance}
-                  onChange={e => onUpdateBalance(accountId, Number(e.target.value) || 0)}
-                  className="w-full"
+                  onChange={e=> onUpdateBalance(accountId, Number(e.target.value)||0)}
+                  className="w-full tabular-nums"
                 />
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           )
         })}
       </div>
+      <div className="text-[11px] text-gray-500 pt-1">Edit balances inline; required accounts cannot be removed. Totals update instantly.</div>
     </div>
   )
 }
