@@ -17,7 +17,8 @@ export function classifyPlanned(pl: Planned) {
 }
 
 export function applyStaggerDate(d: Date, p: Planned, settings: SettingsState) {
-  if (!settings.stagger) return d
+  // Stagger feature permanently disabled
+  return d
   const { isETF, isTravel, isWants } = classifyPlanned(p)
   const mm = d.getMonth()
   const yy = d.getFullYear()
@@ -210,6 +211,8 @@ export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: One
       i++
     }
     // Auto-protect: if personal falls below overdraft, top-up from shared when enabled
+    // Auto-protect overdraft feature permanently disabled
+    /*
     if (settings.autoProtectFloor && balances.personal < settings.overdraftLimit) {
       const needed = settings.overdraftLimit - balances.personal + 100 // small buffer
       const canMove = Math.max(0, Math.min(needed, balances.shared))
@@ -218,6 +221,7 @@ export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: One
         balances.personal += canMove
       }
     }
+    */
     days.push({ date: dayIso, ...balances })
     cursor = addDays(cursor, 1)
   }

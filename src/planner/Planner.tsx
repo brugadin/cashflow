@@ -353,7 +353,6 @@ export default function Planner(){
     const payload = {
       overdraftLimit: settings.overdraftLimit,
       guardrailFloor: settings.guardrailFloor,
-      autoProtectFloor: settings.autoProtectFloor,
     }
     const ctrl = new AbortController()
     const t = setTimeout(()=>{
@@ -367,7 +366,7 @@ export default function Planner(){
       }catch{}
     }, 300)
     return ()=>{ clearTimeout(t); ctrl.abort() }
-  }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
+  }, [settings.overdraftLimit, settings.guardrailFloor])
 
   // Budget integration is now handled directly in simulation via expandPlanned
   // This replaces the previous overspend synthetic one-offs approach
@@ -940,15 +939,7 @@ export default function Planner(){
                         <Label>Guardrail floor</Label>
                         <Input type="number" value={settings.guardrailFloor} onChange={e=>setSettings(s=>ensureSettings({...s, guardrailFloor: Number(e.target.value)}))} />
                       </div>
-                      <div className="col-span-2">
-                        <Label className="mr-2" title="Automatically moves funds from Shared to Personal to avoid crossing overdraft during the projection">Auto‑protect overdraft</Label>
-                        <Button size="sm" variant={settings.autoProtectFloor?'secondary':'outline'} onClick={()=>setSettings(s=>ensureSettings({...s, autoProtectFloor: !s.autoProtectFloor}))}>{settings.autoProtectFloor?'On':'Off'}</Button>
-                      </div>
-                      <div className="col-span-2">
-                        <Label className="mr-2" title="Spreads recurring debits across different days to reduce end‑of‑month clustering">Stagger post‑salary debits</Label>
-                        <Button size="sm" variant={settings.stagger?'secondary':'outline'} onClick={()=>setSettings(s=>ensureSettings({...s, stagger: !s.stagger}))}>{settings.stagger?'On':'Off'}</Button>
-                        <div className="text-xs text-gray-500 mt-1">Helps avoid many expenses landing on the same day right after income.</div>
-                      </div>
+
                     </div>
                     <details className="mt-3">
                       <summary className="cursor-pointer font-semibold">Advanced: portfolio & visibility</summary>
@@ -1097,12 +1088,12 @@ export default function Planner(){
             {mainTab==='budgets' && (
               <div className="space-y-4">
                 <h3 className="font-semibold">Budgets</h3>
+                <div className="text-xs text-gray-600 max-w-prose">Enter actual expenses per category. The simulation automatically reduces planned recurring expenses by the amounts you enter. All entered expenses also appear as discrete transactions on their specific dates in the projection.</div>
                 <div className="flex flex-wrap gap-3 items-end">
                   <div>
                     <Label>Month</Label>
                     <Input type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
                   </div>
-                  <div className="text-xs text-gray-600 max-w-sm">Enter actual expenses per category. The simulation automatically reduces planned recurring expenses by the amounts you enter. All entered expenses also appear as discrete transactions on their specific dates in the projection.</div>
                 </div>
                 {(()=>{
                   const ym = budgetMonth
@@ -1355,49 +1346,52 @@ function GoalsEditor({ goals, onChange, accounts, dynamicAccounts }:{ goals: Edi
   }
 
   return (
-    <div className="grid gap-3">
-      <div className="flex items-center justify-between">
-        <div className="font-semibold">Goals</div>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={add}>Add goal</Button>
-        </div>
+    <div className="grid gap-4">
+      {/* Header */}
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="font-semibold tracking-wide text-sm">Goals <span className="opacity-60 font-normal">({goals.length})</span></div>
+        <Button size="sm" variant="outline" onClick={add}>Add goal</Button>
       </div>
-      {goals.length===0 && <div className="text-sm text-gray-500">No goals yet. Click Add goal to create one.</div>}
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {goals.map((g)=>{
+      {goals.length===0 && (
+        <div className="text-sm text-gray-500 bg-gray-50 border border-dashed rounded p-4">
+          No goals yet. Click <span className="font-medium">Add goal</span> to create your first savings target.
+        </div>
+      )}
+      <div className="grid gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-2">
+        {goals.map(g => {
           const bal = typeof accounts[g.accountId]==='number' ? accounts[g.accountId] : 0
+          const pct = g.targetAmount > 0 ? Math.min(100, (bal / g.targetAmount) * 100) : 0
           return (
-            <Card key={g.id} className="rounded-2xl shadow-sm">
-              <CardContent className="p-4 grid gap-3">
-                <div className="flex items-center justify-between">
-                  <div className="font-medium">{g.name || 'Goal'}</div>
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={()=> remove(g.id)}>Remove</Button>
-                  </div>
+            <Card key={g.id} className="rounded-xl shadow-sm border-gray-200 bg-white/70 backdrop-blur-sm">
+              <CardContent className="p-4 space-y-3">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={()=> remove(g.id)}
+                    className="text-[11px] px-2 py-1 rounded border bg-white hover:bg-gray-50"
+                  >Remove</button>
                 </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-end">
-                  <div>
-                    <Label>Name</Label>
-          <Input className="w-full" value={g.name} onChange={e=> update(g.id, { name: e.target.value })} />
+                {/* Unified grid for aligned fields */}
+                <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="flex flex-col gap-1 sm:col-span-2 lg:col-span-1">
+                    <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Name</label>
+                    <Input value={g.name} onChange={e=> update(g.id, { name: e.target.value })} />
                   </div>
-                  <div>
-                    <Label>Account</Label>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Account</label>
                     <Select value={g.accountId} onValueChange={(v:any)=> update(g.id, { accountId: v })}>
                       {dynamicAccounts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
                     </Select>
                   </div>
-                </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-end">
-                  <div>
-                    <Label>Target amount</Label>
-          <Input className="w-full" type="number" value={g.targetAmount} onChange={e=> update(g.id, { targetAmount: Number(e.target.value)||0 })} />
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Target amount</label>
+                    <Input type="number" value={g.targetAmount} onChange={e=> update(g.id, { targetAmount: Number(e.target.value)||0 })} />
                   </div>
-                  <div>
-                    <Label>Target date (optional)</Label>
-          <Input className="w-full" type="date" value={g.targetDate||''} onChange={e=> update(g.id, { targetDate: e.target.value||undefined })} />
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Target date (optional)</label>
+                    <Input type="date" value={g.targetDate||''} onChange={e=> update(g.id, { targetDate: e.target.value||undefined })} />
                   </div>
                 </div>
-                <div className="text-xs text-gray-500">Live balance: {fmtEUR(bal)} · Editing here updates Goals instantly.</div>
               </CardContent>
             </Card>
           )

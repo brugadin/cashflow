@@ -61,8 +61,6 @@ export type AccountsMap = Record<AccountId, number>
 export type SettingsState = {
   overdraftLimit: number
   guardrailFloor: number
-  autoProtectFloor: boolean
-  stagger: boolean
   wantsDay: number
   etfDay: number
   travelDay: number
@@ -113,8 +111,6 @@ export function ensureCoreAccounts(accounts: Record<string, number>): Record<str
 export const defaultSettings: SettingsState = {
   overdraftLimit: -2000,
   guardrailFloor: -1200,
-  autoProtectFloor: true,
-  stagger: true,
   wantsDay: 27,
   etfDay: 27,
   travelDay: 29,
@@ -134,8 +130,6 @@ export function ensureSettings(raw: any): SettingsState {
   return {
     overdraftLimit: typeof s.overdraftLimit === 'number' ? s.overdraftLimit : d.overdraftLimit,
     guardrailFloor: typeof s.guardrailFloor === 'number' ? s.guardrailFloor : d.guardrailFloor,
-    autoProtectFloor: typeof s.autoProtectFloor === 'boolean' ? s.autoProtectFloor : d.autoProtectFloor,
-    stagger: typeof s.stagger === 'boolean' ? s.stagger : d.stagger,
     wantsDay: typeof s.wantsDay === 'number' ? s.wantsDay : d.wantsDay,
     etfDay: typeof s.etfDay === 'number' ? s.etfDay : d.etfDay,
     travelDay: typeof s.travelDay === 'number' ? s.travelDay : d.travelDay,
