@@ -27,7 +27,7 @@ export function applyStaggerDate(d: Date, p: Planned, settings: SettingsState) {
   return d
 }
 
-export function expandPlanned(p: Planned, start: Date, end: Date, settings: SettingsState): OneOff[] {
+export function expandPlanned(p: Planned, start: Date, end: Date, settings: SettingsState, budgetActuals?: any[]): OneOff[] {
   if (!p.active) return []
   const out: OneOff[] = []
   const rec = p.recurrence ?? { kind: 'none' as const }
@@ -35,20 +35,68 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
   const startOfWindow = new Date(start)
   startOfWindow.setHours(0, 0, 0, 0)
 
-  const push = (d: Date) => {
+  // Helper function to get budget actuals for a specific month/year and category
+  const getBudgetActualsForMonth = (date: Date, category: string) => {
+    if (!budgetActuals || !category) return []
+    const year = date.getFullYear()
+    const month = date.getMonth() + 1
+    const monthKey = `${year}-${month.toString().padStart(2, '0')}`
+    
+    return budgetActuals.filter(actual => 
+      actual.category === category && 
+      actual.date.startsWith(monthKey)
+    )
+  }
+
+  // Helper function to calculate remaining budget amount for the month
+  const getRemainingBudgetAmount = (date: Date, originalAmount: number) => {
+    if (!p.budgetCategory) return originalAmount
+    
+    const actuals = getBudgetActualsForMonth(date, p.budgetCategory)
+    const totalActuals = actuals.reduce((sum, actual) => sum + actual.amount, 0)
+    
+    // For recurring expenses, reduce the planned amount by actual expenses
+    // This ensures that when users enter actual expenses, the recurring amount decreases
+    let adjustedAmount = originalAmount - totalActuals
+    
+    // For monthly recurring expenses, we need to consider the full month's budget
+    if (rec.kind === 'monthly_fixed' || rec.kind === 'monthly_eom' || rec.kind === 'monthly_lbd') {
+      // The adjustment should be the total actuals for the month
+      adjustedAmount = Math.max(0, originalAmount - totalActuals)
+    } else if (rec.kind === 'weekly') {
+      // For weekly expenses, distribute the adjustment across all weeks in the month
+      const year = date.getFullYear()
+      const month = date.getMonth() + 1
+      const daysInMonth = new Date(year, month, 0).getDate()
+      const weeksInMonth = Math.ceil(daysInMonth / 7)
+      const weeklyAdjustment = totalActuals / weeksInMonth
+      adjustedAmount = Math.max(0, originalAmount - weeklyAdjustment)
+    }
+    
+    return Math.max(0, adjustedAmount)
+  }
+
+  const push = (d: Date, customAmount?: number) => {
     if (d < start || d > end) return
-    out.push({
-      id: `${p.id}-${iso(d)}`,
-      date: iso(d),
-      type: p.type,
-      amount: p.amount,
-      from: p.from,
-      to: p.to,
-      account: p.account,
-      label: p.label,
-  // propagate conscious spending classification if present
-  spendClass: (p as any).spendClass,
-    })
+    
+    // Use custom amount if provided, otherwise calculate remaining budget amount
+    const finalAmount = customAmount !== undefined ? customAmount : getRemainingBudgetAmount(d, p.amount)
+    
+    // Only add the transaction if there's a remaining amount
+    if (finalAmount > 0.01) {
+      out.push({
+        id: `${p.id}-${iso(d)}`,
+        date: iso(d),
+        type: p.type,
+        amount: finalAmount,
+        from: p.from,
+        to: p.to,
+        account: p.account,
+        label: p.label,
+        // propagate conscious spending classification if present
+        spendClass: (p as any).spendClass,
+      })
+    }
   }
 
   switch (rec.kind) {
@@ -125,10 +173,10 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
   }
 }
 
-export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: OneOff[], start: Date, end: Date, settings: SettingsState) {
+export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: OneOff[], start: Date, end: Date, settings: SettingsState, budgetActuals?: any[]) {
   const balances: AccountsMap = JSON.parse(JSON.stringify(accounts))
   const txs: OneOff[] = []
-  planned.forEach((p) => txs.push(...expandPlanned(p, start, end, settings)))
+  planned.forEach((p) => txs.push(...expandPlanned(p, start, end, settings, budgetActuals)))
   txs.push(...oneOffs)
   txs.sort((a, b) => a.date.localeCompare(b.date))
 

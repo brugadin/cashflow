@@ -335,92 +335,31 @@ export default function Planner(){
     return ()=>{ clearTimeout(t); ctrl.abort() }
   }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
 
-  // Compute synthetic overspend one-offs derived from budget actuals vs planned budgets per category per month
-  const overspendSyntheticOneOffs = useMemo(()=>{
+  // Budget integration is now handled directly in simulation via expandPlanned
+  // This replaces the previous overspend synthetic one-offs approach
+  // Convert all budget actuals to one-off transactions
+  // The simulation reduces recurring expenses by these amounts, and also adds the actuals as discrete transactions
+  const budgetActualOneOffs = useMemo(() => {
     const result: OneOff[] = []
     
-    // Helper to get planned budget for category for a month
-    function plannedBudgetFor(cat: string, year: number, month: number){
-      const first = new Date(year, month-1, 1)
-      const last = new Date(year, month, 0)
-      const weeksInMonth = Math.round(last.getDate()/7)
-      let total = 0
-      for (const p of planned){
-        if (!p.active || p.type!=='expense' || p.budgetCategory !== cat) continue
-        if (p.recurrence.kind==='weekly') total += p.amount * weeksInMonth
-        else total += p.amount
-      }
-      return total
-    }
-
-    // Group actuals by YYYY-MM and category, then process chronologically
-    const monthlyGroups: Record<string, Record<string, BudgetActual[]>> = {}
-    for (const a of budgetActuals){
-      const ym = a.date.slice(0,7)
-      monthlyGroups[ym] = monthlyGroups[ym] || {}
-      monthlyGroups[ym][a.category] = monthlyGroups[ym][a.category] || []
-      monthlyGroups[ym][a.category].push(a)
-    }
-
-    // Process each month and category
-    for (const ym of Object.keys(monthlyGroups)){
-      const [y,m] = ym.split('-').map(Number)
-      if (!y||!m) continue
+    // Convert each budget actual to a one-off transaction
+    for (const actual of budgetActuals) {
+      // Find the planned expense that matches this budget category to get the account and spendClass
+      const matchingPlanned = planned.find(p => p.budgetCategory === actual.category && p.account)
+      const account: AccountId = actual.account || (matchingPlanned as any)?.account || 'personal'
       
-      for (const cat of Object.keys(monthlyGroups[ym])){
-        const budget = plannedBudgetFor(cat, y, m)
-        const actualsForCategory = monthlyGroups[ym][cat].sort((a, b) => a.date.localeCompare(b.date))
-        
-        let runningSpend = 0
-        
-        // Process each actual chronologically
-        for (const actual of actualsForCategory) {
-          const previousSpend = runningSpend
-          runningSpend += actual.amount
-          
-          // Check if this actual caused an overspend
-          if (runningSpend > budget && previousSpend <= budget) {
-            // This actual caused us to go over budget
-            const overspendAmount = runningSpend - budget
-            const actualOverspend = Math.min(overspendAmount, actual.amount) // Only the excess from this specific actual
-            
-            if (actualOverspend > 0.01) {
-              // Choose account from first planned with category, else personal
-              const src = planned.find(p=> p.budgetCategory===cat && p.account) as any
-              const acct: AccountId = src?.account || 'personal'
-              
-              // Create overspend one-off on the specific date of the actual
-              const oo: OneOff = { 
-                id: `overspend-${cat}-${actual.id}`, 
-                date: actual.date, 
-                type:'expense', 
-                amount: actualOverspend, 
-                account: acct, 
-                label: `Overspend ${cat} (${actual.label || 'expense'})`, 
-                budgetCategory: cat 
-              }
-              result.push(oo)
-            }
-          } else if (previousSpend > budget) {
-            // We were already over budget, so the entire actual is overspend
-            if (actual.amount > 0.01) {
-              const src = planned.find(p=> p.budgetCategory===cat && p.account) as any
-              const acct: AccountId = src?.account || 'personal'
-              
-              const oo: OneOff = { 
-                id: `overspend-${cat}-${actual.id}`, 
-                date: actual.date, 
-                type:'expense', 
-                amount: actual.amount, 
-                account: acct, 
-                label: `Overspend ${cat} (${actual.label || 'expense'})`, 
-                budgetCategory: cat 
-              }
-              result.push(oo)
-            }
-          }
-        }
+      const oneOff: OneOff = {
+        id: `budgetactual-${actual.id}`,
+        date: actual.date,
+        type: 'expense',
+        amount: actual.amount,
+        account: account,
+        label: actual.label || `${actual.category} expense`,
+        budgetCategory: actual.category,
+        // Copy spendClass from the matching planned item so conscious spending calculation works correctly
+        spendClass: (matchingPlanned as any)?.spendClass
       }
+      result.push(oneOff)
     }
     
     return result
@@ -461,20 +400,21 @@ export default function Planner(){
     // Use the earliest of: balancesStart, view start, or earliest relevant transaction
     const effectiveStart = new Date(Math.min(balancesStartDate.getTime(), viewStartDate.getTime(), earliestRelevantDate.getTime()));
     
-    // Combine persisted oneOffs + synthetic overspend deltas
-    const mergedOneOffs = [...oneOffs, ...overspendSyntheticOneOffs]
-    return simulate(safeAccounts, planned, mergedOneOffs, effectiveStart, new Date(end), settings);
-  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, start, end, settings, goals])
+    // Pass budget actuals to simulation for integrated budget handling
+    // Also include any overspend one-offs from budget actuals
+    const mergedOneOffs = [...oneOffs, ...budgetActualOneOffs]
+    return simulate(safeAccounts, planned, mergedOneOffs, effectiveStart, new Date(end), settings, budgetActuals);
+  }, [accounts, planned, oneOffs, balancesStart, start, end, settings, goals, budgetActuals, budgetActualOneOffs])
   
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
   const kpiProjection = useMemo(()=> {
     // Ensure accounts include all accounts needed for goals and planned items
     const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
-    // Include synthetic overspend one-offs in KPI calculations for accurate dip detection
-    const kpiMergedOneOffs = [...oneOffs, ...overspendSyntheticOneOffs]
-    return simulate(safeAccounts, planned, kpiMergedOneOffs, new Date(balancesStart), kpiEndDate, settings)
-  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, kpiEndDate, settings, goals])
+    // Pass budget actuals to KPI simulation for consistent budget handling
+    const kpiMergedOneOffs = [...oneOffs, ...budgetActualOneOffs]
+    return simulate(safeAccounts, planned, kpiMergedOneOffs, new Date(balancesStart), kpiEndDate, settings, budgetActuals)
+  }, [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings, goals, budgetActuals, budgetActualOneOffs])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
@@ -509,23 +449,129 @@ export default function Planner(){
   // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
   const consciousSpending = useMemo(()=>{
     const sums: Record<'fixed'|'investments'|'savings'|'wants', number> = { fixed:0, investments:0, savings:0, wants:0 }
+    
+    // Helper to get full planned budget for category for a month (ignoring budget reductions)
+    function getFullPlannedFor(cat: string, year: number, month: number) {
+      let total = 0
+      for (const p of planned) {
+        if (!p.active || p.type !== 'expense' || p.budgetCategory !== cat) continue
+        if (p.recurrence?.kind === 'weekly') {
+          const daysInMonth = new Date(year, month, 0).getDate()
+          const weeksInMonth = Math.round(daysInMonth / 7)
+          total += p.amount * weeksInMonth
+        } else {
+          total += p.amount
+        }
+      }
+      return total
+    }
+    
+    // Helper to determine if a transaction belongs to a budget category
+    function getBudgetCategoryForTransaction(transaction: any) {
+      // Check if the transaction ID matches a planned item with a budget category
+      for (const p of planned) {
+        if (p.budgetCategory && transaction.id?.startsWith(p.id + '-')) {
+          return p.budgetCategory
+        }
+      }
+      return null
+    }
+    
+    // First pass: collect all budget actuals to calculate overspend
+    const monthlyBudgetActuals: Record<string, Record<string, number>> = {}
+    for (const a of budgetActuals) {
+      const aDate = new Date(a.date)
+      if (aDate < new Date(start) || aDate > new Date(end)) continue
+      
+      const ym = a.date.slice(0, 7)
+      monthlyBudgetActuals[ym] = monthlyBudgetActuals[ym] || {}
+      monthlyBudgetActuals[ym][a.category] = (monthlyBudgetActuals[ym][a.category] || 0) + a.amount
+    }
+
+    // First, identify all budget categories in the date range and process them once
+    const budgetCategoriesInRange = new Set<string>()
+    for (const t of projection.txs) {
+      if (t.date < start || t.date > end) continue
+      if ((t as any).budgetCategory) {
+        budgetCategoriesInRange.add((t as any).budgetCategory)
+      }
+    }
+    
+    // Process each budget category exactly once to add full planned amount + overspend
+    const processedBudgetCategories = new Set<string>()
+    for (const category of budgetCategoriesInRange) {
+      // Skip if we've already processed this category in this calculation
+      if (processedBudgetCategories.has(category)) {
+        continue
+      }
+      processedBudgetCategories.add(category)
+      
+      // Find a transaction with this budget category to get the spendClass
+      const sampleTransaction = projection.txs.find(t => 
+        t.date >= start && t.date <= end && (t as any).budgetCategory === category
+      )
+      
+      if (!sampleTransaction) continue
+      
+      const cls = (sampleTransaction as any).spendClass as keyof typeof sums | undefined
+      if (!cls || sums[cls] == null) continue
+      
+      // Get the date for this category (use first transaction's date)
+      const tDate = new Date(sampleTransaction.date)
+      const fullPlanned = getFullPlannedFor(category, tDate.getFullYear(), tDate.getMonth() + 1)
+      
+      // Calculate overspend
+      const ym = `${tDate.getFullYear()}-${(tDate.getMonth() + 1).toString().padStart(2, '0')}`
+      const actualAmount = monthlyBudgetActuals[ym]?.[category] || 0
+      const overspend = Math.max(0, actualAmount - fullPlanned)
+      
+      // Add the full planned amount
+      sums[cls] += fullPlanned
+      
+      // Check for overspend and add that too
+      if (overspend > 0) {
+        sums[cls] += overspend
+      }
+    }
+
+    // Process all other transactions (skip budget-related ones since we handled them above)
     for (const t of projection.txs){
       if (t.date < start || t.date > end) continue
+      
+      // Skip all transactions with budget categories (we processed them above)
+      if ((t as any).budgetCategory) {
+        continue
+      }
+      
+      // Also skip regular planned transactions if they belong to a budget category we already processed
+      const transactionBudgetCategory = getBudgetCategoryForTransaction(t)
+      if (transactionBudgetCategory && budgetCategoriesInRange.has(transactionBudgetCategory)) {
+        continue
+      }
+      
       const cls = (t as any).spendClass as keyof typeof sums | undefined
+      
+      // Handle all other transactions normally
       if (t.type==='expense'){
         // Directly classified expense
-        if (cls && sums[cls] != null) sums[cls] += t.amount
+        if (cls && sums[cls] != null) {
+          sums[cls] += t.amount
+        }
       } else if (t.type==='transfer'){
         // If user explicitly classified the transfer, respect that (e.g., personal->shared marked Fixed)
         if (cls && sums[cls] != null) {
           sums[cls] += t.amount
         } else {
           // Otherwise infer Investments / Savings from destination accounts
-            if (t.to==='invest') sums.investments += t.amount
-            else if (['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(String(t.to))) sums.savings += t.amount
+          if (t.to==='invest') {
+            sums.investments += t.amount
+          } else if (['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(String(t.to))) {
+            sums.savings += t.amount
+          }
         }
       }
     }
+    
     const segments = [
       { key:'fixed', label:'Fixed', value: sums.fixed, color:'#64748b' },
       { key:'investments', label:'Investments', value: sums.investments, color:'#2563eb' },
@@ -533,7 +579,7 @@ export default function Planner(){
       { key:'wants', label:'Wants', value: sums.wants, color:'#d97706' }
     ]
     return segments.filter(s=> s.value > 0.01)
-  }, [projection.txs, start, end])
+  }, [projection.txs, start, end, budgetActuals, planned])
   const consciousTotal = useMemo(()=> consciousSpending.reduce((a,b)=> a + b.value, 0), [consciousSpending])
 
   // send lightweight telemetry on settings change and one-off additions
@@ -1182,7 +1228,7 @@ export default function Planner(){
                     <Label>Month</Label>
                     <Input type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
                   </div>
-                  <div className="text-xs text-gray-600 max-w-sm">Enter actual expenses per category. Any amount above the planned monthly total is injected into the projection automatically as an overspend expense on the specific date it was added.</div>
+                  <div className="text-xs text-gray-600 max-w-sm">Enter actual expenses per category. The simulation automatically reduces planned recurring expenses by the amounts you enter. All entered expenses also appear as discrete transactions on their specific dates in the projection.</div>
                 </div>
                 {(()=>{
                   const ym = budgetMonth
@@ -1199,6 +1245,7 @@ export default function Planner(){
                   const daysInMonth = last.getDate()
                   const dayProgress = isCurrentMonth ? Math.min(1, today.getDate()/daysInMonth) : 1
                   // Build map from planned recurring expenses marked as budgetCategory
+                  // Note: The simulation now automatically reduces recurring amounts by budget actuals
                   const budgetPlanned = planned.filter(p=> p.active && p.type==='expense' && p.budgetCategory)
                   if (budgetPlanned.length===0 && budgetActuals.length===0) return <div className="text-sm text-gray-500">No budget categories yet. Edit a recurring expense and enable "Include in Budgets".</div>
                   const categoryMap: Record<string, { planned:number; items:string[]; actuals: BudgetActual[] }> = {}
@@ -1269,7 +1316,7 @@ export default function Planner(){
                               setBudgetActuals(curr=> [...curr, { id:'ba-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), category:r.cat, amount: amt, label, date, account: acct }])
                               sendTelemetry({ event:'budget_actual_added', category: r.cat, amount: amt })
                             }} monthRange={{ start: rangeStart, end: rangeEnd }} />
-                            {r.overspend>0 && <div className="text-xs text-red-600">Overspend impacting projection (added on specific dates).</div>}
+                            {r.overspend>0 && <div className="text-xs text-red-600">Overspend amount added to projection as additional expenses on actual dates. Planned recurring expenses already reduced by your entered amounts.</div>}
                           </div>
                         )
                       })}

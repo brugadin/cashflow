@@ -85,23 +85,83 @@ class CosmosAdapter {
     // Telemetry operations
     async insertTelemetry(event, payload) {
         const container = await this.ensureContainer();
-        const item = {
-            id: `telemetry-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-            pk: 'telemetry',
-            ts: new Date().toISOString(),
-            event,
-            payload: JSON.stringify(payload ?? null)
-        };
-        const { resource } = await container.items.create(item);
-        return resource;
+        const maxAttempts = 5;
+        let attempt = 0;
+        const now = new Date().toISOString();
+        const stringPayload = JSON.stringify(payload ?? null);
+        while (attempt < maxAttempts) {
+            attempt++;
+            try {
+                // Read existing aggregate (create if absent)
+                let aggregate = null;
+                let etag;
+                try {
+                    const { resource } = await container.item('telemetry', 'telemetry').read();
+                    if (resource) {
+                        aggregate = resource;
+                        // @ts-ignore _etag is internal but present
+                        etag = resource._etag;
+                    }
+                }
+                catch (err) {
+                    if (err.code !== 404)
+                        throw err;
+                }
+                if (!aggregate) {
+                    aggregate = {
+                        id: 'telemetry',
+                        pk: 'telemetry',
+                        ts: now,
+                        nextSeq: 1,
+                        events: []
+                    };
+                }
+                const seq = aggregate.nextSeq;
+                aggregate.nextSeq = seq + 1;
+                aggregate.ts = now;
+                aggregate.events.push({ seq, ts: now, event, payload: stringPayload });
+                // Trim to cap to avoid oversized document (approx payload control)
+                const MAX_EVENTS = 5000;
+                if (aggregate.events.length > MAX_EVENTS) {
+                    aggregate.events = aggregate.events.slice(aggregate.events.length - MAX_EVENTS);
+                }
+                // Replace with optimistic concurrency
+                const itemRef = container.item('telemetry', 'telemetry');
+                const options = etag ? { accessCondition: { type: 'IfMatch', condition: etag } } : {};
+                const { resource } = await (aggregate.events.length === 1 && seq === 1 && !etag
+                    ? container.items.create(aggregate)
+                    : itemRef.replace(aggregate, options));
+                return { seq, ts: now, event, payload: stringPayload };
+            }
+            catch (err) {
+                // 412 precondition failed -> retry
+                if (err.code === 412 || err.code === 409) {
+                    await new Promise(r => setTimeout(r, 25 * attempt));
+                    continue;
+                }
+                console.error('insertTelemetry error attempt', attempt, err);
+                if (attempt >= maxAttempts)
+                    throw err;
+            }
+        }
+        throw new Error('Failed to insert telemetry after retries');
     }
     async listTelemetry(limit = 200) {
         const container = await this.ensureContainer();
-        const query = 'SELECT * FROM c WHERE c.pk = "telemetry" ORDER BY c.ts DESC';
-        const { resources } = await container.items.query(query, {
-            maxItemCount: limit
-        }).fetchAll();
-        return resources;
+        try {
+            const { resource } = await container.item('telemetry', 'telemetry').read();
+            if (!resource)
+                return [];
+            const events = resource.events || [];
+            return [...events]
+                .sort((a, b) => b.seq - a.seq)
+                .slice(0, limit);
+        }
+        catch (err) {
+            if (err.code === 404)
+                return [];
+            throw err;
+        }
     }
     // Suggestions operations
     async insertSuggestion(kind, payload) {

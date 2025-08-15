@@ -269,6 +269,21 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ## Recent Updates
 
+### v0.35 - Conscious Spending Double Counting Fix (August 15, 2025)
+- **CRITICAL BUG FIX**: Resolved conscious spending pie chart showing inflated amounts due to double counting when budget actuals were entered
+- **ISSUE RESOLVED**: Chart was incorrectly displaying €500 instead of €300 for normal spending scenarios, causing user confusion about actual spending patterns
+- **ROOT CAUSE**: Both budget actual transactions AND corresponding planned transactions were independently adding amounts, resulting in double counting
+- **SOLUTION IMPLEMENTED**: Refactored conscious spending calculation to process each budget category exactly once:
+  1. **Budget Processing First**: Add full planned amount + overspend (if any) for categories with budget actuals
+  2. **Smart Transaction Skipping**: Skip regular planned transactions that belong to budget categories already processed
+  3. **Helper Function**: Added `getBudgetCategoryForTransaction()` to identify which transactions belong to budget categories
+- **FILES MODIFIED**: `src/planner/Planner.tsx` - Completely rewrote conscious spending logic (~450-570 lines)
+- **VERIFIED RESULTS**: 
+  - ✅ €100 budget actual now correctly shows €300 total (full planned amount)
+  - ✅ €420 budget actual (overspend) correctly shows €420 total (€300 planned + €120 overspend)
+  - ✅ Eliminated all double counting scenarios that were inflating pie chart totals
+- **USER IMPACT**: Conscious spending pie chart now provides accurate financial insights instead of confusing inflated amounts
+
 ### v0.34 - Goals Progress Calculation Fix (August 15, 2025)
 - **FIXED GOALS CALCULATION BUG**: Resolved critical issue where custom goal accounts (like "emergency_funds") showed NaN values and broken progress bars
 - **ROOT CAUSE SOLVED**: Static AccountId type system was preventing dynamic goal accounts from being included in simulation data
