@@ -2,7 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
 import './index.css'
-import Planner from './planner/Planner'
+import PlannerPage from './planner/PlannerPage'
 import GoalsPage from './pages/Goals'
 import { Admin } from './pages/Admin'
 
@@ -14,7 +14,7 @@ function App(){
         <Link className="ml-auto" to="/admin">Admin</Link>
       </div>
       <Routes>
-        <Route path="/" element={<Planner/>} />
+        <Route path="/" element={<PlannerPage/>} />
         <Route path="/admin" element={<Admin/>} />
       </Routes>
     </BrowserRouter>
