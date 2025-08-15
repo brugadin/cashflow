@@ -94,18 +94,21 @@ function testWithMockData() {
 // Load actual data if available
 async function loadActualData() {
   try {
-    // Try to load from local server or data files
+    // Try to load from local server or API
     console.log('=== ATTEMPTING TO LOAD ACTUAL DATA ===');
     
-    if (fs.existsSync('./data.json')) {
-      console.log('Found data.json file');
-      const data = JSON.parse(fs.readFileSync('./data.json', 'utf8'));
-      console.log('Data keys:', Object.keys(data));
-      
-      if (data.projection && data.projection.days) {
-        console.log('Found projection data with', data.projection.days.length, 'days');
+    console.log('Note: Local data.json no longer used - data now comes from Cosmos DB');
+    
+    // Check if local server is running and try to fetch data
+    try {
+      const response = await fetch('http://localhost:8787/api/config/test-projection');
+      if (response.ok) {
+        const data = await response.json();
+        console.log('Loaded data from local API');
         return data;
       }
+    } catch (e) {
+      console.log('Local API not available:', e.message);
     }
     
     console.log('No local data found, using mock data');

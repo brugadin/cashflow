@@ -5,14 +5,12 @@ import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
 
 import { 
-  LocalDatabase,
   ApiContext,
   ApiRequest,
   handleConfigRequest,
   handleHealthRequest,
   handleOptimizerRequest,
   handleSuggestionsRequest,
-  handleTelemetryRequest,
   handleUserDataRequest
 } from '../shared/index'
 
@@ -26,8 +24,72 @@ const app = express()
 app.use(cors())
 app.use(express.json({ limit: '10mb' }))
 
-// Initialize database
-const db = new LocalDatabase(path.resolve(process.cwd(), 'data.json'))
+// Create a minimal telemetry handler that just returns success (no local storage)
+const handleLocalTelemetryRequest = async (req: ApiRequest, context: ApiContext) => {
+  if (req.method === 'POST') {
+    // Just acknowledge telemetry without storing locally
+    context.log('Telemetry received (not stored locally)')
+    return {
+      status: 200,
+      body: { ok: true, message: 'Telemetry acknowledged (local dev mode)' }
+    }
+  } else if (req.method === 'GET') {
+    // Return empty array for telemetry requests
+    return {
+      status: 200, 
+      body: []
+    }
+  } else {
+    return {
+      status: 405,
+      body: { error: 'Method not allowed' }
+    }
+  }
+}
+
+// Initialize minimal local database stub for config/userdata only (no telemetry storage)
+const createMinimalDB = () => {
+  let configData: Record<string, any> = {
+    planner_settings: {
+      overdraftLimit: -2000,
+      guardrailFloor: -1200,
+      autoProtectFloor: true
+    },
+    planner_ui_defaults: {
+      showCats: { ai: true, tech: true, global: true },
+      showScens: { bear: false, base: true, bull: true },
+      priorities: { reduceWants: true, smoothEOM: true, keepETF: true }
+    }
+  }
+  let userData: Record<string, any> = {}
+
+  return {
+    async getConfig<T = any>(key: string): Promise<T | null> {
+      return (configData[key] ?? null) as T | null
+    },
+    async setConfig(key: string, value: any): Promise<void> {
+      configData[key] = value
+    },
+    async getUserData(userId: string, dataType: string): Promise<any | null> {
+      return userData[`${userId}-${dataType}`] || null
+    },
+    async setUserData(userId: string, dataType: string, data: any): Promise<void> {
+      userData[`${userId}-${dataType}`] = data
+    },
+    async getAllUserData(userId: string): Promise<Record<string, any>> {
+      const result: Record<string, any> = {}
+      Object.keys(userData).forEach(key => {
+        if (key.startsWith(`${userId}-`)) {
+          const dataType = key.substring(`${userId}-`.length)
+          result[dataType] = userData[key]
+        }
+      })
+      return result
+    }
+  }
+}
+
+const db = createMinimalDB()
 
 // Create API context for local development
 const createContext = (path: string): ApiContext => ({
@@ -121,7 +183,7 @@ app.get('/api/telemetry', async (req, res) => {
   try {
     const apiReq = convertRequest(req)
     const context = createContext('/api/telemetry')
-    const response = await handleTelemetryRequest(db, apiReq, context)
+    const response = await handleLocalTelemetryRequest(apiReq, context)
     sendResponse(res, response)
   } catch (error) {
     console.error('Telemetry GET endpoint error:', error)
@@ -133,7 +195,7 @@ app.post('/api/telemetry', async (req, res) => {
   try {
     const apiReq = convertRequest(req)
     const context = createContext('/api/telemetry')
-    const response = await handleTelemetryRequest(db, apiReq, context)
+    const response = await handleLocalTelemetryRequest(apiReq, context)
     sendResponse(res, response)
   } catch (error) {
     console.error('Telemetry POST endpoint error:', error)
@@ -191,6 +253,7 @@ app.get('*', (req, res, next) => {
 
 app.listen(port, () => {
   console.log(`🚀 Local development server listening on http://localhost:${port}`)
-  console.log(`📊 Database initialized with default configuration`)
+  console.log(`📊 Minimal database initialized (no telemetry storage)`)
   console.log(`🔧 API endpoints available at http://localhost:${port}/api/`)
+  console.log(`📡 Telemetry goes to Cosmos DB via deployed API (local telemetry disabled)`)
 })

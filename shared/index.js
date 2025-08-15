@@ -4,5 +4,4 @@ export { handleConfigRequest } from './handlers/config';
 export { handleHealthRequest } from './handlers/health';
 export { handleOptimizerRequest } from './handlers/optimizer';
 export { handleSuggestionsRequest } from './handlers/suggestions';
-export { handleTelemetryRequest } from './handlers/telemetry';
 export { handleUserDataRequest } from './handlers/userdata';
