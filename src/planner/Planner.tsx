@@ -33,6 +33,14 @@ import { StatusNotifier } from '@/features/planner/presentation/components/Statu
 import { HeaderBar } from '@/features/planner/presentation/components/HeaderBar/HeaderBar'
 import { CompactTooltip } from '@/features/planner/presentation/components/ChartsCard/CompactTooltip'
 
+// Import domain services for business logic
+import {
+  DateCalculationService,
+  AccountManagementService,
+  KPICalculationService,
+  ChartDataService
+} from '@/features/planner/domain/services'
+
 // The user's provided Planner code with minimal adjustments to imports and icons.
 // Note: Lucide icons Settings, Plus, Trash2 aren't used here to keep footprint small; swap or add as needed.
 
@@ -64,10 +72,7 @@ const PIE_COLORS: Record<string, string> = {
 
 // Helper function to get all dynamic accounts (base accounts + goal accounts)
 function getAllDynamicAccounts(goals?: GoalModel[]): string[] {
-  const baseAccounts = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
-  const goalAccounts = goals ? goals.map(g => g.accountId).filter((id): id is string => !!id) : []
-  // Use Set to remove duplicates in case goal accounts overlap with base accounts
-  return [...new Set([...baseAccounts, ...goalAccounts])]
+  return AccountManagementService.getAllDynamicAccounts(goals)
 }
 
 export default function Planner(){
@@ -75,7 +80,7 @@ export default function Planner(){
   // Stable memoized default to avoid re-instantiating the object each render (prevents
   // the persistence hook effect from re-running unnecessarily and causing flicker when
   // backend initially returns null).
-  const dateRangeDefault = React.useMemo(()=> ({ start: iso(startDefault), end: iso(endDefault) }), [])
+  const dateRangeDefault = React.useMemo(() => DateCalculationService.getDefaultDateRange(), [])
   const { data: dateRange, setData: setDateRange, isLoading: dateRangeLoading, error: dateRangeError, isOffline: dateRangeOffline } = usePersistedState<{ start:string; end:string }>(
     'date_range',
     dateRangeDefault
@@ -470,7 +475,7 @@ export default function Planner(){
   }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, start, end, settings, goals])
   
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
-  const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
+  const kpiEndDate = useMemo(() => DateCalculationService.getKpiEndDate(balancesStart), [balancesStart])
   const kpiProjection = useMemo(()=> {
     // Ensure accounts include all accounts needed for goals and planned items
     const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
@@ -482,62 +487,32 @@ export default function Planner(){
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
 
-  const chartData = useMemo(()=>{
-    const safeSettings = ensureSettings(settings)
-    const profit = computeProfitSeries(projection.days, projection.etfInflowsByDate, safeSettings.alloc, safeSettings.returns)
-    const wnd = viewDays
-    return wnd.map(d=> {
-      const p = profit[d.date] || {}
-      const baseProfitSum = (p.ai_base_profit||0) + (p.tech_base_profit||0) + (p.global_base_profit||0)
-      const bullProfitSum = (p.ai_bull_profit||0) + (p.tech_bull_profit||0) + (p.global_bull_profit||0)
-      const bearProfitSum = (p.ai_bear_profit||0) + (p.tech_bear_profit||0) + (p.global_bear_profit||0)
-      return { ...d, ...p, invest_base: d.invest + baseProfitSum, invest_bull: d.invest + bullProfitSum, invest_bear: d.invest + bearProfitSum }
-    })
-  }, [projection.days, projection.etfInflowsByDate, settings, viewDays])
+  const chartData = useMemo(() => 
+    ChartDataService.prepareChartData(
+      projection.days as any,
+      projection.etfInflowsByDate,
+      settings,
+      viewDays as any
+    )
+  , [projection.days, projection.etfInflowsByDate, settings, viewDays])
 
   // Removed weekly snapshot logic (weekly sub-tab deprecated in v0.28)
 
   // Balances at the end date for the pie chart
-  const endBalancesData = useMemo(()=>{
-    const windowLast = viewDays[viewDays.length - 1] as any
-    const last = (windowLast || projection.days[projection.days.length - 1]) as any
-    if (!last) return [] as { key:string; name:string; value:number; color:string }[]
-    const keys = getAllDynamicAccounts(goals)
-    const rows = keys.map((k)=> ({ key: k, name: k.replace(/_/g,' '), value: Math.max(0, Number(last[k]||0)), color: PIE_COLORS[k] || '#94a3b8' }))
-    // Hide tiny/zero segments
-    return rows.filter(r=> r.value > 0.01)
-  }, [viewDays, projection.days, goals])
-  const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
+  const endBalancesData = useMemo(() => 
+    ChartDataService.prepareEndBalancesData(
+      viewDays as any,
+      projection.days as any,
+      () => getAllDynamicAccounts(goals)
+    )
+  , [viewDays, projection.days, goals])
+  const endTotal = ChartDataService.calculateBalanceTotal(endBalancesData)
 
   // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
-  const consciousSpending = useMemo(()=>{
-    const sums: Record<'fixed'|'investments'|'savings'|'wants', number> = { fixed:0, investments:0, savings:0, wants:0 }
-    for (const t of projection.txs){
-      if (t.date < start || t.date > end) continue
-      const cls = (t as any).spendClass as keyof typeof sums | undefined
-      if (t.type==='expense'){
-        // Directly classified expense
-        if (cls && sums[cls] != null) sums[cls] += t.amount
-      } else if (t.type==='transfer'){
-        // If user explicitly classified the transfer, respect that (e.g., personal->shared marked Fixed)
-        if (cls && sums[cls] != null) {
-          sums[cls] += t.amount
-        } else {
-          // Otherwise infer Investments / Savings from destination accounts
-            if (t.to==='invest') sums.investments += t.amount
-            else if (['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(String(t.to))) sums.savings += t.amount
-        }
-      }
-    }
-    const segments = [
-      { key:'fixed', label:'Fixed', value: sums.fixed, color:'#64748b' },
-      { key:'investments', label:'Investments', value: sums.investments, color:'#2563eb' },
-      { key:'savings', label:'Savings', value: sums.savings, color:'#16a34a' },
-      { key:'wants', label:'Wants', value: sums.wants, color:'#d97706' }
-    ]
-    return segments.filter(s=> s.value > 0.01)
-  }, [projection.txs, start, end])
-  const consciousTotal = useMemo(()=> consciousSpending.reduce((a,b)=> a + b.value, 0), [consciousSpending])
+  const consciousSpending = useMemo(() => 
+    ChartDataService.prepareConsciousSpendingData(projection.txs, start, end)
+  , [projection.txs, start, end])
+  const consciousTotal = ChartDataService.calculateSpendingTotal(consciousSpending)
 
   // send lightweight telemetry on settings change and one-off additions
   // Use JSON.stringify to compare settings deeply and avoid infinite loops
@@ -592,18 +567,19 @@ export default function Planner(){
   function removeOneOff(id: string){ setOneOffs(curr=>curr.filter(x=>x.id!==id)) }
   function resetAll(){ setAccounts(defaultAccounts); setPlanned(defaultPlanned); setOneOffs([]); setSettings(defaultSettings) }
 
-  // KPI bar and banners — compute from balancesStart→+12m
-  const minPersonal = Math.min(...kpiProjection.days.map(d=>d.personal))
-  const minDate = kpiProjection.days[kpiProjection.days.findIndex(d=>d.personal===minPersonal)]?.date
-  // Find the FIRST dip below guardrail floor, not the minimum
-  const firstDipDay = kpiProjection.days.find(d => d.personal < settings.guardrailFloor)
-  const nextDip = firstDipDay ? firstDipDay.date : null
-  const goalsOnTrack = goals.filter((g:any)=>{
-    const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
-    try { return goalIsOnTrack(g, start, safeAccounts) !== false } catch { return true }
-  }).length
-  const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
-  const showSafety = minPersonal < settings.overdraftLimit
+  // KPI bar and banners — compute from balancesStart→+12m using domain service
+  const kpiResults = useMemo(() => 
+    KPICalculationService.calculateKPIs(kpiProjection.days as any, settings)
+  , [kpiProjection.days, settings])
+  
+  const { minPersonal, minDate, nextDip, riskZone } = kpiResults
+  const goalsOnTrack = KPICalculationService.countGoalsOnTrack(
+    goals, accounts, planned, start,
+    goalIsOnTrack,
+    ensureAccountsForGoals
+  )
+  const banner = KPICalculationService.generateBanner(nextDip)
+  const showSafety = KPICalculationService.shouldShowSafety(minPersonal, settings)
 
   // Ensure settings is never undefined/null and has proper structure
   const safeSettings = settings ? ensureSettings(settings) : ensureSettings(defaultSettings)
