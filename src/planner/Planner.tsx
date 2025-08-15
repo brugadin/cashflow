@@ -14,7 +14,6 @@ import {
   Planned,
   OneOff,
   SettingsState,
-  defaultAccounts,
   defaultSettings,
   defaultPlanned,
   ensureSettings,
@@ -26,6 +25,9 @@ import {
   recurrenceSummary,
   Recurrence,
   monthDateRange,
+  isCoreRequiredAccount,
+  getDefaultAccountsForNewUser,
+  ensureCoreAccounts,
 } from '@/planner/model'
 import { simulate, computeProfitSeries } from '@/planner/sim'
 import { sendTelemetry } from '@/planner/telemetry'
@@ -59,9 +61,9 @@ const PIE_COLORS: Record<string, string> = {
 
 // simulate and computeProfitSeries now imported from '@/planner/sim'
 
-// Helper function to get all dynamic accounts (base accounts + goal accounts)
-function getAllDynamicAccounts(goals?: GoalModel[]): string[] {
-  const baseAccounts = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+// Helper function to get all dynamic accounts (API accounts + goal accounts)
+function getAllDynamicAccounts(accounts: Record<string, number>, goals?: GoalModel[]): string[] {
+  const baseAccounts = Object.keys(accounts || {})
   const goalAccounts = goals ? goals.map(g => g.accountId).filter((id): id is string => !!id) : []
   // Use Set to remove duplicates in case goal accounts overlap with base accounts
   return [...new Set([...baseAccounts, ...goalAccounts])]
@@ -85,10 +87,23 @@ export default function Planner(){
   const [balancesStart, setBalancesStart] = useState<string>(()=>{
     try{ return localStorage.getItem('planner_balances_start') || iso(startDefault) }catch{ return iso(startDefault) }
   })
+  
+  // Persist balancesStart to localStorage when it changes
+  useEffect(() => {
+    try {
+      localStorage.setItem('planner_balances_start', balancesStart)
+    } catch (error) {
+      console.warn('Failed to persist balancesStart to localStorage:', error)
+    }
+  }, [balancesStart])
 
   // Stable defaults to prevent infinite loops in usePersistedState
   const emptyOneOffs = useMemo(() => [], [])
   const emptyGoals = useMemo(() => [], [])
+  // Stable default accounts object to prevent infinite API calls - using getDefaultAccountsForNewUser() 
+  // directly causes a new reference every render, which makes usePersistedState's effect refire repeatedly
+  const defaultAccountsForNewUser = useMemo(() => getDefaultAccountsForNewUser(), [])
+  
   // Stable empty array for budget actuals – using a raw [] literal causes a new
   // reference every render, which made usePersistedState's effect refire and
   // spam repeated GET /api/userdata/budget_actuals calls. Keep this memoized.
@@ -106,7 +121,7 @@ export default function Planner(){
   // Use database-backed state instead of localStorage
   const { data: accounts, setData: setAccounts, isLoading: accountsLoading, error: accountsError, isOffline: accountsOffline } = usePersistedState<AccountsMap>(
     'accounts', 
-    defaultAccounts
+    defaultAccountsForNewUser
   )
 
   const { data: planned, setData: setPlanned, isLoading: plannedLoading, error: plannedError, isOffline: plannedOffline } = usePersistedState<Planned[]>(
@@ -144,7 +159,34 @@ export default function Planner(){
   const { pendingCount, hasPendingSync } = useSyncStatus()
   const { migrateFromLocalStorage } = useUserData()
 
-  // Extract UI preferences with safe defaults
+  // Ensure we always have core accounts, even if the API doesn't return them yet
+  // Also migrate legacy hardcoded accounts for existing users
+  const safeAccounts = useMemo(() => {
+    let result = ensureCoreAccounts(accounts || {})
+    
+    // Migration: if user has legacy hardcoded accounts, make sure they're preserved
+    // This helps users who had the old system with accounts like dr_flights, ski_fund, etc.
+    const legacyAccounts = ['dr_flights', 'dr_resort', 'dr_car', 'dr_excursions', 'ski_fund']
+    const hasAnyLegacyAccounts = legacyAccounts.some(id => accounts && id in accounts)
+    
+    // If this looks like a migrating user (has some legacy accounts), ensure all legacy accounts exist
+    if (hasAnyLegacyAccounts && accounts) {
+      legacyAccounts.forEach(id => {
+        if (!(id in result)) {
+          result[id] = 0 // Add missing legacy accounts with 0 balance
+        }
+      })
+    }
+    
+    return result
+  }, [accounts])
+  
+  // Memoized list of all dynamic accounts to prevent infinite loops
+  const dynamicAccounts = useMemo(() => {
+    const accountsToUse = accounts || defaultAccountsForNewUser
+    return getAllDynamicAccounts(accountsToUse, goals)
+  }, [accounts, goals])
+  
   const showCats = uiPrefs.showCats || { ai: true, tech: true, global: true }
   const setShowCats = (value: any) => setUiPrefs(prev => ({ ...prev, showCats: value }))
   const showScens = uiPrefs.showScens || { bear: false, base: true, bull: true }
@@ -439,11 +481,11 @@ export default function Planner(){
     const windowLast = viewDays[viewDays.length - 1] as any
     const last = (windowLast || projection.days[projection.days.length - 1]) as any
     if (!last) return [] as { key:string; name:string; value:number; color:string }[]
-    const keys = getAllDynamicAccounts(goals)
+    const keys = dynamicAccounts
     const rows = keys.map((k)=> ({ key: k, name: k.replace(/_/g,' '), value: Math.max(0, Number(last[k]||0)), color: PIE_COLORS[k] || '#94a3b8' }))
     // Hide tiny/zero segments
     return rows.filter(r=> r.value > 0.01)
-  }, [viewDays, projection.days, goals])
+  }, [viewDays, projection.days, dynamicAccounts])
   const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
   // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
@@ -633,7 +675,7 @@ export default function Planner(){
   }
   function removePlanned(id: string){ setPlanned(curr=>curr.filter(x=>x.id!==id)) }
   function removeOneOff(id: string){ setOneOffs(curr=>curr.filter(x=>x.id!==id)) }
-  function resetAll(){ setAccounts(defaultAccounts); setPlanned(defaultPlanned); setOneOffs([]); setSettings(defaultSettings) }
+  function resetAll(){ setAccounts(getDefaultAccountsForNewUser()); setPlanned(defaultPlanned); setOneOffs([]); setSettings(defaultSettings) }
 
   // KPI bar and banners — compute from balancesStart→+12m
   const minPersonal = Math.min(...kpiProjection.days.map(d=>d.personal))
@@ -1130,30 +1172,27 @@ export default function Planner(){
                 )}
 
                 {panel==='balances' && (
-                  <div>
-                    <div className="flex items-end gap-2 mb-2">
-                      <div>
-                        <Label>Balances as of</Label>
-                        <Input type="date" value={balancesStart} onChange={e=> setBalancesStart(e.target.value)} />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {Object.keys(accounts).map((k)=> (
-                        <div key={k}>
-                          <Label className="capitalize">{k.replace(/_/g,' ')}</Label>
-                          <Input type="number" value={(accounts as any)[k]} onChange={e=> setAccounts(a=> ({ ...a, [k]: Number(e.target.value)||0 }))} />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  <BalancesManagementPanel
+                    accounts={safeAccounts}
+                    balancesStart={balancesStart}
+                    onUpdateBalance={(accountId, balance) => setAccounts(a => ({ ...a, [accountId]: balance }))}
+                    onAddAccount={(accountId, balance) => setAccounts(a => ({ ...a, [accountId]: balance }))}
+                    onRemoveAccount={(accountId) => {
+                      if (!isCoreRequiredAccount(accountId)) {
+                        const { [accountId]: removed, ...rest } = safeAccounts
+                        setAccounts(rest)
+                      }
+                    }}
+                    onUpdateBalancesStart={setBalancesStart}
+                  />
                 )}
 
                 {panel==='oneoff' && (
-                  <div><AddOneOffForm onAdd={(o)=> addOneOff(o)} goals={goals || []} /></div>
+                  <div><AddOneOffForm onAdd={(o)=> addOneOff(o)} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} /></div>
                 )}
 
                 {panel==='recurring' && (
-                  <div><AddPlannedForm onAdd={(p)=> addPlanned(p)} goals={goals || []} /></div>
+                  <div><AddPlannedForm onAdd={(p)=> addPlanned(p)} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} /></div>
                 )}
 
                 {/* Goals editor moved to its own main tab (v0.28) */}
@@ -1214,6 +1253,8 @@ export default function Planner(){
                 setEditPlanned(null)
               }}
               goals={goals || []}
+              accounts={safeAccounts}
+              dynamicAccounts={dynamicAccounts}
             />
           )}
               </div>
@@ -1577,7 +1618,7 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
 }
 
 // --- One-off creator ---
-function AddOneOffForm({ onAdd, goals }:{ onAdd:(o: Partial<OneOff>)=>void; goals: EditableGoal[] }){
+function AddOneOffForm({ onAdd, goals, accounts, dynamicAccounts }:{ onAdd:(o: Partial<OneOff>)=>void; goals: EditableGoal[]; accounts: Record<string, number>; dynamicAccounts: string[] }){
   const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
   const [amount, setAmount] = useState<number>(0)
   const [label, setLabel] = useState<string>('')
@@ -1586,7 +1627,7 @@ function AddOneOffForm({ onAdd, goals }:{ onAdd:(o: Partial<OneOff>)=>void; goal
   const [from, setFrom] = useState<AccountId>('personal')
   const [to, setTo] = useState<AccountId>('shared')
   const [budgetCategory, setBudgetCategory] = useState<string>('')
-  const acctOpts = getAllDynamicAccounts(goals)
+  const acctOpts = dynamicAccounts
   return (
     <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
       <div>
@@ -1650,7 +1691,7 @@ function AddOneOffForm({ onAdd, goals }:{ onAdd:(o: Partial<OneOff>)=>void; goal
 }
 
 // --- Planned creator ---
-function AddPlannedForm({ onAdd, goals }:{ onAdd:(p: Partial<Planned>)=>void; goals: EditableGoal[] }){
+function AddPlannedForm({ onAdd, goals, accounts, dynamicAccounts }:{ onAdd:(p: Partial<Planned>)=>void; goals: EditableGoal[]; accounts: Record<string, number>; dynamicAccounts: string[] }){
   const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
   const [amount, setAmount] = useState<number>(0)
   const [label, setLabel] = useState<string>('')
@@ -1667,7 +1708,7 @@ function AddPlannedForm({ onAdd, goals }:{ onAdd:(p: Partial<Planned>)=>void; go
   const [spendClass, setSpendClass] = useState<string>('')
   
   // Create dynamic account list combining default accounts + goal accounts
-  const acctOpts = getAllDynamicAccounts(goals)
+  const acctOpts = dynamicAccounts
   
   return (
     <div className="grid grid-cols-1 md:grid-cols-8 gap-2 items-end">
@@ -1777,12 +1818,12 @@ function AddPlannedForm({ onAdd, goals }:{ onAdd:(p: Partial<Planned>)=>void; go
 }
 
 // --- Planned editor dialog ---
-function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals }:{ item: Planned; onClose:()=>void; onDelete:()=>void; onDuplicate:()=>void; onSave:(p:Planned)=>void; goals: EditableGoal[] }){
+function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals, accounts, dynamicAccounts }:{ item: Planned; onClose:()=>void; onDelete:()=>void; onDuplicate:()=>void; onSave:(p:Planned)=>void; goals: EditableGoal[]; accounts: Record<string, number>; dynamicAccounts: string[] }){
   const [draft, setDraft] = useState<Planned>(()=> JSON.parse(JSON.stringify(item)))
   useEffect(()=>{ setDraft(JSON.parse(JSON.stringify(item))) }, [item?.id])
   
   // Create dynamic account list combining default accounts + goal accounts
-  const acctOpts = getAllDynamicAccounts(goals)
+  const acctOpts = dynamicAccounts
   
   const update = (patch: Partial<Planned>) => setDraft(d=> ({ ...d, ...patch }))
   const toggleBudget = () => {
@@ -2028,6 +2069,131 @@ function Spinner({ small, className='' }:{ small?:boolean; className?:string }){
     <div className={`relative ${size} ${className}`} role="progressbar" aria-label="Loading">
       <div className="absolute inset-0 rounded-full border-2 border-gray-200" aria-hidden="true" />
       <div className="absolute inset-0 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" aria-hidden="true" />
+    </div>
+  )
+}
+
+// --- Balances Management Panel ---
+function BalancesManagementPanel({
+  accounts,
+  balancesStart,
+  onUpdateBalance,
+  onAddAccount,
+  onRemoveAccount,
+  onUpdateBalancesStart
+}: {
+  accounts: Record<string, number>
+  balancesStart: string
+  onUpdateBalance: (accountId: string, balance: number) => void
+  onAddAccount: (accountId: string, balance: number) => void
+  onRemoveAccount: (accountId: string) => void
+  onUpdateBalancesStart: (date: string) => void
+}) {
+  const [newAccountName, setNewAccountName] = useState<string>('')
+  const [newAccountBalance, setNewAccountBalance] = useState<number>(0)
+  const [showAddForm, setShowAddForm] = useState<boolean>(false)
+
+  const handleAddAccount = () => {
+    if (newAccountName.trim() && !accounts.hasOwnProperty(newAccountName.trim())) {
+      const accountId = newAccountName.trim().toLowerCase().replace(/\s+/g, '_')
+      onAddAccount(accountId, newAccountBalance)
+      setNewAccountName('')
+      setNewAccountBalance(0)
+      setShowAddForm(false)
+    }
+  }
+
+  const sortedAccountEntries = Object.entries(accounts).sort(([a], [b]) => {
+    // Sort core accounts first, then alphabetically
+    const aCoreRequired = isCoreRequiredAccount(a)
+    const bCoreRequired = isCoreRequiredAccount(b)
+    if (aCoreRequired && !bCoreRequired) return -1
+    if (!aCoreRequired && bCoreRequired) return 1
+    return a.localeCompare(b)
+  })
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-end gap-2">
+        <div>
+          <Label>Balances as of</Label>
+          <Input type="date" value={balancesStart} onChange={e => onUpdateBalancesStart(e.target.value)} />
+        </div>
+        <Button 
+          variant="outline" 
+          size="sm"
+          onClick={() => setShowAddForm(!showAddForm)}
+        >
+          + Add Account
+        </Button>
+      </div>
+
+      {showAddForm && (
+        <Card className="p-4 bg-blue-50 border-blue-200">
+          <div className="flex gap-2 items-end">
+            <div className="flex-1">
+              <Label>Account Name</Label>
+              <Input
+                placeholder="e.g., vacation_fund"
+                value={newAccountName}
+                onChange={e => setNewAccountName(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleAddAccount()}
+              />
+            </div>
+            <div>
+              <Label>Starting Balance</Label>
+              <Input
+                type="number"
+                value={newAccountBalance}
+                onChange={e => setNewAccountBalance(Number(e.target.value) || 0)}
+                onKeyDown={e => e.key === 'Enter' && handleAddAccount()}
+              />
+            </div>
+            <Button onClick={handleAddAccount} size="sm">
+              Add
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setShowAddForm(false)}>
+              Cancel
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {sortedAccountEntries.map(([accountId, balance]) => {
+          const isCore = isCoreRequiredAccount(accountId)
+          const displayName = accountId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
+          
+          return (
+            <Card key={accountId} className={isCore ? "border-blue-200 bg-blue-50" : ""}>
+              <CardContent className="p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <Label className="font-medium flex items-center gap-2">
+                    {displayName}
+                    {isCore && <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded">Required</span>}
+                  </Label>
+                  {!isCore && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onRemoveAccount(accountId)}
+                      className="text-red-600 hover:text-red-800 hover:bg-red-50 p-1 h-6 w-6"
+                    >
+                      ×
+                    </Button>
+                  )}
+                </div>
+                <Input
+                  type="number"
+                  value={balance}
+                  onChange={e => onUpdateBalance(accountId, Number(e.target.value) || 0)}
+                  className="w-full"
+                />
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
     </div>
   )
 }

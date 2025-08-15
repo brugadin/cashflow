@@ -70,7 +70,14 @@ export type SettingsState = {
   returns: { ai: ScenarioSet; tech: ScenarioSet; global: ScenarioSet }
 }
 
-// Default accounts using core account IDs, but AccountsMap can contain any dynamic accounts
+// Core default accounts that should always be available
+export const coreDefaultAccounts: Record<string, number> = {
+  personal: 0,
+  shared: 0,
+  invest: 0,
+}
+
+// Legacy default accounts for migration/compatibility
 export const defaultAccounts: Record<CoreAccountId, number> = {
   personal: 0,
   shared: 0,
@@ -80,6 +87,27 @@ export const defaultAccounts: Record<CoreAccountId, number> = {
   dr_car: 0,
   dr_excursions: 0,
   ski_fund: 0,
+}
+
+// Helper to check if an account is a core (always required) account
+export function isCoreRequiredAccount(accountId: string): boolean {
+  return ['personal', 'shared', 'invest'].includes(accountId)
+}
+
+// Helper to get default accounts for new users
+export function getDefaultAccountsForNewUser(): Record<string, number> {
+  return { ...coreDefaultAccounts }
+}
+
+// Helper to ensure core accounts exist in any accounts object
+export function ensureCoreAccounts(accounts: Record<string, number>): Record<string, number> {
+  const result = { ...accounts }
+  Object.keys(coreDefaultAccounts).forEach(accountId => {
+    if (!(accountId in result)) {
+      result[accountId] = coreDefaultAccounts[accountId]
+    }
+  })
+  return result
 }
 
 export const defaultSettings: SettingsState = {
@@ -98,40 +126,7 @@ export const defaultSettings: SettingsState = {
   },
 }
 
-export const defaultPlanned: Planned[] = [
-  { id: 'salary', active: true, type: 'income', amount: 5130, account: 'personal', label: 'Salary (net)', start: '2025-08-25', recurrence: { kind: 'monthly_fixed', day: 25 } },
-  { id: 'user2shared', active: true, type: 'transfer', amount: 2500, from: 'personal', to: 'shared', label: 'Transfer to Shared', start: '2025-08-26', recurrence: { kind: 'monthly_fixed', day: 26 } },
-  { id: 'justyna2shared', active: true, type: 'income', amount: 2500, account: 'shared', label: 'Justyna → Shared (LBD)', start: '2025-08-30', recurrence: { kind: 'monthly_lbd' } },
-  { id: 'subs', active: true, type: 'expense', amount: 34.98, account: 'personal', label: 'Spotify+PayPal', start: '2025-08-18', recurrence: { kind: 'monthly_fixed', day: 18 } },
-  { id: 'health', active: true, type: 'expense', amount: 166, account: 'personal', label: 'Health insurance', start: '2025-08-31', recurrence: { kind: 'monthly_eom' } },
-  { id: 'wants', active: true, type: 'expense', amount: 330, account: 'personal', label: 'Wants (monthly)', start: '2025-08-27', recurrence: { kind: 'monthly_fixed', day: 27 }, budgetCategory: 'Wants', spendClass: 'wants' },
-  { id: 'groceries', active: true, type: 'expense', amount: 175, account: 'personal', label: 'Groceries (weekly)', start: '2025-08-10', recurrence: { kind: 'weekly', dayOfWeek: 0 }, budgetCategory: 'Groceries', spendClass: 'fixed' },
-  { id: 'mortgage', active: true, type: 'expense', amount: 2190, account: 'shared', label: 'Mortgage', start: '2025-09-01', recurrence: { kind: 'monthly_fixed', day: 1 } },
-  { id: 'internet', active: true, type: 'expense', amount: 56, account: 'shared', label: 'Internet (KPN)', start: '2025-08-05', recurrence: { kind: 'monthly_fixed', day: 5 } },
-  { id: 'loan', active: true, type: 'expense', amount: 514.06, account: 'shared', label: 'Loan (EOM)', start: '2025-08-31', recurrence: { kind: 'monthly_eom' } },
-  { id: 'childcare', active: true, type: 'expense', amount: 2227.16, account: 'shared', label: 'Childcare (29th)', start: '2025-08-29', recurrence: { kind: 'monthly_fixed', day: 29 } },
-  { id: 'etfAug', active: true, type: 'transfer', amount: 800, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-08-27', recurrence: { kind: 'none' } },
-  { id: 'etfSep', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-09-27', recurrence: { kind: 'monthly_fixed', day: 27, until: '2025-10-27' } },
-  { id: 'etfOct', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'etfNov', active: true, type: 'transfer', amount: 300, from: 'personal', to: 'invest', label: 'ETF buy (trimmed)', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'etfDec', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'invest', label: 'ETF buy', start: '2025-12-27', recurrence: { kind: 'monthly_fixed', day: 27, until: '2026-02-27' } },
-  { id: 'etfMar', active: true, type: 'transfer', amount: 1000, from: 'personal', to: 'invest', label: 'ETF buy', start: '2026-03-27', recurrence: { kind: 'none' } },
-  { id: 'dr_flights1', active: true, type: 'transfer', amount: 300, from: 'personal', to: 'dr_flights', label: 'Save: DR Flights', start: '2025-08-27', recurrence: { kind: 'none' } },
-  { id: 'dr_flights2', active: true, type: 'transfer', amount: 1100, from: 'personal', to: 'dr_flights', label: 'Save: DR Flights', start: '2025-09-27', recurrence: { kind: 'none' } },
-  { id: 'dr_flights3', active: true, type: 'transfer', amount: 600, from: 'personal', to: 'dr_flights', label: 'Save: DR Flights', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'dr_resort1', active: true, type: 'transfer', amount: 350, from: 'personal', to: 'dr_resort', label: 'Save: DR Resort', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'dr_resort2', active: true, type: 'transfer', amount: 350, from: 'personal', to: 'dr_resort', label: 'Save: DR Resort', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'dr_car1', active: true, type: 'transfer', amount: 250, from: 'personal', to: 'dr_car', label: 'Save: DR Car', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'dr_car2', active: true, type: 'transfer', amount: 250, from: 'personal', to: 'dr_car', label: 'Save: DR Car', start: '2025-12-27', recurrence: { kind: 'none' } },
-  { id: 'dr_exc1', active: true, type: 'transfer', amount: 150, from: 'personal', to: 'dr_excursions', label: 'Save: DR Excursions', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'dr_exc2', active: true, type: 'transfer', amount: 150, from: 'personal', to: 'dr_excursions', label: 'Save: DR Excursions', start: '2025-12-27', recurrence: { kind: 'none' } },
-  { id: 'ski1', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2025-10-27', recurrence: { kind: 'none' } },
-  { id: 'ski2', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2025-11-27', recurrence: { kind: 'none' } },
-  { id: 'ski3', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2025-12-27', recurrence: { kind: 'none' } },
-  { id: 'ski4', active: true, type: 'transfer', amount: 500, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2026-01-27', recurrence: { kind: 'none' } },
-  { id: 'ski5', active: true, type: 'transfer', amount: 400, from: 'personal', to: 'ski_fund', label: 'Save: Ski Fund', start: '2026-02-27', recurrence: { kind: 'none' } },
-  { id: 'cc', active: true, type: 'expense', amount: 324, account: 'personal', label: 'Credit Card payoff', start: '2025-09-04', recurrence: { kind: 'none' } },
-]
+export const defaultPlanned: Planned[] = [];
 
 export function ensureSettings(raw: any): SettingsState {
   const d = defaultSettings
