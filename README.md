@@ -263,19 +263,31 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ---
 
-**Last Updated**: August 15, 2025 (v0.33)  
+**Last Updated**: August 15, 2025 (v0.34)  
 **Production Status**: ✅ Fully Operational  
 **Known Issues**: None  
 
 ## Recent Updates
 
-### v0.30 - Tab Order Reorder & Date Range Persistence (August 14, 2025)
-### v0.31 - Date Range Null Initialization Fix (August 14, 2025)
-- Fixed production flicker/infinite loading when `/api/userdata/date_range` returned null (no existing record)
-- Memoized default date range object to maintain stable reference
-- Auto-persist default date range to server on first load when missing (prevents repeated null cycles)
-- Result: smooth initial load, single GET + queued PUT, clean telemetry gating
-- Reordered main Planner navigation: Budgets (new default) → Goals → Planned → Settings (Editor) for more natural budgeting-first workflow
+### v0.34 - Goals Progress Calculation Fix (August 15, 2025)
+- **FIXED GOALS CALCULATION BUG**: Resolved critical issue where custom goal accounts (like "emergency_funds") showed NaN values and broken progress bars
+- **ROOT CAUSE SOLVED**: Static AccountId type system was preventing dynamic goal accounts from being included in simulation data
+- **DYNAMIC ACCOUNT SYSTEM IMPLEMENTED**: Replaced static AccountId union type with flexible string type while maintaining backwards compatibility
+- **INTEGRATION FIX**: Added `ensureAccountsForGoals()` calls to main projection and KPI simulation pipelines to automatically create missing goal accounts
+- **COMPREHENSIVE SOLUTION**: Updated 5 key areas in Planner component - main projection, KPI projection, goals tab validation, goal tracking, and error handling
+- **USER EXPERIENCE IMPROVED**: Custom goals now show proper progress tracking instead of configuration warnings
+- **TYPE SAFETY MAINTAINED**: Introduced CoreAccountId for backwards compatibility while enabling dynamic account creation
+- **TECHNICAL BENEFITS**: Eliminated TypeScript compilation errors, automatic account management, future-proof architecture for any custom goal accounts
+
+### v0.33 - Dynamic Account Selection & React Key Deduplication Fix (August 15, 2025)
+- **DYNAMIC GOALS INTEGRATION**: Implemented comprehensive dynamic account system enabling goal accounts (e.g., "emergency_funds") to appear in all account dropdowns throughout the application
+- **REACT KEY DEDUPLICATION FIX**: Resolved critical React warning about duplicate keys in Select components caused by goal accounts overlapping with base accounts (e.g., `dr_flights` appearing twice)
+- **COMPREHENSIVE ACCOUNT DROPDOWN FIXES**: Replaced all 5 hardcoded AccountId arrays with centralized `getAllDynamicAccounts(goals)` helper function using `Set` deduplication
+- **TYPE SAFETY MAINTAINED**: Removed restrictive AccountId union type constraints while preserving TypeScript compilation and runtime safety
+- **LOCATIONS FIXED**: endBalancesData pie chart (line 495), AddOneOffForm (lines 1100, 1503), AddPlannedForm (1584), EditPlannedDialog (1699)
+- **HELPER FUNCTION**: Created `getAllDynamicAccounts()` with automatic deduplication: `[...new Set([...baseAccounts, ...goalAccounts])]`
+- **GOALS PARAMETER INTEGRATION**: Updated AddOneOffForm component signature to accept and use goals parameter for dynamic account generation
+- **PRODUCTION VERIFIED**: Frontend builds successfully, all account dropdowns now properly display goal accounts without duplicate key warnings
 
 ### v0.32 - Telemetry Aggregation (August 15, 2025)
 - Migrated Cosmos DB telemetry from per-event documents to a single aggregate document containing an events array with sequential IDs for lower RU and faster reads.
@@ -287,15 +299,14 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 - Updated Status/Loading components to treat date range alongside accounts / planned / oneoffs / goals / ui_preferences
 - Documentation & agent guide updated to reflect new default tab and persistence change
 
-### v0.33 - Dynamic Account Selection & React Key Deduplication Fix (August 15, 2025)
-- **DYNAMIC GOALS INTEGRATION**: Implemented comprehensive dynamic account system enabling goal accounts (e.g., "emergency_funds") to appear in all account dropdowns throughout the application
-- **REACT KEY DEDUPLICATION FIX**: Resolved critical React warning about duplicate keys in Select components caused by goal accounts overlapping with base accounts (e.g., `dr_flights` appearing twice)
-- **COMPREHENSIVE ACCOUNT DROPDOWN FIXES**: Replaced all 5 hardcoded AccountId arrays with centralized `getAllDynamicAccounts(goals)` helper function using `Set` deduplication
-- **TYPE SAFETY MAINTAINED**: Removed restrictive AccountId union type constraints while preserving TypeScript compilation and runtime safety
-- **LOCATIONS FIXED**: endBalancesData pie chart (line 495), AddOneOffForm (lines 1100, 1503), AddPlannedForm (1584), EditPlannedDialog (1699)
-- **HELPER FUNCTION**: Created `getAllDynamicAccounts()` with automatic deduplication: `[...new Set([...baseAccounts, ...goalAccounts])]`
-- **GOALS PARAMETER INTEGRATION**: Updated AddOneOffForm component signature to accept and use goals parameter for dynamic account generation
-- **PRODUCTION VERIFIED**: Frontend builds successfully, all account dropdowns now properly display goal accounts without duplicate key warnings
+### v0.31 - Date Range Null Initialization Fix (August 14, 2025)
+- Fixed production flicker/infinite loading when `/api/userdata/date_range` returned null (no existing record)
+- Memoized default date range object to maintain stable reference
+- Auto-persist default date range to server on first load when missing (prevents repeated null cycles)
+- Result: smooth initial load, single GET + queued PUT, clean telemetry gating
+- Reordered main Planner navigation: Budgets (new default) → Goals → Planned → Settings (Editor) for more natural budgeting-first workflow
+
+### v0.30 - Tab Order Reorder & Date Range Persistence (August 14, 2025)
 
 ### v0.29 - Conscious Spending Classification & Chart (August 14, 2025)
 - Added conscious spending classes for recurring expenses: fixed / investments / savings / wants

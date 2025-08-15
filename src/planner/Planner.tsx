@@ -19,6 +19,7 @@ import {
   defaultPlanned,
   ensureSettings,
   sanitizePlanned,
+  ensureAccountsForGoals,
   addMonths,
   iso,
   fmtEUR,
@@ -430,6 +431,9 @@ export default function Planner(){
     const viewStartDate = new Date(start);
     const balancesStartDate = new Date(balancesStart);
     
+    // Ensure accounts include all accounts needed for goals and planned items
+    const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
+    
     // Find the earliest planned transaction that might affect the view window
     const earliestRelevantDate = planned.reduce((earliest, p) => {
       if (!p.active) return earliest;
@@ -459,16 +463,18 @@ export default function Planner(){
     
     // Combine persisted oneOffs + synthetic overspend deltas
     const mergedOneOffs = [...oneOffs, ...overspendSyntheticOneOffs]
-    return simulate(accounts, planned, mergedOneOffs, effectiveStart, new Date(end), settings);
-  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, start, end, settings])
+    return simulate(safeAccounts, planned, mergedOneOffs, effectiveStart, new Date(end), settings);
+  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, start, end, settings, goals])
   
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
   const kpiProjection = useMemo(()=> {
+    // Ensure accounts include all accounts needed for goals and planned items
+    const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
     // Include synthetic overspend one-offs in KPI calculations for accurate dip detection
     const kpiMergedOneOffs = [...oneOffs, ...overspendSyntheticOneOffs]
-    return simulate(accounts, planned, kpiMergedOneOffs, new Date(balancesStart), kpiEndDate, settings)
-  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, kpiEndDate, settings])
+    return simulate(safeAccounts, planned, kpiMergedOneOffs, new Date(balancesStart), kpiEndDate, settings)
+  }, [accounts, planned, oneOffs, overspendSyntheticOneOffs, balancesStart, kpiEndDate, settings, goals])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
@@ -590,7 +596,8 @@ export default function Planner(){
   const firstDipDay = kpiProjection.days.find(d => d.personal < settings.guardrailFloor)
   const nextDip = firstDipDay ? firstDipDay.date : null
   const goalsOnTrack = goals.filter((g:any)=>{
-    try { return goalIsOnTrack(g, start, accounts) !== false } catch { return true }
+    const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
+    try { return goalIsOnTrack(g, start, safeAccounts) !== false } catch { return true }
   }).length
   const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
   const showSafety = minPersonal < settings.overdraftLimit
@@ -1285,13 +1292,43 @@ export default function Planner(){
                   <div className="text-xs text-gray-600 max-w-prose">Track progress toward each savings goal. Bars show projected balance by the selected end date or goal target date (whichever is earlier). ETA uses current auto‑contribution cadence.</div>
                   <div className="space-y-3">
                     {goals.length===0 && <div className="text-sm text-gray-500">No goals yet. Use Add goal below.</div>}
-                    {goals.map((g:any, idx:number)=>{
-                      const safeTarget = Number(g.targetAmount||0)
+                    {(() => {
+                      // Ensure accounts include goal accounts for proper validation
+                      const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
+                      
+                      return goals.map((g:any, idx:number)=>{
+                        const safeTarget = Number(g.targetAmount||0)
                       const hasTarget = safeTarget > 0
                       const evalISO = (g.targetDate && new Date(g.targetDate) < new Date(end)) ? g.targetDate : end
                       const dayExact = projection.days.find((d:any)=> d.date === evalISO)
                       const dayNear = dayExact || [...projection.days].reverse().find((d:any)=> d.date <= evalISO) || projection.days[projection.days.length-1]
-                      const predicted = Number(dayNear?.[g.accountId] ?? (accounts[g.accountId]||g.startingBalance||0))
+                      // For goal-specific accounts, prefer simulation data if available, otherwise use goal's starting balance
+                      const accountBalance = g.accountId in safeAccounts ? safeAccounts[g.accountId] : (g.startingBalance || 0)
+                      // Ensure we get a valid number - check if dayNear value exists and is valid before using it
+                      const dayNearValue = dayNear?.[g.accountId]
+                      const predicted = dayNearValue != null && !isNaN(Number(dayNearValue)) ? Number(dayNearValue) : Number(accountBalance || 0)
+                      
+                      // Check if account exists in simulation data - now supports dynamic accounts
+                      const accountExists = g.accountId in safeAccounts;
+                      
+                      // Handle missing accounts gracefully - show configuration error instead of broken progress
+                      if (!accountExists) {
+                        return (
+                          <div key={g.id} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2">
+                            <div className="flex items-start justify-between gap-4 mb-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="font-medium text-sm text-amber-800" title={g.name}>{idx+1}. {g.name}</div>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-200 text-amber-700">⚠️ CONFIG</span>
+                              </div>
+                            </div>
+                            <div className="text-xs text-amber-700">
+                              Account "{g.accountId}" not found in simulation data.<br/>
+                              Available accounts: {Object.keys(safeAccounts).join(', ')}
+                            </div>
+                          </div>
+                        )
+                      }
+                      
                       const pctNum = hasTarget ? Math.min(100, Math.max(0, Math.round((predicted/Math.max(1, safeTarget))*100))) : 0
                       const pct = `${pctNum}%`
                       // color scale tiers
@@ -1323,7 +1360,8 @@ export default function Planner(){
                           </div>
                         </div>
                       )
-                    })}
+                      })
+                    })()} 
                   </div>
                 </div>
                 <div className="space-y-3">

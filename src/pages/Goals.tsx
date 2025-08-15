@@ -49,7 +49,10 @@ function GoalCard({ goal, accounts, onRemove, onUpdate }:{ goal: Goal; accounts:
   const req = requiredMonthly(goal, today, accounts)
   const eta = estimateEta(goal, today, accounts)
   const track = isOnTrack(goal, today, accounts)
-  const pct = Math.min(100, Math.round(((accounts[goal.accountId]||goal.startingBalance||0) / Math.max(1, goal.targetAmount)) * 100))
+  // Use proper fallback logic for custom goal accounts with validation
+  const accountValue = goal.accountId in accounts ? accounts[goal.accountId] : goal.startingBalance
+  const currentBalance = accountValue != null && !isNaN(Number(accountValue)) ? Number(accountValue) : Number(goal.startingBalance || 0)
+  const pct = Math.min(100, Math.round(((currentBalance || 0) / Math.max(1, goal.targetAmount)) * 100))
   return (
     <Card className="rounded-2xl shadow-sm">
       <CardContent className="p-4 grid gap-2">

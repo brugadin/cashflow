@@ -1,7 +1,11 @@
 // Core planner types, defaults, and utility helpers for reuse across UI and tests.
 // Keep this file UI-free and side-effect-free for easy testing.
 
-export type AccountId =
+// Account IDs should be dynamic to support custom goal accounts
+export type AccountId = string
+
+// Predefined core account IDs for type safety where needed
+export type CoreAccountId =
   | 'personal'
   | 'shared'
   | 'invest'
@@ -25,9 +29,9 @@ export type Planned = {
   active: boolean
   type: 'income' | 'expense' | 'transfer'
   amount: number
-  from?: AccountId
-  to?: AccountId
-  account?: AccountId
+  from?: AccountId  // Now supports any dynamic account ID
+  to?: AccountId    // Now supports any dynamic account ID
+  account?: AccountId // Now supports any dynamic account ID
   label: string
   start: string
   recurrence: Recurrence
@@ -42,9 +46,9 @@ export type OneOff = {
   date: string
   type: 'income' | 'expense' | 'transfer'
   amount: number
-  from?: AccountId
-  to?: AccountId
-  account?: AccountId
+  from?: AccountId  // Now supports any dynamic account ID
+  to?: AccountId    // Now supports any dynamic account ID
+  account?: AccountId // Now supports any dynamic account ID
   label: string
   // If this one‑off is an actual spend tracked against a recurring budget category
   budgetCategory?: string
@@ -66,7 +70,8 @@ export type SettingsState = {
   returns: { ai: ScenarioSet; tech: ScenarioSet; global: ScenarioSet }
 }
 
-export const defaultAccounts: AccountsMap = {
+// Default accounts using core account IDs, but AccountsMap can contain any dynamic accounts
+export const defaultAccounts: Record<CoreAccountId, number> = {
   personal: 0,
   shared: 0,
   invest: 0,
@@ -162,6 +167,52 @@ export function ensureSettings(raw: any): SettingsState {
       },
     },
   }
+}
+
+// Helper function to ensure accounts map contains necessary accounts for goals/planned items
+export function ensureAccountsForGoals(
+  accounts: Record<string, number>,
+  goals: Array<{ accountId?: string }>,
+  planned: Planned[] = []
+): Record<string, number> {
+  const result = { ...accounts }
+  
+  // Ensure all goal accounts exist
+  goals.forEach(goal => {
+    if (goal.accountId && !(goal.accountId in result)) {
+      // Silently add missing goal accounts with 0 balance
+      result[goal.accountId] = 0
+    }
+  })
+  
+  // Ensure all planned transfer accounts exist
+  planned.forEach(p => {
+    if (p.type === 'transfer') {
+      if (p.from && !(p.from in result)) {
+        console.warn(`Adding missing 'from' account for planned ${p.id}: ${p.from}`)
+        result[p.from] = 0
+      }
+      if (p.to && !(p.to in result)) {
+        console.warn(`Adding missing 'to' account for planned ${p.id}: ${p.to}`)
+        result[p.to] = 0
+      }
+    }
+    if (p.account && !(p.account in result)) {
+      console.warn(`Adding missing account for planned ${p.id}: ${p.account}`)
+      result[p.account] = 0
+    }
+  })
+  
+  return result
+}
+
+// Check if an account ID is a core predefined account
+export function isCoreAccount(accountId: string): accountId is CoreAccountId {
+  const coreAccounts: CoreAccountId[] = [
+    'personal', 'shared', 'invest', 'dr_flights', 'dr_resort', 
+    'dr_car', 'dr_excursions', 'ski_fund'
+  ]
+  return coreAccounts.includes(accountId as CoreAccountId)
 }
 
 export function sanitizePlanned(list: any[]): Planned[] {

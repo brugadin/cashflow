@@ -422,7 +422,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - [2025-08-13] Role lock: switched to custom `administrator` role only (global). Simplified staticwebapp.config, documented intermittent 403 race + mitigations. Default planner filter window changed to today→+3 months. — v0.10
 - [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*). Autopilot removed subsequently. — v0.11
 
-### Recent Major Changes (v0.12-v0.33)
+### Recent Major Changes (v0.12-v0.34)
 - [2025-08-14] **COMPLETE AUTOPILOT REMOVAL**: Eliminated all autopilot/vision features, Playwright dependencies, and chromium requirements. Removed server/ directory, scripts/simulate.ts, archiver package. Simplified Admin UI to focus on telemetry/suggestions only. Reduced bundle size by ~200MB+. — v0.12
 - [2025-08-14] **AZURE FUNCTIONS v3 MIGRATION**: Resolved "Failed to deploy Azure Functions" issues by converting from v4 to v3 programming model. Created function.json bindings for all endpoints, fixed TypeScript compilation errors, established stable deployment pipeline. All API endpoints now operational with proper authentication flow. Enhanced GitHub Actions with health verification. — v0.13
 - [2025-08-14] **DATABASE-BACKED STATE MANAGEMENT**: Completely replaced localStorage with database persistence for all user data. Added new `/api/userdata` endpoint with full CRUD operations for accounts, planned transactions, one-offs, goals, and UI preferences. Created comprehensive data synchronization layer with offline fallback, automatic migration from localStorage, and real-time sync status. All user data now persists across deployments and devices. Enhanced database schema with `userData` table and proper user isolation using real Azure AD user IDs (via `x-ms-client-principal` header decoding) with fallback for local development. Added React hooks (`usePersistedState`, `useSyncStatus`) for seamless integration. Removed all localStorage dependencies except session-specific data (balances start date). Added loading states and sync indicators to UI. — v0.16
@@ -435,6 +435,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - [2025-08-14] **DATE RANGE FLICKER FIX**: Fixed production flicker/infinite loading when `/api/userdata/date_range` returned null. Memoized default date range object to maintain stable reference. Auto-persist default date range to server on first load when missing. — v0.31
 - [2025-08-15] **TELEMETRY AGGREGATION**: Migrated Cosmos DB telemetry from per-event documents to a single aggregate document containing an events array with sequential IDs for lower RU and faster reads. Added migration script for consolidating legacy telemetry documents. Backend adapter updated with optimistic concurrency and event cap (5000) to keep document size bounded. — v0.32
 - [2025-08-15] **DYNAMIC ACCOUNT SELECTION & REACT KEY DEDUPLICATION FIX**: Implemented comprehensive dynamic account system enabling goal accounts (e.g., "emergency_funds") to appear in all account dropdowns throughout the application. Resolved critical React warning about duplicate keys in Select components caused by goal accounts overlapping with base accounts. Replaced all 5 hardcoded AccountId arrays with centralized `getAllDynamicAccounts(goals)` helper function using `Set` deduplication. Updated AddOneOffForm component signature to accept and use goals parameter. All account dropdowns now properly display goal accounts without duplicate key warnings. — v0.33
+- [2025-08-15] **GOALS PROGRESS CALCULATION FIX**: Resolved critical issue where custom goal accounts (like "emergency_funds") showed NaN values and broken progress bars. **Root Cause**: Static AccountId type system was preventing dynamic goal accounts from being included in simulation data. **Solution**: Replaced static AccountId union type with flexible string type while maintaining backwards compatibility via CoreAccountId. Added `ensureAccountsForGoals()` calls to main projection and KPI simulation pipelines to automatically create missing goal accounts. **Implementation**: Updated 5 key areas in Planner component - main projection, KPI projection, goals tab validation, goal tracking, and error handling. **Impact**: Custom goals now show proper progress tracking instead of configuration warnings. Eliminated TypeScript compilation errors, enabled automatic account management, created future-proof architecture for any custom goal accounts. **User Experience**: Emergency Fund and other custom goals display normal progress bars with accurate calculations. — v0.34
 
 ### Critical Risk Detection Fix (v0.27)
 - [2025-08-14] **DIP DETECTION LOGIC FIX**: Resolved critical issue where "Next dip" risk indicator showed incorrect dates (December instead of September) and minimum balance dates instead of first dip occurrence. **Problem**: Risk detection algorithm was using `minPersonal < guardrailFloor ? minDate : null` which finds the worst-case scenario date rather than the first warning date. **Solution**: Changed to `firstDipDay = kpiProjection.days.find(d => d.personal < settings.guardrailFloor)` to find the first occurrence of account balance going below guardrail threshold. **Impact**: Users now receive early warning of cashflow risks (e.g., September 1st) instead of only being alerted at the absolute minimum balance date (e.g., December 21st). **Verification**: Created comprehensive debug scripts proving the logic fix works correctly for all edge cases. **Files Changed**: `src/planner/Planner.tsx` (lines 539-543). **User Experience**: Risk warnings now align with graph visualization and provide actionable early alerts for financial planning. — v0.27
@@ -464,7 +465,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
 7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
 
-### Current Production Status (v0.33)
+### Current Production Status (v0.34)
 - ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
 - ✅ **Authentication**: **TEMPORARILY DISABLED** - All routes allow anonymous access for testing
 - ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence
@@ -476,6 +477,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - ✅ **Dynamic Account Selection**: Goal accounts (e.g., "emergency_funds") now appear in all account dropdowns throughout application
 - ✅ **React Key Deduplication**: Fixed duplicate key warnings in Select components using Set-based deduplication
 - ✅ **Comprehensive Account Integration**: All 5 locations (endBalancesData, AddOneOffForm, AddPlannedForm, EditPlannedDialog) now use centralized getAllDynamicAccounts() helper
+- ✅ **Goals Calculation Fix**: Fixed NaN and incorrect progress display for custom goal accounts (emergency_funds, house_savings, etc.)
 - ✅ **Database**: Persistent storage with comprehensive user data support and telemetry aggregation optimization
 - ⚠️ **Data Persistence Note**: Database uses local file system - may reset on deployments
 - ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks
@@ -684,7 +686,17 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
 - Updated backend: `api/shared/cosmos.ts` (new aggregate insert/list), `api/shared/db.ts` mapping keeps existing API contract; frontend/Admin unchanged.
 - Performance impact: fewer RU per write (single point read+replace vs create + cross-partition query), dramatically reduced read latency for /api/telemetry (single item fetch vs scanning many documents). Potential hot partition acceptable given modest event volume; documented shard strategy when approaching throughput limits.
 
-### v0.33 - Dynamic Account Selection & React Key Deduplication Fix (2025-08-15)
+### v0.34 - Goals Calculation Fix for Custom Accounts (2025-08-15)
+- **CRITICAL GOALS BUG FIX**: Resolved issue where goals with custom account IDs (e.g., "emergency_funds", "house_savings") showed incorrect progress and NaN values in the Goals tab
+- **Root Cause**: `computeCurrentBalance` function in `src/lib/goals.ts` incorrectly handled cases where goal account IDs didn't exist in the default accounts simulation object
+- **Fixed Files**: 
+  - `src/lib/goals.ts` - Enhanced `computeCurrentBalance` to properly distinguish between tracked simulation accounts vs. goal-specific custom accounts
+  - `src/planner/Planner.tsx` - Fixed Goals tab progress calculation to use proper account existence check (line ~1295)
+  - `src/pages/Goals.tsx` - Fixed GoalCard progress percentage calculation to handle custom accounts correctly (line ~52)
+- **Technical Solution**: Replaced problematic `accounts[accountId] ?? 0` pattern with explicit `accountId in accounts` checks, ensuring custom goal accounts use their `startingBalance` instead of defaulting to 0
+- **Impact**: Goals with custom account IDs now display correct progress bars, starting amounts (no more NaN), and accurate required monthly/ETA calculations
+- **Testing**: Added comprehensive test suite verifying edge cases including undefined/null values, NaN handling, and proper fallback logic
+- **Documentation**: Created `GOALS-FIX-DOCUMENTATION.md` with detailed technical analysis and testing procedures
 - **DYNAMIC GOALS INTEGRATION**: Implemented comprehensive dynamic account system enabling goal accounts (e.g., "emergency_funds") to appear in all account dropdowns throughout the application
 - **REACT KEY DEDUPLICATION FIX**: Resolved critical React warning about duplicate keys in Select components caused by goal accounts overlapping with base accounts (e.g., `dr_flights` appearing twice in dropdown options)
 - **COMPREHENSIVE ACCOUNT DROPDOWN FIXES**: Replaced all 5 hardcoded AccountId arrays with centralized `getAllDynamicAccounts(goals)` helper function

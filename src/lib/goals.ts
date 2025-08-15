@@ -13,7 +13,7 @@ export interface Goal {
   startingBalance: number
   priority: 1 | 2 | 3 | 4 | 5
   autoContribution?: { amount: number; cadence: Cadence; day: DayToken }
-  accountId: 'dr_flights'|'dr_resort'|'dr_car'|'dr_excursions'|'ski_fund'|'invest'|string
+  accountId: string // Now supports any dynamic account ID including custom goal accounts
   allowBorrowFrom: boolean
   borrowLimitPct?: number // default 0.3
   notes?: string
@@ -30,9 +30,17 @@ export function monthsUntil(fromISO: string, toISO?: string): number {
 }
 
 export function computeCurrentBalance(goal: Goal, accounts: Record<string, number>): number {
-  const accVal = Number(accounts[goal.accountId] ?? 0)
-  // startingBalance is the baseline; if the account is tracked, prefer live value if larger
-  return Math.max(Number(goal.startingBalance || 0), accVal)
+  const startingBalance = Number(goal.startingBalance || 0)
+  
+  // Check if the account exists in the simulation accounts
+  if (goal.accountId in accounts) {
+    const accVal = Number(accounts[goal.accountId] || 0) // Handle undefined/null values
+    // If account is tracked in simulation, use the larger of starting balance or current simulation value
+    return Math.max(startingBalance, accVal)
+  }
+  
+  // For goal-specific accounts not in simulation (e.g., "emergency_funds"), use starting balance
+  return startingBalance
 }
 
 export function requiredMonthly(goal: Goal, todayISO: string, accounts: Record<string, number>): number | null {
