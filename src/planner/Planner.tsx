@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectItem } from '@/components/ui/select'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell, BarChart, Bar, Legend } from 'recharts'
-import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
+import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 import { usePersistedState, useUserData, useSyncStatus } from '@/hooks/usePersistedState'
 import {
@@ -110,8 +110,7 @@ export default function Planner(){
   const emptyBudgetActuals = useMemo(() => [], [])
   const defaultUiPrefs = useMemo(() => ({
     showCats: { ai: true, tech: true, global: true },
-    showScens: { bear: false, base: true, bull: true },
-    priorities: { reduceWants: true, smoothEOM: true, keepETF: true }
+    showScens: { bear: false, base: true, bull: true }
   }), [])
 
   // Stable callbacks to prevent infinite loops in usePersistedState
@@ -152,7 +151,6 @@ export default function Planner(){
   const { data: uiPrefs, setData: setUiPrefs, isLoading: uiPrefsLoading, error: uiPrefsError, isOffline: uiPrefsOffline } = usePersistedState<{
     showCats: { ai: boolean; tech: boolean; global: boolean }
     showScens: { bear: boolean; base: boolean; bull: boolean }
-    priorities: { reduceWants: boolean; smoothEOM: boolean; keepETF: boolean }
   }>('ui_preferences', defaultUiPrefs)
 
   // Sync status for UI feedback
@@ -191,8 +189,6 @@ export default function Planner(){
   const setShowCats = (value: any) => setUiPrefs(prev => ({ ...prev, showCats: value }))
   const showScens = uiPrefs.showScens || { bear: false, base: true, bull: true }
   const setShowScens = (value: any) => setUiPrefs(prev => ({ ...prev, showScens: value }))
-  const priorities = uiPrefs.priorities || { reduceWants: true, smoothEOM: true, keepETF: true }
-  const setPriorities = (value: any) => setUiPrefs(prev => ({ ...prev, priorities: value }))
 
   // Determine current preset based on showCats and showScens values
   const getCurrentPreset = (): 'minimal' | 'investing' | 'detailed' | '' => {
@@ -213,11 +209,6 @@ export default function Planner(){
     const saved = localStorage.getItem('planner_settings')
     try{ return ensureSettings(saved ? JSON.parse(saved) : defaultSettings) } catch{ return ensureSettings(defaultSettings) }
   })
-  const [llmProposals, setLlmProposals] = useState<any[] | null>(null)
-  const [llmSummary, setLlmSummary] = useState<string>('')
-  const [applyPreview, setApplyPreview] = useState<boolean>(false)
-  const [safetyPlan, setSafetyPlan] = useState<{ summary:string; rationale:string; actions:any[] }|null>(null)
-  const [planPreview, setPlanPreview] = useState<boolean>(false)
   const exportPlanJson = () => {
     const backup = {
       version: 'tacp.v2',
@@ -274,7 +265,8 @@ export default function Planner(){
   }
 
   // UI simplification states
-  const [panel, setPanel] = useState<'safety'|'balances'|'oneoff'|'recurring'|'settings'>('safety')
+  const [panel, setPanel] = useState<'balances'|'recurring'|'settings'>('balances') // 'recurring' label now shown as Planned inside Editor
+  const [showAddPlannedInline, setShowAddPlannedInline] = useState(false)
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
   // Reordered main tabs: Budgets → Goals → Planned → Editor (per request)
@@ -688,7 +680,6 @@ export default function Planner(){
     try { return goalIsOnTrack(g, start, safeAccounts) !== false } catch { return true }
   }).length
   const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
-  const showSafety = minPersonal < settings.overdraftLimit
 
   // Ensure settings is never undefined/null and has proper structure
   const safeSettings = settings ? ensureSettings(settings) : ensureSettings(defaultSettings)
@@ -912,7 +903,7 @@ export default function Planner(){
           </CardContent>
         </Card>
 
-  {/* Safety Advisor */}
+  {/* Editor Section */}
         {/* Tabs below the chart */}
         <Card>
           <CardContent className="p-4 space-y-3">
@@ -930,171 +921,12 @@ export default function Planner(){
               <div className="space-y-3">
                 <h3 className="font-semibold">Editor</h3>
                 <div className="flex flex-wrap gap-1 sm:gap-2 text-sm">
-          {(['safety','settings','balances','oneoff','recurring'] as const).map(p => (
+          {(['balances','recurring','settings'] as const).map(p => (
                     <Button key={p} size="sm" variant={panel===p?'secondary':'outline'} onClick={()=>{ setPanel(p); sendTelemetry({ event:'editor_panel_changed', panel:p }) }} className="flex-shrink-0 text-xs sm:text-sm">
-            {p==='safety'?'Safety':p==='settings'?'Settings':p==='balances'?'Balances':p==='oneoff'?'One‑off':'Recurring'}
+            {p==='balances'?'Accounts':p==='recurring'?'Planned':'Settings'}
                     </Button>
                   ))}
                 </div>
-
-                {panel==='safety' && (
-                  <div className="space-y-2">
-                    <h4 className="font-semibold">Safety advisor</h4>
-                    {showSafety ? (
-                      <>
-                        <div className="text-sm text-red-700">Forecast dips below overdraft by {fmtEUR(settings.overdraftLimit - minPersonal)}.</div>
-                        <div className="grid grid-cols-1 gap-2">
-                          {!settings.stagger && (
-                            <Button variant="outline" onClick={()=>{ setSettings(s=>ensureSettings({ ...s, stagger: true })); sendTelemetry({ event:'safety_fix_applied', fix:'enable_stagger' }) }}>Enable staggered debits</Button>
-                          )}
-                          <Button variant="outline" onClick={()=>{
-                            const newGuard = Math.min(-500, settings.overdraftLimit + 500)
-                            setSettings(s=>ensureSettings({ ...s, guardrailFloor: newGuard }))
-                            sendTelemetry({ event:'safety_fix_applied', fix:'raise_guardrail', value:newGuard })
-                          }}>Raise guardrail to {fmtEUR(Math.min(-500, settings.overdraftLimit + 500))}</Button>
-                          <Button onClick={()=>{
-                            const deficit = (settings.overdraftLimit - minPersonal) + 200
-                            const today = iso(new Date())
-                            addOneOff({ date: today, type:'transfer', amount: Math.max(50, Math.round(deficit)), from:'shared', to:'personal', label:'Buffer top‑up' })
-                            sendTelemetry({ event:'safety_fix_applied', fix:'buffer_transfer', amount: Math.max(50, Math.round(deficit)) })
-                          }}>Add buffer transfer from Shared → Personal</Button>
-                          <div className="mt-2 border-t pt-2">
-                            <div className="font-medium text-sm mb-1">Goal-aware options</div>
-                            <div className="grid gap-2">
-                              {(goals as any[]).filter(g=> g.allowBorrowFrom).map((g:any)=>{
-                                const deficit = (settings.overdraftLimit - minPersonal) + 200
-                                const cap = clampBorrowAmount(g, accounts as any, Math.max(0, deficit))
-                                if (cap <= 0) return null
-                                return (
-                                  <div key={g.id} className="flex items-center gap-2 text-xs">
-                                    <div className="flex-1 truncate">Borrow from {g.name} (max {fmtEUR(cap)})</div>
-                                    <Button size="sm" variant="outline" onClick={()=>{
-                                      const amt = Math.round(cap)
-                                      if (amt<=0) return
-                                      addOneOff({ date: iso(new Date()), type:'transfer', amount: amt, from: g.accountId as any, to: 'personal', label: `Borrow from goal: ${g.name}` })
-                                      sendTelemetry({ event:'safety_fix_applied', fix:'borrow_goal', goalId:g.id, amount: amt })
-                                    }}>Borrow</Button>
-                                  </div>
-                                )
-                              })}
-                              {planned.some(p=> String(p.id).startsWith('goal-auto-')) && (
-                                <div className="flex items-center gap-2 text-xs">
-                                  <div className="flex-1">Pause goal auto‑contributions</div>
-                                  <Button size="sm" variant="outline" onClick={()=>{
-                                    setPlanned(curr=> curr.map(p=> String(p.id).startsWith('goal-auto-') ? { ...p, active: false } : p))
-                                    sendTelemetry({ event:'safety_fix_applied', fix:'pause_goal_auto' })
-                                  }}>Pause</Button>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                          <label className="text-xs flex items-center gap-2">
-                            <input type="checkbox" checked={settings.autoProtectFloor} onChange={e=> setSettings(s=>ensureSettings({ ...s, autoProtectFloor: e.target.checked }))} /> Auto‑protect overdraft during simulation
-                          </label>
-                        </div>
-                        <div className="text-xs text-gray-500">Quick actions to keep you above your floor. You can undo transfers in Planned.</div>
-                      </>
-                    ) : (
-                      <div className="text-sm text-emerald-700">Your plan stays above the overdraft and guardrail thresholds.</div>
-                    )}
-                    {/* AI recurring adjustments & safety plan */}
-                    <div className="mt-2 border-t pt-2">
-                      <div className="font-semibold mb-1">Recurring adjustments (AI)</div>
-                      <div className="grid grid-cols-3 gap-2 text-xs mb-2">
-                        <label className="flex items-center gap-2"><input type="checkbox" checked={priorities.reduceWants} onChange={e=> setPriorities(p=>({ ...p, reduceWants: e.target.checked }))} /> Reduce Wants</label>
-                        <label className="flex items-center gap-2"><input type="checkbox" checked={priorities.smoothEOM} onChange={e=> setPriorities(p=>({ ...p, smoothEOM: e.target.checked }))} /> Smooth EOM</label>
-                        <label className="flex items-center gap-2"><input type="checkbox" checked={priorities.keepETF} onChange={e=> setPriorities(p=>({ ...p, keepETF: e.target.checked }))} /> Keep ETF</label>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" onClick={async ()=>{
-                          const risk = { minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor }
-                          const resp = await fetch('/api/optimizer/recurring-adjustments', { method:'POST', headers:{ 'Content-Type': 'application/json' }, body: JSON.stringify({ planned, settings, priorities, riskSummary: risk }) })
-                          const js = await resp.json().catch(()=>null)
-                          setLlmProposals(js?.proposals || [])
-                          setLlmSummary(js?.summary || '')
-                          setApplyPreview(true)
-                          sendTelemetry({ event:'recurring_llm_proposed', count: (js?.proposals||[]).length })
-                        }}>Get proposals</Button>
-                        <Button size="sm" onClick={async ()=>{
-                          const resp = await fetch('/api/optimizer/safety-plan', { method:'POST', headers:{ 'Content-Type': 'application/json' }, body: JSON.stringify({ days: kpiProjection.days.map((d:any)=> ({ date: d.date, personal: d.personal, shared: d.shared, invest: d.invest })), planned, settings, priorities }) })
-                          const js = await resp.json().catch(()=>null)
-                          setSafetyPlan(js || null)
-                          setPlanPreview(true)
-                          sendTelemetry({ event:'safety_plan_generated', actions: js?.actions?.length||0 })
-                        }}>Get safety plan</Button>
-                        {applyPreview && <Button size="sm" onClick={()=>{
-                          setPlanned(curr=>{
-                            let next = sanitizePlanned(curr)
-                            for (const p of (llmProposals||[])){
-                              if (p.action==='update' && p.id){
-                                next = next.map(x=> x.id===p.id ? { ...x, amount: (p.changes?.amount ?? x.amount), recurrence: { ...x.recurrence, ...(p.changes?.recurrence||{}) }, active: typeof p.changes?.active==='boolean'? p.changes.active : x.active } : x)
-                              } else if (p.action==='remove' && p.id){
-                                next = next.filter(x=> x.id!==p.id)
-                              } else if (p.action==='add'){
-                                const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
-                                next = [...next, sanitizePlanned([{ id, active:true, type:'expense', amount: p.changes?.amount||0, account:'personal', label: p.label||'Planned', start: iso(new Date()), recurrence: p.changes?.recurrence || { kind:'none' } }])[0]]
-                              }
-                            }
-                            return next
-                          })
-                          setApplyPreview(false)
-                          sendTelemetry({ event:'recurring_llm_applied' })
-                        }}>Apply</Button>}
-                        {applyPreview && <Button size="sm" variant="outline" onClick={()=> setApplyPreview(false)}>Cancel</Button>}
-                      </div>
-                      {llmSummary && <div className="text-xs text-gray-600 mt-2">{llmSummary}</div>}
-                      {Array.isArray(llmProposals) && llmProposals.length>0 && (
-                        <div className="mt-2 border rounded text-xs divide-y">
-                          {llmProposals.map((p:any, idx:number)=> (
-                            <div key={idx} className="p-2 grid grid-cols-12 gap-2 items-center">
-                              <div className="col-span-3 font-medium truncate" title={p.label || p.id}>{p.label || p.id}</div>
-                              <div className="col-span-2">{p.action}</div>
-                              <div className="col-span-5 text-gray-600 truncate" title={JSON.stringify(p.changes||{})}>{p.reason || '—'}</div>
-                              <div className="col-span-2 text-right">{p?.estimatedImpact?.minPersonalDelta ? `Δ min: ${fmtEUR(p.estimatedImpact.minPersonalDelta)}` : ''}</div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {planPreview && safetyPlan && (
-                        <div className="mt-3 p-2 border rounded bg-white">
-                          <div className="text-sm font-semibold mb-1">Safety plan (LLM)</div>
-                          <div className="text-xs text-gray-700 mb-1">{safetyPlan.summary}</div>
-                          <details className="text-xs mb-2"><summary className="cursor-pointer">Why</summary><div className="p-2 text-gray-600 whitespace-pre-wrap">{safetyPlan.rationale}</div></details>
-                          <div className="text-xs border rounded divide-y">
-                            {safetyPlan.actions.map((a:any, i:number)=> (
-                              <div key={i} className="p-2 grid grid-cols-12 gap-2 items-center">
-                                <div className="col-span-3 font-medium truncate">{a.kind}</div>
-                                <div className="col-span-7 text-gray-600 truncate" title={JSON.stringify(a)}>{a.reason || ''}</div>
-                                <div className="col-span-2 text-right">
-                                  <Button size="sm" variant="outline" onClick={()=>{
-                                    if (a.kind==='enable_stagger'){
-                                      setSettings(s=>ensureSettings({ ...s, stagger: true }))
-                                    } else if (a.kind==='raise_guardrail' && typeof a.value==='number'){
-                                      setSettings(s=>ensureSettings({ ...s, guardrailFloor: a.value }))
-                                    } else if (a.kind==='buffer_transfer' && typeof a.amount==='number'){
-                                      addOneOff({ date: iso(new Date()), type:'transfer', amount: a.amount, from: (a.from as any)||'shared', to:(a.to as any)||'personal', label:'LLM buffer' })
-                                    } else if (a.kind==='recurring_update' && a.recurring){
-                                      setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===a.recurring.id ? { ...x, amount: (a.recurring?.changes?.amount ?? x.amount), recurrence: { ...x.recurrence, ...(a.recurring?.changes?.recurrence||{}) }, active: typeof a.recurring?.changes?.active==='boolean'? a.recurring.changes.active : x.active } : x))
-                                    } else if (a.kind==='recurring_remove' && a.recurring?.id){
-                                      setPlanned(curr=> sanitizePlanned(curr).filter(x=> x.id!==a.recurring.id))
-                                    } else if (a.kind==='recurring_add' && a.recurring){
-                                      const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
-                                      const rec = a.recurring?.changes?.recurrence || { kind:'none' }
-                                      setPlanned(curr=> [...sanitizePlanned(curr), sanitizePlanned([{ id, active:true, type:'expense', amount: a.recurring?.changes?.amount||0, account:'personal', label:a.recurring?.label||'Planned', start: iso(new Date()), recurrence: rec }])[0]])
-                                    } else if (a.kind==='recurring_pause' && a.recurring?.id){
-                                      setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===a.recurring.id ? { ...x, active:false } : x))
-                                    }
-                                  }}>Apply</Button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="flex gap-2 mt-2"><Button size="sm" onClick={()=> setPlanPreview(false)}>Done</Button></div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 {panel==='settings' && (
                   <div className="space-y-3">
@@ -1187,12 +1019,19 @@ export default function Planner(){
                   />
                 )}
 
-                {panel==='oneoff' && (
-                  <div><AddOneOffForm onAdd={(o)=> addOneOff(o)} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} /></div>
-                )}
-
                 {panel==='recurring' && (
-                  <div><AddPlannedForm onAdd={(p)=> addPlanned(p)} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} /></div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-semibold text-sm">Planned items</h4>
+                      <Button size="sm" onClick={()=> setShowAddPlannedInline(s=>!s)} variant={showAddPlannedInline? 'secondary':'outline'}>{showAddPlannedInline? 'Close form':'Add planned'}</Button>
+                    </div>
+                    {showAddPlannedInline && (
+                      <div className="border rounded p-3 bg-white/70">
+                        <AddPlannedForm onAdd={(p)=> { addPlanned(p); setShowAddPlannedInline(false) }} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} />
+                      </div>
+                    )}
+                    <div className="text-xs text-gray-600">Use the main Planned tab for bulk management & editing; this quick add lets you insert new recurring or one‑off items while reviewing accounts.</div>
+                  </div>
                 )}
 
                 {/* Goals editor moved to its own main tab (v0.28) */}
@@ -1201,62 +1040,69 @@ export default function Planner(){
 
             {/* PLANNED TAB */}
             {mainTab==='planned' && (
-              <div className="">
-                <h3 className="font-semibold mb-2">Planned items overview</h3>
-          <div className="flex flex-wrap items-center gap-2 mb-2 w-full">
-            <Input className="flex-1 min-w-[180px] w-full sm:w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
-            <label className="text-sm flex items-center gap-2 w-auto"><input type="checkbox" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
-          </div>
-          <div className="text-xs border rounded divide-y">
-            {planned
-              .filter(p=> !plannedActiveOnly || p.active)
-              .filter(p=>{
-                const q = plannedQuery.trim().toLowerCase()
-                if (!q) return true
-                const dest = p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')
-                return [p.label, p.type, String(p.amount), dest, recurrenceSummary(p)].some(x=> String(x).toLowerCase().includes(q))
-              })
-              .map((p)=> (
-              <div key={p.id} className="p-2 flex flex-col gap-1 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
-                <div className="font-medium truncate sm:col-span-3" title={p.label}>{p.label}</div>
-                <div className="text-gray-700 text-sm sm:col-span-2">{p.type} · €{p.amount}</div>
-                <div className="text-gray-600 text-xs sm:text-sm sm:col-span-3">{recurrenceSummary(p)}</div>
-                <div className="text-gray-600 truncate text-xs sm:text-sm sm:col-span-2" title={p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}>
-                  {p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}
-                  {p.spendClass && <span className="ml-1 text-[10px] uppercase text-gray-400">({p.spendClass[0]})</span>}
+              <div className="flex flex-col gap-2">
+                <div className="sticky top-0 z-10 bg-white/90 backdrop-blur-sm -mx-4 px-4 pt-1 pb-2 border-b">
+                  <div className="flex flex-wrap items-center gap-2 w-full">
+                    <Input className="flex-1 min-w-[160px] w-full sm:w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
+                    <label className="text-xs sm:text-sm flex items-center gap-1 w-auto"><input type="checkbox" className="scale-90" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
+                    <Button size="sm" onClick={()=> setShowAddPlannedInline(s=>!s)} variant={showAddPlannedInline? 'secondary':'outline'} className="ml-auto order-3 sm:order-none">{showAddPlannedInline? 'Close form':'Add planned'}</Button>
+                  </div>
+                  {showAddPlannedInline && (
+                    <div className="mt-2 border rounded p-3 bg-white/70 overflow-x-auto">
+                      <AddPlannedForm onAdd={(p)=> { addPlanned(p); setShowAddPlannedInline(false) }} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} />
+                    </div>
+                  )}
                 </div>
-                <div className="flex flex-wrap gap-2 pt-1 sm:pt-0 sm:col-span-2 sm:justify-end">
-                  <Button size="sm" variant="outline" onClick={()=> setEditPlanned(p)}>Edit</Button>
-                  <Button size="sm" variant={p.active?'secondary':'outline'} onClick={()=> setPlanned(curr=> curr.map(x=> x.id===p.id ? { ...x, active: !x.active } : x))}>{p.active?'Active':'Off'}</Button>
-                  <Button size="sm" variant="outline" onClick={()=> removePlanned(p.id)}>Remove</Button>
+                <div className="text-xs border rounded divide-y max-h-[420px] sm:max-h-[560px] overflow-auto">
+                  {planned
+                    .filter(p=> !plannedActiveOnly || p.active)
+                    .filter(p=>{
+                      const q = plannedQuery.trim().toLowerCase()
+                      if (!q) return true
+                      const dest = p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')
+                      return [p.label, p.type, String(p.amount), dest, recurrenceSummary(p)].some(x=> String(x).toLowerCase().includes(q))
+                    })
+                    .map((p)=> (
+                    <div key={p.id} className="p-2 flex flex-col gap-1 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
+                      <div className="font-medium truncate sm:col-span-3" title={p.label}>{p.label}</div>
+                      <div className="text-gray-700 text-sm sm:col-span-2">{p.type} · €{p.amount}</div>
+                      <div className="text-gray-600 text-xs sm:text-sm sm:col-span-3 lg:col-span-2 xl:col-span-3">{recurrenceSummary(p)}</div>
+                      <div className="text-gray-600 truncate text-xs sm:text-sm sm:col-span-2" title={p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}>
+                        {p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}
+                        {p.spendClass && <span className="ml-1 text-[10px] uppercase text-gray-400">({p.spendClass[0]})</span>}
+                      </div>
+                      <div className="flex flex-nowrap gap-2 pt-1 sm:pt-0 sm:col-span-2 lg:col-span-3 xl:col-span-2 sm:justify-end">
+                        <Button size="sm" variant="outline" className="min-w-[64px]" onClick={()=> setEditPlanned(p)}>Edit</Button>
+                        <Button size="sm" variant={p.active?'secondary':'outline'} className="min-w-[64px]" onClick={()=> setPlanned(curr=> curr.map(x=> x.id===p.id ? { ...x, active: !x.active } : x))}>{p.active?'Active':'Off'}</Button>
+                        <Button size="sm" variant="outline" className="min-w-[64px]" onClick={()=> removePlanned(p.id)}>Remove</Button>
+                      </div>
+                    </div>
+                  ))}
+                  {planned.length===0 && <div className="p-2 text-gray-500">No planned items yet.</div>}
                 </div>
-              </div>
-            ))}
-            {planned.length===0 && <div className="p-2 text-gray-500">No planned items yet.</div>}
-          </div>
-          {editPlanned && (
-            <EditPlannedDialog
-              item={editPlanned}
-              onClose={()=> setEditPlanned(null)}
-              onDelete={()=>{ removePlanned(editPlanned.id); setEditPlanned(null) }}
-              onDuplicate={()=>{
-                const base = editPlanned
-                const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
-                const copy: Planned = { ...base, id, label: base.label + ' (copy)' }
-                setPlanned(curr=> [...sanitizePlanned(curr), copy])
-                sendTelemetry({ event:'planned_duplicated', id: base.id })
-                setEditPlanned(null)
-              }}
-              onSave={(updated)=>{
-                setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===updated.id ? sanitizePlanned([updated])[0] : x))
-                sendTelemetry({ event:'planned_edited', id: updated.id })
-                setEditPlanned(null)
-              }}
-              goals={goals || []}
-              accounts={safeAccounts}
-              dynamicAccounts={dynamicAccounts}
-            />
-          )}
+                {editPlanned && (
+                  <EditPlannedDialog
+                    item={editPlanned}
+                    onClose={()=> setEditPlanned(null)}
+                    onDelete={()=>{ removePlanned(editPlanned.id); setEditPlanned(null) }}
+                    onDuplicate={()=>{
+                      const base = editPlanned
+                      const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
+                      const copy: Planned = { ...base, id, label: base.label + ' (copy)' }
+                      setPlanned(curr=> [...sanitizePlanned(curr), copy])
+                      sendTelemetry({ event:'planned_duplicated', id: base.id })
+                      setEditPlanned(null)
+                    }}
+                    onSave={(updated)=>{
+                      setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===updated.id ? sanitizePlanned([updated])[0] : x))
+                      sendTelemetry({ event:'planned_edited', id: updated.id })
+                      setEditPlanned(null)
+                    }}
+                    goals={goals || []}
+                    accounts={safeAccounts}
+                    dynamicAccounts={dynamicAccounts}
+                  />
+                )}
               </div>
             )}
 
@@ -1618,78 +1464,6 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
 }
 
 // --- One-off creator ---
-function AddOneOffForm({ onAdd, goals, accounts, dynamicAccounts }:{ onAdd:(o: Partial<OneOff>)=>void; goals: EditableGoal[]; accounts: Record<string, number>; dynamicAccounts: string[] }){
-  const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
-  const [amount, setAmount] = useState<number>(0)
-  const [label, setLabel] = useState<string>('')
-  const [date, setDate] = useState<string>(iso(new Date()))
-  const [account, setAccount] = useState<AccountId>('personal')
-  const [from, setFrom] = useState<AccountId>('personal')
-  const [to, setTo] = useState<AccountId>('shared')
-  const [budgetCategory, setBudgetCategory] = useState<string>('')
-  const acctOpts = dynamicAccounts
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
-      <div>
-        <Label>Type</Label>
-        <Select value={type} onValueChange={(v:any)=> setType(v)}>
-          <SelectItem value="income">income</SelectItem>
-          <SelectItem value="expense">expense</SelectItem>
-          <SelectItem value="transfer">transfer</SelectItem>
-        </Select>
-      </div>
-      <div>
-        <Label>Amount</Label>
-        <Input type="number" value={amount} onChange={e=> setAmount(Number(e.target.value)||0)} />
-      </div>
-      <div>
-        <Label>Label</Label>
-        <Input value={label} onChange={e=> setLabel(e.target.value)} />
-      </div>
-      <div>
-        <Label>Date</Label>
-        <Input type="date" value={date} onChange={e=> setDate(e.target.value)} />
-      </div>
-      <div>
-        <Label>Budget cat (optional)</Label>
-        <Input value={budgetCategory} onChange={e=> setBudgetCategory(e.target.value)} placeholder="e.g. Groceries" />
-      </div>
-      {type!== 'transfer' ? (
-        <div>
-          <Label>Account</Label>
-          <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
-            {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-          </Select>
-        </div>
-      ) : (
-        <>
-          <div>
-            <Label>From</Label>
-            <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
-              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-            </Select>
-          </div>
-          <div>
-            <Label>To</Label>
-            <Select value={to} onValueChange={(v:any)=> setTo(v)}>
-              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-            </Select>
-          </div>
-        </>
-      )}
-      <div className="md:ml-auto">
-        <Button onClick={()=>{
-          const payload: Partial<OneOff> = { type, amount, label: label||'One‑off', date }
-          if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
-          if (budgetCategory.trim()) (payload as any).budgetCategory = budgetCategory.trim()
-          onAdd(payload)
-          setAmount(0); setLabel('')
-        }}>Add</Button>
-      </div>
-    </div>
-  )
-}
-
 // --- Planned creator ---
 function AddPlannedForm({ onAdd, goals, accounts, dynamicAccounts }:{ onAdd:(p: Partial<Planned>)=>void; goals: EditableGoal[]; accounts: Record<string, number>; dynamicAccounts: string[] }){
   const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
@@ -1711,109 +1485,109 @@ function AddPlannedForm({ onAdd, goals, accounts, dynamicAccounts }:{ onAdd:(p: 
   const acctOpts = dynamicAccounts
   
   return (
-    <div className="grid grid-cols-1 md:grid-cols-8 gap-2 items-end">
-      <div>
-        <Label>Type</Label>
-        <Select value={type} onValueChange={(v:any)=> setType(v)}>
-          <SelectItem value="income">income</SelectItem>
-          <SelectItem value="expense">expense</SelectItem>
-          <SelectItem value="transfer">transfer</SelectItem>
-        </Select>
-      </div>
-      <div>
-        <Label>Amount</Label>
-        <Input type="number" value={amount} onChange={e=> setAmount(Number(e.target.value)||0)} />
-      </div>
-      <div>
-        <Label>Label</Label>
-        <Input value={label} onChange={e=> setLabel(e.target.value)} />
-      </div>
-      <div>
-        <Label>Start</Label>
-        <Input type="date" value={startDate} onChange={e=> setStartDate(e.target.value)} />
-      </div>
-      {type!== 'transfer' ? (
-        <div>
-          <Label>Account</Label>
-          <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
-            {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+    <form onSubmit={e=>{ e.preventDefault(); const rec: Recurrence = recurrenceKind==='weekly' ? { kind:'weekly', dayOfWeek } : recurrenceKind==='monthly_fixed' ? { kind:'monthly_fixed', day } : { kind: recurrenceKind }; if (untilDate && recurrenceKind!=='none') (rec as any).until = untilDate; const payload: Partial<Planned> = { type, amount, label: label||'Planned', start: startDate, recurrence: rec }; if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }; if (includeBudget && budgetCategory.trim()) (payload as any).budgetCategory = budgetCategory.trim(); if (spendClass) (payload as any).spendClass = spendClass as any; onAdd(payload); setAmount(0); setLabel(''); setUntilDate('') }} className="space-y-2 text-xs sm:text-[13px]">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1 w-[92px]">
+          <label className="text-[10px] font-medium tracking-wide opacity-70" title="Income adds money, Expense removes, Transfer moves between accounts">Type</label>
+          <Select value={type} onValueChange={(v:any)=> setType(v)}>
+            <SelectItem value="income">income</SelectItem>
+            <SelectItem value="expense">expense</SelectItem>
+            <SelectItem value="transfer">transfer</SelectItem>
           </Select>
         </div>
-      ) : (
-        <>
-          <div>
-            <Label>From</Label>
-            <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
+        <div className="flex flex-col gap-1 w-[110px]">
+          <label className="text-[10px] font-medium tracking-wide opacity-70">Amount</label>
+          <Input type="number" inputMode="decimal" value={amount} onChange={e=> setAmount(Number(e.target.value)||0)} />
+        </div>
+        <div className="flex flex-col gap-1 grow min-w-[140px] max-w-[260px]">
+          <label className="text-[10px] font-medium tracking-wide opacity-70">Label</label>
+          <Input value={label} onChange={e=> setLabel(e.target.value)} placeholder="e.g. Rent, Salary" />
+        </div>
+        <div className="flex flex-col gap-1 w-[130px]">
+          <label className="text-[10px] font-medium tracking-wide opacity-70">Start</label>
+          <Input type="date" value={startDate} onChange={e=> setStartDate(e.target.value)} />
+        </div>
+        {type!=='transfer' ? (
+          <div className="flex flex-col gap-1 w-[130px]">
+            <label className="text-[10px] font-medium tracking-wide opacity-70">Account</label>
+            <Select value={account} onValueChange={(v:any)=> setAccount(v)}>
               {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
             </Select>
           </div>
-          <div>
-            <Label>To</Label>
-            <Select value={to} onValueChange={(v:any)=> setTo(v)}>
-              {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
-            </Select>
-          </div>
-        </>
-      )}
-      <div>
-        <Label>Recurrence</Label>
-        <Select value={recurrenceKind} onValueChange={(v:any)=> setRecurrenceKind(v)}>
-          <SelectItem value="none">none</SelectItem>
-          <SelectItem value="weekly">weekly</SelectItem>
-          <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
-          <SelectItem value="monthly_eom">monthly_eom</SelectItem>
-          <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
-        </Select>
-      </div>
-      <div className="flex items-center gap-2 col-span-1 md:col-span-2">
-        <label className="flex items-center gap-2 text-xs mt-4">
-          <input type="checkbox" checked={includeBudget} onChange={e=> setIncludeBudget(e.target.checked)} /> Include in Budgets
-        </label>
-        {includeBudget && (
-          <Input placeholder="Category" value={budgetCategory} onChange={e=> setBudgetCategory(e.target.value)} />
+        ) : (
+          <>
+            <div className="flex flex-col gap-1 w-[120px]">
+              <label className="text-[10px] font-medium tracking-wide opacity-70">From</label>
+              <Select value={from} onValueChange={(v:any)=> setFrom(v)}>
+                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1 w-[120px]">
+              <label className="text-[10px] font-medium tracking-wide opacity-70">To</label>
+              <Select value={to} onValueChange={(v:any)=> setTo(v)}>
+                {acctOpts.map(a=> <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </Select>
+            </div>
+          </>
         )}
-      </div>
-      <div>
-        <Label>Spend class</Label>
-        <Select value={spendClass} onValueChange={(v:any)=> setSpendClass(v)}>
-          <SelectItem value="">(none)</SelectItem>
-          <SelectItem value="fixed">fixed</SelectItem>
-          <SelectItem value="investments">investments</SelectItem>
-          <SelectItem value="savings">savings</SelectItem>
-          <SelectItem value="wants">wants</SelectItem>
-        </Select>
-      </div>
-      {recurrenceKind==='weekly' && (
-        <div>
-          <Label>Day of week</Label>
-          <Input type="number" value={dayOfWeek} onChange={e=> setDayOfWeek(Math.min(6, Math.max(0, Number(e.target.value)||0)))} />
+        <div className="flex flex-col gap-1 w-[150px]">
+          <label className="text-[10px] font-medium tracking-wide opacity-70" title="How often this repeats">Repeat</label>
+          <Select value={recurrenceKind} onValueChange={(v:any)=> setRecurrenceKind(v)}>
+            <SelectItem value="none">doesn't repeat</SelectItem>
+            <SelectItem value="weekly">weekly</SelectItem>
+            <SelectItem value="monthly_fixed">monthly (fixed day)</SelectItem>
+            <SelectItem value="monthly_eom">monthly (end of month)</SelectItem>
+            <SelectItem value="monthly_lbd">monthly (last business day)</SelectItem>
+          </Select>
         </div>
-      )}
-      {recurrenceKind==='monthly_fixed' && (
-        <div>
-          <Label>Day</Label>
-          <Input type="number" value={day} onChange={e=> setDay(Math.min(31, Math.max(1, Number(e.target.value)||1)))} />
+        {recurrenceKind==='weekly' && (
+          <div className="flex flex-col gap-1 w-[90px]">
+            <label className="text-[10px] font-medium tracking-wide opacity-70">DOW</label>
+            <Input type="number" value={dayOfWeek} onChange={e=> setDayOfWeek(Math.min(6, Math.max(0, Number(e.target.value)||0)))} />
+          </div>
+        )}
+        {recurrenceKind==='monthly_fixed' && (
+          <div className="flex flex-col gap-1 w-[80px]">
+            <label className="text-[10px] font-medium tracking-wide opacity-70">Day</label>
+            <Input type="number" value={day} onChange={e=> setDay(Math.min(31, Math.max(1, Number(e.target.value)||1)))} />
+          </div>
+        )}
+        {recurrenceKind!=='none' && (
+          <div className="flex flex-col gap-1 w-[140px]">
+            <label className="text-[10px] font-medium tracking-wide opacity-70">Until (opt)</label>
+            <Input type="date" value={untilDate} onChange={e=> setUntilDate(e.target.value)} />
+          </div>
+        )}
+        {/* Budget + Category (fixed width so Spend class doesn't shift) */}
+        <div className="flex flex-col gap-1 w-[190px]">
+          <label className="text-[10px] font-medium tracking-wide opacity-70 flex items-center gap-2">
+            <input type="checkbox" className="scale-90" checked={includeBudget} onChange={e=> setIncludeBudget(e.target.checked)} aria-label="Include in budgets" />
+            <span>Budget</span>
+          </label>
+          <Input
+            value={budgetCategory}
+            onChange={e=> setBudgetCategory(e.target.value)}
+            placeholder={includeBudget? 'Category':'(optional)'}
+            disabled={!includeBudget}
+            className={!includeBudget? 'opacity-40 cursor-not-allowed':''}
+          />
         </div>
-      )}
-      {recurrenceKind !== 'none' && (
-        <div>
-          <Label>Until date (optional)</Label>
-          <Input type="date" value={untilDate} onChange={e=> setUntilDate(e.target.value)} placeholder="Leave empty for no end date" />
+        <div className="flex flex-col gap-1 w-[150px]">
+          <label className="text-[10px] font-medium tracking-wide opacity-70" title="Classification for conscious spending view">Spending class</label>
+          <Select value={spendClass} onValueChange={(v:any)=> setSpendClass(v)}>
+            <SelectItem value="">(none)</SelectItem>
+            <SelectItem value="fixed">fixed</SelectItem>
+            <SelectItem value="investments">investments</SelectItem>
+            <SelectItem value="savings">savings</SelectItem>
+            <SelectItem value="wants">wants</SelectItem>
+          </Select>
         </div>
-      )}
-    <div className="md:ml-auto">
-        <Button onClick={()=>{
-          const rec: Recurrence = recurrenceKind==='weekly' ? { kind:'weekly', dayOfWeek } : recurrenceKind==='monthly_fixed' ? { kind:'monthly_fixed', day } : { kind: recurrenceKind }
-          if (untilDate && recurrenceKind !== 'none') rec.until = untilDate
-          const payload: Partial<Planned> = { type, amount, label: label||'Planned', start: startDate, recurrence: rec }
-          if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
-          if (includeBudget && budgetCategory.trim()) (payload as any).budgetCategory = budgetCategory.trim()
-      if (spendClass) (payload as any).spendClass = spendClass as any
-          onAdd(payload)
-          setAmount(0); setLabel(''); setUntilDate('')
-        }}>Add</Button>
+        <div className="ml-auto pb-0 pt-4">
+          <Button type="submit" disabled={amount<=0} className="min-w-[70px]">Add</Button>
+        </div>
       </div>
-    </div>
+      {includeBudget && <div className="text-[10px] sm:text-[11px] text-amber-600">Tracked in Budgets tab.</div>}
+    </form>
   )
 }
 
@@ -1849,7 +1623,7 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals
   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="grid grid-cols-2 gap-2 items-end">
             <div>
-              <Label>Type</Label>
+              <Label title="Income adds funds, Expense subtracts, Transfer moves between accounts">Type</Label>
               <Select value={draft.type} onValueChange={(v:any)=> update({ type: v })}>
                 <SelectItem value="income">income</SelectItem>
                 <SelectItem value="expense">expense</SelectItem>
@@ -1873,7 +1647,7 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals
               <Button size="sm" variant={draft.active?'secondary':'outline'} onClick={()=> update({ active: !draft.active })}>{draft.active?'On':'Off'}</Button>
             </div>
             <div className="col-span-2">
-              <Label>Spend class</Label>
+              <Label title="Classification for conscious spending pie">Spending class</Label>
               <Select value={draft.spendClass||''} onValueChange={(v:any)=> update({ spendClass: v || undefined })}>
                 <SelectItem value="">(none)</SelectItem>
                 <SelectItem value="fixed">fixed</SelectItem>
@@ -1908,13 +1682,13 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals
               </>
             )}
             <div className="col-span-2">
-              <Label>Recurrence</Label>
+              <Label title="How often this repeats">Repeat</Label>
               <Select value={draft.recurrence?.kind||'none'} onValueChange={(v:any)=> setRecurrenceKind(v)}>
-                <SelectItem value="none">none</SelectItem>
+                <SelectItem value="none">doesn't repeat</SelectItem>
                 <SelectItem value="weekly">weekly</SelectItem>
-                <SelectItem value="monthly_fixed">monthly_fixed</SelectItem>
-                <SelectItem value="monthly_eom">monthly_eom</SelectItem>
-                <SelectItem value="monthly_lbd">monthly_lbd</SelectItem>
+                <SelectItem value="monthly_fixed">monthly (fixed day)</SelectItem>
+                <SelectItem value="monthly_eom">monthly (end of month)</SelectItem>
+                <SelectItem value="monthly_lbd">monthly (last business day)</SelectItem>
               </Select>
             </div>
             <div className="col-span-2 flex items-center gap-2 mt-2">
