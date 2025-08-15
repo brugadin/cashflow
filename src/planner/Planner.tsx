@@ -8,6 +8,7 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceL
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta, clampBorrowAmount } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 import { usePersistedState, useUserData, useSyncStatus } from '@/hooks/usePersistedState'
+import { usePlannerData } from '@/features/planner/presentation'
 import {
   AccountId,
   AccountsMap,
@@ -147,6 +148,9 @@ export default function Planner(){
     showScens: { bear: boolean; base: boolean; bull: boolean }
     priorities: { reduceWants: boolean; smoothEOM: boolean; keepETF: boolean }
   }>('ui_preferences', defaultUiPrefs)
+
+  // Ports/Adapters pattern for data access
+  const plannerData = usePlannerData()
 
   // Sync status for UI feedback
   const { pendingCount, hasPendingSync } = useSyncStatus()
@@ -289,7 +293,7 @@ export default function Planner(){
 
   // Load server-side config override if present
   useEffect(()=>{
-    fetch('/api/config/planner_settings').then(r=>r.json()).then((res)=>{
+    plannerData.loadPlannerSettings().then((res)=>{
       if (res && res.value){
         setSettings((s)=> {
           const currentSettings = s || defaultSettings
@@ -300,7 +304,7 @@ export default function Planner(){
     }).catch(()=>{
       setServerConfigLoaded(true)
     })
-  fetch('/api/config/planner_ui_defaults').then(r=>r.json()).then((res)=>{
+    plannerData.loadPlannerUIDefaults().then((res)=>{
       if (res && res.value){
         const v = res.value || {}
         if (v.showCats) setShowCats((s)=> ({ ...s, ...v.showCats }))
@@ -308,7 +312,7 @@ export default function Planner(){
       }
     }).catch(()=>{})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [plannerData.loadPlannerSettings, plannerData.loadPlannerUIDefaults])
 
   // Mark initial load complete when ALL data sources (including date range) are loaded AND stable
   // This prevents telemetry explosion during startup
@@ -332,16 +336,11 @@ export default function Planner(){
     const ctrl = new AbortController()
     const t = setTimeout(()=>{
       try{
-        fetch('/api/config/planner_settings', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ value: payload }),
-          signal: ctrl.signal,
-        }).catch(()=>{})
+        plannerData.savePlannerSettings({ value: payload }).catch(()=>{})
       }catch{}
     }, 300)
     return ()=>{ clearTimeout(t); ctrl.abort() }
-  }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor])
+  }, [settings.overdraftLimit, settings.guardrailFloor, settings.autoProtectFloor, plannerData.savePlannerSettings])
 
   // Compute synthetic overspend one-offs derived from budget actuals vs planned budgets per category per month
   const overspendSyntheticOneOffs = useMemo(()=>{
@@ -862,16 +861,14 @@ export default function Planner(){
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={async ()=>{
                           const risk = { minPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor }
-                          const resp = await fetch('/api/optimizer/recurring-adjustments', { method:'POST', headers:{ 'Content-Type': 'application/json' }, body: JSON.stringify({ planned, settings, priorities, riskSummary: risk }) })
-                          const js = await resp.json().catch(()=>null)
+                          const js = await plannerData.callRecurringAdjustmentsOptimizer({ planned, settings, priorities, riskSummary: risk }).catch(()=>null)
                           setLlmProposals(js?.proposals || [])
                           setLlmSummary(js?.summary || '')
                           setApplyPreview(true)
                           sendTelemetry({ event:'recurring_llm_proposed', count: (js?.proposals||[]).length })
                         }}>Get proposals</Button>
                         <Button size="sm" onClick={async ()=>{
-                          const resp = await fetch('/api/optimizer/safety-plan', { method:'POST', headers:{ 'Content-Type': 'application/json' }, body: JSON.stringify({ days: kpiProjection.days.map((d:any)=> ({ date: d.date, personal: d.personal, shared: d.shared, invest: d.invest })), planned, settings, priorities }) })
-                          const js = await resp.json().catch(()=>null)
+                          const js = await plannerData.callSafetyPlanOptimizer({ days: kpiProjection.days.map((d:any)=> ({ date: d.date, personal: d.personal, shared: d.shared, invest: d.invest })), planned, settings, priorities }).catch(()=>null)
                           setSafetyPlan(js || null)
                           setPlanPreview(true)
                           sendTelemetry({ event:'safety_plan_generated', actions: js?.actions?.length||0 })

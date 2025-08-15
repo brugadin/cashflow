@@ -58,6 +58,15 @@ export type OneOff = {
 
 export type AccountsMap = Record<AccountId, number>
 
+export type BudgetActual = {
+  id: string
+  date: string
+  category: string
+  amount: number
+  account?: AccountId
+  label?: string
+}
+
 export type SettingsState = {
   overdraftLimit: number
   guardrailFloor: number
