@@ -11,7 +11,8 @@ import {
   handleHealthRequest,
   handleOptimizerRequest,
   handleSuggestionsRequest,
-  handleUserDataRequest
+  handleUserDataRequest,
+  handleTelemetryRequest
 } from '../shared/index'
 
 // ES module compatibility
@@ -23,29 +24,6 @@ dotenv.config()
 const app = express()
 app.use(cors())
 app.use(express.json({ limit: '10mb' }))
-
-// Create a minimal telemetry handler that just returns success (no local storage)
-const handleLocalTelemetryRequest = async (req: ApiRequest, context: ApiContext) => {
-  if (req.method === 'POST') {
-    // Just acknowledge telemetry without storing locally
-    context.log('Telemetry received (not stored locally)')
-    return {
-      status: 200,
-      body: { ok: true, message: 'Telemetry acknowledged (local dev mode)' }
-    }
-  } else if (req.method === 'GET') {
-    // Return empty array for telemetry requests
-    return {
-      status: 200, 
-      body: []
-    }
-  } else {
-    return {
-      status: 405,
-      body: { error: 'Method not allowed' }
-    }
-  }
-}
 
 // Initialize minimal local database stub for config/userdata only (no telemetry storage)
 const createMinimalDB = () => {
@@ -62,6 +40,8 @@ const createMinimalDB = () => {
     }
   }
   let userData: Record<string, any> = {}
+  let telemetryData: any[] = []
+  let suggestionsData: any[] = []
 
   return {
     async getConfig<T = any>(key: string): Promise<T | null> {
@@ -85,6 +65,34 @@ const createMinimalDB = () => {
         }
       })
       return result
+    },
+    async insertTelemetry(event: string, payload: any): Promise<any> {
+      const entry = {
+        id: telemetryData.length + 1,
+        ts: new Date().toISOString(),
+        event,
+        ...payload
+      }
+      telemetryData.push(entry)
+      return entry
+    },
+    async listTelemetry(limit?: number): Promise<any[]> {
+      const sorted = [...telemetryData].sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())
+      return limit ? sorted.slice(0, limit) : sorted
+    },
+    async insertSuggestion(kind: string, payload: any): Promise<any> {
+      const entry = {
+        id: suggestionsData.length + 1,
+        ts: new Date().toISOString(),
+        kind,
+        ...payload
+      }
+      suggestionsData.push(entry)
+      return entry
+    },
+    async listSuggestions(limit?: number): Promise<any[]> {
+      const sorted = [...suggestionsData].sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())
+      return limit ? sorted.slice(0, limit) : sorted
     }
   }
 }
@@ -183,7 +191,7 @@ app.get('/api/telemetry', async (req, res) => {
   try {
     const apiReq = convertRequest(req)
     const context = createContext('/api/telemetry')
-    const response = await handleLocalTelemetryRequest(apiReq, context)
+    const response = await handleTelemetryRequest(db, apiReq, context)
     sendResponse(res, response)
   } catch (error) {
     console.error('Telemetry GET endpoint error:', error)
@@ -195,7 +203,7 @@ app.post('/api/telemetry', async (req, res) => {
   try {
     const apiReq = convertRequest(req)
     const context = createContext('/api/telemetry')
-    const response = await handleLocalTelemetryRequest(apiReq, context)
+    const response = await handleTelemetryRequest(db, apiReq, context)
     sendResponse(res, response)
   } catch (error) {
     console.error('Telemetry POST endpoint error:', error)
