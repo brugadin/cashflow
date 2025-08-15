@@ -29,6 +29,9 @@ import {
 } from '@/planner/model'
 import { simulate, computeProfitSeries } from '@/planner/sim'
 import { sendTelemetry } from '@/planner/telemetry'
+import { StatusNotifier } from '@/features/planner/presentation/components/StatusNotifier'
+import { HeaderBar } from '@/features/planner/presentation/components/HeaderBar/HeaderBar'
+import { CompactTooltip } from '@/features/planner/presentation/components/ChartsCard/CompactTooltip'
 
 // The user's provided Planner code with minimal adjustments to imports and icons.
 // Note: Lucide icons Settings, Plus, Trash2 aren't used here to keep footprint small; swap or add as needed.
@@ -632,55 +635,18 @@ export default function Planner(){
         error={(dateRangeError||accountsError||plannedError||oneOffsError||goalsError||uiPrefsError||budgetActualsError) as any}
         initial={isInitialLoad}
       />
-      <div className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b">
-        <div className="flex flex-col gap-2 py-2 px-1 sm:px-0">
-          {/* Top row: title, KPIs, date range, quick buttons, preset, export */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            {/* Left cluster: title, KPIs */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-semibold">Cashflow Planner</h1>
-              {/* KPI chips - responsive layout */}
-              <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
-                <Chip label={`Next dip: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
-                <Chip label={`Min: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < settings.guardrailFloor ? 'warn' : 'ok'} />
-              </div>
-            </div>
-            {/* Right cluster: date range, quick buttons, preset, export */}
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2 sm:gap-3 text-xs sm:text-sm">
-              <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2">
-                  <div>
-                    <label className="block text-[10px] uppercase opacity-60">Start</label>
-                    <input type="date" value={start} onChange={e=> setStart(e.target.value)} className="border rounded px-2 py-1 text-sm w-full sm:w-auto" />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] uppercase opacity-60">End</label>
-                    <input type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm w-full sm:w-auto" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-4 gap-1 sm:flex sm:gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
-                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,1))) }} className="text-xs">1m</Button>
-                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,3))) }} className="text-xs">3m</Button>
-                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,6))) }} className="text-xs">6m</Button>
-                  <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,12))) }} className="text-xs">12m</Button>
-                </div>
-              </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
-                <div>
-                  <label className="block text-[10px] uppercase opacity-60">Preset</label>
-                  <Select onValueChange={(v:any)=> applyPreset(v)} value={currentPreset} className="h-8 px-2 py-1 text-sm w-full sm:w-[120px]">
-                    <option value="" disabled>Apply…</option>
-                    <SelectItem value="minimal">Minimal</SelectItem>
-                    <SelectItem value="investing">Investing</SelectItem>
-                    <SelectItem value="detailed">Detailed</SelectItem>
-                  </Select>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </div>
+      <HeaderBar
+        nextDip={nextDip}
+        minPersonal={minPersonal}
+        overdraftLimit={settings.overdraftLimit}
+        guardrailFloor={settings.guardrailFloor}
+        start={start}
+        end={end}
+        onStartChange={setStart}
+        onEndChange={setEnd}
+        currentPreset={currentPreset}
+        onPresetChange={applyPreset}
+      />
 
       {banner && (
         <div className={`text-sm px-3 py-2 rounded-md ${banner.kind==='risk' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</div>
@@ -1380,35 +1346,6 @@ export default function Planner(){
   )
 }
 
-function CompactTooltip({ active, payload, label }: any){
-  if (!active || !payload || payload.length===0) return null
-  const rows = payload
-    .filter((p:any)=> p && p.value != null && isFinite(p.value))
-    .filter((p:any)=> !(String(p.name).toLowerCase().includes('profit')))
-    .map((p:any)=> ({ name: String(p.name), value: Number(p.value), color: p.stroke || '#000' }))
-  const seen = new Set<string>()
-  const uniq = rows.filter(r=>{ if (seen.has(r.name)) return false; seen.add(r.name); return true })
-  uniq.sort((a,b)=> b.value - a.value)
-  return (
-    <div className="bg-white/95 backdrop-blur rounded-md shadow p-2 text-xs">
-      <div className="font-medium mb-1">{label}</div>
-      {uniq.slice(0,6).map(r=> (
-        <div key={r.name} className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded" style={{ background: r.color }}/>
-          <span className="opacity-80">{r.name}</span>
-          <span className="ml-auto font-medium">{fmtEUR(r.value)}</span>
-        </div>
-      ))}
-      {uniq.length>6 && <div className="mt-1 text-[10px] text-muted-foreground">(+{uniq.length-6} more…)</div>}
-    </div>
-  )
-}
-
-function Chip({ label, tone }:{ label:string; tone:'risk'|'warn'|'ok'|'calm' }){
-  const cls = tone==='risk' ? 'bg-red-50 text-red-700' : tone==='warn' ? 'bg-amber-50 text-amber-700' : tone==='ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700'
-  return <span className={`text-xs sm:text-xs px-1.5 sm:px-2 py-1 rounded-full whitespace-nowrap ${cls}`}>{label}</span>
-}
-
 // --- Goals Editor Panel ---
 type EditableGoal = {
   id: string
@@ -1918,69 +1855,6 @@ const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: Account
       <div className="col-span-2 sm:ml-auto flex gap-2 items-end justify-end">
         <button onClick={submit} className="bg-emerald-600 text-white px-3 py-1 rounded font-medium disabled:opacity-40 disabled:cursor-not-allowed" disabled={!amount}>Add</button>
       </div>
-    </div>
-  )
-}
-
-// --- Global status notifier (toast / modal hybrid) ---
-function StatusNotifier({ loading, syncing, pendingCount, offline, error, initial }:{ loading:boolean; syncing:boolean; pendingCount:number; offline:boolean; error?: any; initial:boolean }){
-  const [recentlyDone, setRecentlyDone] = useState(false)
-  // Track transitions to show a brief "Saved" state
-  useEffect(()=>{
-    if (!loading && !syncing){
-      setRecentlyDone(true)
-      const t = setTimeout(()=> setRecentlyDone(false), 2000)
-      return ()=> clearTimeout(t)
-    }
-  }, [loading, syncing])
-
-  // Full-screen modal during very first load for clearer feedback
-  if (initial && loading){
-    return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white/85 backdrop-blur-sm" aria-live="assertive" role="status">
-        <div className="px-7 py-6 rounded-2xl shadow-xl bg-white/95 border w-[360px] max-w-[90%] text-center flex flex-col items-center gap-4">
-          <Spinner className="" />
-          <div className="space-y-1">
-            <div className="font-medium text-sm sm:text-base tracking-wide">Loading your plan…</div>
-            <div className="text-[11px] sm:text-xs text-gray-500">Fetching accounts, planned items, goals & budgets.</div>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // Decide content
-  let tone: 'info'|'warn'|'error'|'ok' = 'info'
-  let msg = ''
-  if (error){ tone='error'; msg='Error syncing data. Some changes may not be saved.' }
-  else if (offline){ tone='warn'; msg='Offline – working locally. Sync will resume automatically.' }
-  else if (loading){ tone='info'; msg='Loading…' }
-  else if (syncing){ tone='info'; msg = pendingCount>1 ? `Syncing ${pendingCount} changes…` : 'Syncing change…' }
-  else if (recentlyDone){ tone='ok'; msg='All changes saved' }
-  else return null
-
-  const baseCls = 'pointer-events-auto flex items-center gap-3 rounded-full shadow-lg px-4 py-2 text-sm border'
-  const toneCls = tone==='error' ? 'bg-red-600 text-white border-red-700' : tone==='warn' ? 'bg-amber-500 text-black border-amber-600' : tone==='ok' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-gray-900 text-white border-gray-800'
-
-  return (
-    <div aria-live="polite" className="fixed z-[55] inset-x-0 bottom-3 flex justify-center md:justify-end md:bottom-auto md:top-4 md:right-4 md:left-auto px-3 md:px-0">
-      <div className={`${baseCls} ${toneCls} backdrop-blur-md`}> 
-        {(loading || syncing) && <Spinner small />}
-        {tone==='ok' && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300" />}
-        {tone==='warn' && <span className="inline-block w-2 h-2 rounded-full bg-black/40" />}
-        {tone==='error' && <span className="inline-block w-2 h-2 rounded-full bg-white/70" />}
-        <span>{msg}</span>
-      </div>
-    </div>
-  )
-}
-
-function Spinner({ small, className='' }:{ small?:boolean; className?:string }){
-  const size = small ? 'h-4 w-4' : 'h-8 w-8'
-  return (
-    <div className={`relative ${size} ${className}`} role="progressbar" aria-label="Loading">
-      <div className="absolute inset-0 rounded-full border-2 border-gray-200" aria-hidden="true" />
-      <div className="absolute inset-0 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" aria-hidden="true" />
     </div>
   )
 }
