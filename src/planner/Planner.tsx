@@ -58,6 +58,14 @@ const PIE_COLORS: Record<string, string> = {
 
 // simulate and computeProfitSeries now imported from '@/planner/sim'
 
+// Helper function to get all dynamic accounts (base accounts + goal accounts)
+function getAllDynamicAccounts(goals?: GoalModel[]): string[] {
+  const baseAccounts = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  const goalAccounts = goals ? goals.map(g => g.accountId).filter((id): id is string => !!id) : []
+  // Use Set to remove duplicates in case goal accounts overlap with base accounts
+  return [...new Set([...baseAccounts, ...goalAccounts])]
+}
+
 export default function Planner(){
   // Persisted simulation filter window (cross-device)
   // Stable memoized default to avoid re-instantiating the object each render (prevents
@@ -485,11 +493,11 @@ export default function Planner(){
     const windowLast = viewDays[viewDays.length - 1] as any
     const last = (windowLast || projection.days[projection.days.length - 1]) as any
     if (!last) return [] as { key:string; name:string; value:number; color:string }[]
-    const keys: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+    const keys = getAllDynamicAccounts(goals)
     const rows = keys.map((k)=> ({ key: k, name: k.replace(/_/g,' '), value: Math.max(0, Number(last[k]||0)), color: PIE_COLORS[k] || '#94a3b8' }))
     // Hide tiny/zero segments
     return rows.filter(r=> r.value > 0.01)
-  }, [viewDays, projection.days])
+  }, [viewDays, projection.days, goals])
   const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
   // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
@@ -1088,11 +1096,11 @@ export default function Planner(){
                 )}
 
                 {panel==='oneoff' && (
-                  <div><AddOneOffForm onAdd={(o)=> addOneOff(o)} /></div>
+                  <div><AddOneOffForm onAdd={(o)=> addOneOff(o)} goals={goals || []} /></div>
                 )}
 
                 {panel==='recurring' && (
-                  <div><AddPlannedForm onAdd={(p)=> addPlanned(p)} /></div>
+                  <div><AddPlannedForm onAdd={(p)=> addPlanned(p)} goals={goals || []} /></div>
                 )}
 
                 {/* Goals editor moved to its own main tab (v0.28) */}
@@ -1152,6 +1160,7 @@ export default function Planner(){
                 sendTelemetry({ event:'planned_edited', id: updated.id })
                 setEditPlanned(null)
               }}
+              goals={goals || []}
             />
           )}
               </div>
@@ -1483,7 +1492,7 @@ function GoalsEditor({ goals, onChange, accounts }:{ goals: EditableGoal[]; onCh
 }
 
 // --- One-off creator ---
-function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
+function AddOneOffForm({ onAdd, goals }:{ onAdd:(o: Partial<OneOff>)=>void; goals: EditableGoal[] }){
   const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
   const [amount, setAmount] = useState<number>(0)
   const [label, setLabel] = useState<string>('')
@@ -1492,7 +1501,7 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
   const [from, setFrom] = useState<AccountId>('personal')
   const [to, setTo] = useState<AccountId>('shared')
   const [budgetCategory, setBudgetCategory] = useState<string>('')
-  const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  const acctOpts = getAllDynamicAccounts(goals)
   return (
     <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
       <div>
@@ -1556,7 +1565,7 @@ function AddOneOffForm({ onAdd }:{ onAdd:(o: Partial<OneOff>)=>void }){
 }
 
 // --- Planned creator ---
-function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
+function AddPlannedForm({ onAdd, goals }:{ onAdd:(p: Partial<Planned>)=>void; goals: EditableGoal[] }){
   const [type, setType] = useState<'income'|'expense'|'transfer'>('expense')
   const [amount, setAmount] = useState<number>(0)
   const [label, setLabel] = useState<string>('')
@@ -1567,12 +1576,16 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
   const [recurrenceKind, setRecurrenceKind] = useState<Recurrence['kind']>('none')
   const [dayOfWeek, setDayOfWeek] = useState<number>(0)
   const [day, setDay] = useState<number>(27)
+  const [untilDate, setUntilDate] = useState<string>('')
   const [includeBudget, setIncludeBudget] = useState<boolean>(false)
   const [budgetCategory, setBudgetCategory] = useState<string>('')
   const [spendClass, setSpendClass] = useState<string>('')
-  const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  
+  // Create dynamic account list combining default accounts + goal accounts
+  const acctOpts = getAllDynamicAccounts(goals)
+  
   return (
-  <div className="grid grid-cols-1 md:grid-cols-8 gap-2 items-end">
+    <div className="grid grid-cols-1 md:grid-cols-8 gap-2 items-end">
       <div>
         <Label>Type</Label>
         <Select value={type} onValueChange={(v:any)=> setType(v)}>
@@ -1656,15 +1669,22 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
           <Input type="number" value={day} onChange={e=> setDay(Math.min(31, Math.max(1, Number(e.target.value)||1)))} />
         </div>
       )}
+      {recurrenceKind !== 'none' && (
+        <div>
+          <Label>Until date (optional)</Label>
+          <Input type="date" value={untilDate} onChange={e=> setUntilDate(e.target.value)} placeholder="Leave empty for no end date" />
+        </div>
+      )}
     <div className="md:ml-auto">
         <Button onClick={()=>{
           const rec: Recurrence = recurrenceKind==='weekly' ? { kind:'weekly', dayOfWeek } : recurrenceKind==='monthly_fixed' ? { kind:'monthly_fixed', day } : { kind: recurrenceKind }
+          if (untilDate && recurrenceKind !== 'none') rec.until = untilDate
           const payload: Partial<Planned> = { type, amount, label: label||'Planned', start: startDate, recurrence: rec }
           if (type==='transfer'){ (payload as any).from = from; (payload as any).to = to } else { (payload as any).account = account }
           if (includeBudget && budgetCategory.trim()) (payload as any).budgetCategory = budgetCategory.trim()
       if (spendClass) (payload as any).spendClass = spendClass as any
           onAdd(payload)
-          setAmount(0); setLabel('')
+          setAmount(0); setLabel(''); setUntilDate('')
         }}>Add</Button>
       </div>
     </div>
@@ -1672,10 +1692,13 @@ function AddPlannedForm({ onAdd }:{ onAdd:(p: Partial<Planned>)=>void }){
 }
 
 // --- Planned editor dialog ---
-function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ item: Planned; onClose:()=>void; onDelete:()=>void; onDuplicate:()=>void; onSave:(p:Planned)=>void }){
+function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals }:{ item: Planned; onClose:()=>void; onDelete:()=>void; onDuplicate:()=>void; onSave:(p:Planned)=>void; goals: EditableGoal[] }){
   const [draft, setDraft] = useState<Planned>(()=> JSON.parse(JSON.stringify(item)))
   useEffect(()=>{ setDraft(JSON.parse(JSON.stringify(item))) }, [item?.id])
-  const acctOpts: AccountId[] = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  
+  // Create dynamic account list combining default accounts + goal accounts
+  const acctOpts = getAllDynamicAccounts(goals)
+  
   const update = (patch: Partial<Planned>) => setDraft(d=> ({ ...d, ...patch }))
   const toggleBudget = () => {
     if (draft.budgetCategory){
@@ -1786,6 +1809,12 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave }:{ it
               <div className="col-span-2">
                 <Label>Day</Label>
                 <Input type="number" value={draft.recurrence.day||1} onChange={e=> update({ recurrence: { ...draft.recurrence, kind:'monthly_fixed', day: Math.min(31, Math.max(1, Number(e.target.value)||1)) } })} />
+              </div>
+            )}
+            {draft.recurrence?.kind && draft.recurrence.kind !== 'none' && (
+              <div className="col-span-2">
+                <Label>Until date (optional)</Label>
+                <Input type="date" value={draft.recurrence.until || ''} onChange={e=> update({ recurrence: { ...draft.recurrence, until: e.target.value || undefined } })} placeholder="Leave empty for no end date" />
               </div>
             )}
           </div>

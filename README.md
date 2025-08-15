@@ -1,6 +1,34 @@
 # Cashflow Planner
 
-[![Deploy Static Web App](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml/badge.svg)](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml)
+[![Deploy Static Web App](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml/badge.svg)](https://github.com/brugadin/cashflow/actions/work### Goals System Integration
+The application features a comprehensive Goals system that seamlessly integrates custom savings accounts throughout the entire interface:
+
+**Core Features:**
+- **Custom Account Creation**: Users can create savings goals with custom `accountId` fields (e.g., "emergency_funds", "vacation_2025")
+- **Dynamic Account Integration**: All account dropdowns throughout the application automatically include goal accounts
+- **Deduplication Logic**: Advanced Set-based deduplication prevents duplicate entries when goal accounts match base accounts
+- **Comprehensive UI Integration**: Goal accounts appear in:
+  - Planned expense/transfer forms
+  - One-off transaction forms  
+  - Edit transaction dialogs
+  - Balance pie charts and visualizations
+  - All account selection interfaces
+
+**Technical Implementation:**
+```typescript
+// Centralized helper with automatic deduplication
+function getAllDynamicAccounts(goals?: GoalModel[]): string[] {
+  const baseAccounts = ['personal','shared','invest','dr_flights','dr_resort','dr_car','dr_excursions','ski_fund']
+  const goalAccounts = goals ? goals.map(g => g.accountId).filter((id): id is string => !!id) : []
+  // Use Set to remove duplicates in case goal accounts overlap with base accounts
+  return [...new Set([...baseAccounts, ...goalAccounts])]
+}
+```
+
+**React Key Fix:**
+Resolved critical React warnings about duplicate keys by implementing proper deduplication logic, ensuring each account appears only once in dropdown menus while maintaining full functionality.
+
+## Technical Noteslows/deploy-static-web-app.yml)
 
 Production (Azure Static Web Apps): https://cashflow.brugadin.com
 
@@ -18,11 +46,15 @@ A trip-aware personal cashflow planner with AI-driven optimization suggestions.
 
 - 📊 **Financial Modeling**: Account balances, recurring items, one-time transactions
 - 📈 **Simulation Engine**: Visualize cash flows with interactive charts (Recharts)
+- 🎯 **Goals System**: Custom savings goals with dynamic account integration across all dropdowns
 - 🤖 **AI Suggestions**: OpenAI-powered recommendations for financial optimization
 - 🔒 **Secure Access**: Azure AD authentication with administrator role requirement
 - 📱 **Responsive Design**: Mobile-friendly interface with Tailwind CSS
-- 📊 **Analytics**: Comprehensive telemetry collection for usage insights
+- 📊 **Analytics**: Comprehensive telemetry collection for usage insights with optimized aggregation
 - 🎯 **Safety Advisor**: Automatic overdraft detection with protective measures
+- 💰 **Budget Tracking**: Monthly budget categories with overspend alerts and progress indicators
+- 🎯 **Conscious Spending**: Classification system for Fixed/Investments/Savings/Wants
+- 📊 **Dynamic Account Management**: Seamless integration of custom goal accounts throughout UI
 
 ## Configure environment
 
@@ -125,6 +157,8 @@ az staticwebapp users list --name cashflow-swa --resource-group mealplan
 - **Risk Detection Debug**: Use `debug-dip-detection.cjs` to verify dip detection logic
 - **Transaction Verification**: Use `test-fixed-dip-logic.cjs` to test edge cases
 - **Balance Analysis**: Debug scripts available for investigating calculation discrepancies
+- **React Key Warnings**: Resolved via Set-based deduplication in dynamic account selection
+- **Dynamic Account Integration**: All account dropdowns use `getAllDynamicAccounts(goals)` helper function
 
 ### Production Monitoring
 - **Health Check**: `curl https://cashflow.brugadin.com/api/health`
@@ -182,7 +216,29 @@ gh secret set AZURE_STATIC_WEB_APPS_API_TOKEN --body <NEW_TOKEN>
 - **SSL/TLS**: Automatic certificate provisioning and renewal
 - **Custom Domain**: DNS CNAME pointing to Azure Static Web Apps endpoint
 
-## Technical Notes
+## Technical Architecture
+
+### Frontend Architecture
+- **React 18 + TypeScript**: Modern component-based UI with full type safety
+- **State Management**: Database-backed persistence with offline fallback using custom hooks
+- **Dynamic Account System**: Centralized `getAllDynamicAccounts()` helper with Set-based deduplication
+- **UI Components**: Tailwind CSS with custom component library for consistent design
+- **Charts & Visualization**: Recharts integration for interactive financial projections
+- **Real-time Sync**: Loading states and sync indicators with comprehensive data validation
+
+### Backend Architecture (Dual Setup)
+- **Production**: Azure Functions v3 with JSON file persistence
+- **Development**: Express.js server using shared business logic
+- **Shared Logic**: `shared/` directory with reusable handlers, types, and database utilities
+- **API Design**: RESTful endpoints with consistent error handling and response patterns
+- **Authentication**: Azure AD integration (temporarily disabled for testing)
+
+### Database & Persistence
+- **Primary Storage**: Local JSON file (`data.sqlite`) with structured data organization
+- **User Data**: Comprehensive CRUD operations for accounts, planned transactions, goals, preferences
+- **Telemetry**: Optimized single-document aggregation with event capping and concurrency handling
+- **Sync Architecture**: Real-time synchronization with offline support and conflict resolution
+- **Migration**: Automatic localStorage to database migration for existing users
 
 ### Azure Functions v3 Migration
 This project uses **Azure Functions v3 programming model** for Static Web Apps compatibility:
@@ -196,15 +252,18 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 - **Frontend**: React 18, Vite, TypeScript, Tailwind CSS, Recharts
 - **Backend**: @azure/functions ^3.5.1, OpenAI ^5.12.2
 - **Removed**: Playwright, Chromium, Archiver (autopilot features eliminated)
+- **Architecture**: Dual development setup - Express.js local server + Azure Functions production
 
 ### Data Storage
-- **Current**: Local JSON file storage (`data.sqlite`)
-- **Limitation**: Azure Functions file system storage
+- **Current**: Local JSON file storage (`data.sqlite`) for Azure Functions
+- **Performance**: Optimized telemetry with single aggregate document and event capping
+- **Limitation**: Azure Functions file system storage resets on deployments
 - **Migration Path**: Consider Azure Cosmos DB or Table Storage for production scaling
+- **Dynamic Accounts**: Goals system enables custom account creation throughout application
 
 ---
 
-**Last Updated**: August 15, 2025 (v0.32)  
+**Last Updated**: August 15, 2025 (v0.33)  
 **Production Status**: ✅ Fully Operational  
 **Known Issues**: None  
 
@@ -227,6 +286,16 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 - Extended initial load gating & loading indicator to include date range dataset; prevents premature telemetry and UI flashes
 - Updated Status/Loading components to treat date range alongside accounts / planned / oneoffs / goals / ui_preferences
 - Documentation & agent guide updated to reflect new default tab and persistence change
+
+### v0.33 - Dynamic Account Selection & React Key Deduplication Fix (August 15, 2025)
+- **DYNAMIC GOALS INTEGRATION**: Implemented comprehensive dynamic account system enabling goal accounts (e.g., "emergency_funds") to appear in all account dropdowns throughout the application
+- **REACT KEY DEDUPLICATION FIX**: Resolved critical React warning about duplicate keys in Select components caused by goal accounts overlapping with base accounts (e.g., `dr_flights` appearing twice)
+- **COMPREHENSIVE ACCOUNT DROPDOWN FIXES**: Replaced all 5 hardcoded AccountId arrays with centralized `getAllDynamicAccounts(goals)` helper function using `Set` deduplication
+- **TYPE SAFETY MAINTAINED**: Removed restrictive AccountId union type constraints while preserving TypeScript compilation and runtime safety
+- **LOCATIONS FIXED**: endBalancesData pie chart (line 495), AddOneOffForm (lines 1100, 1503), AddPlannedForm (1584), EditPlannedDialog (1699)
+- **HELPER FUNCTION**: Created `getAllDynamicAccounts()` with automatic deduplication: `[...new Set([...baseAccounts, ...goalAccounts])]`
+- **GOALS PARAMETER INTEGRATION**: Updated AddOneOffForm component signature to accept and use goals parameter for dynamic account generation
+- **PRODUCTION VERIFIED**: Frontend builds successfully, all account dropdowns now properly display goal accounts without duplicate key warnings
 
 ### v0.29 - Conscious Spending Classification & Chart (August 14, 2025)
 - Added conscious spending classes for recurring expenses: fixed / investments / savings / wants

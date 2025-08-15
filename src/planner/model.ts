@@ -176,7 +176,14 @@ export function sanitizePlanned(list: any[]): Planned[] {
     account: p.account,
     label: String(p.label ?? 'Planned'),
     start: String(p.start ?? iso(new Date())),
-    recurrence: p.recurrence && typeof p.recurrence.kind === 'string' ? p.recurrence : { kind: 'none' },
+    recurrence: p.recurrence && typeof p.recurrence.kind === 'string' 
+      ? {
+          kind: p.recurrence.kind,
+          dayOfWeek: p.recurrence.dayOfWeek,
+          day: p.recurrence.day,
+          until: p.recurrence.until || undefined
+        }
+      : { kind: 'none' },
   budgetCategory: p.budgetCategory ? String(p.budgetCategory) : undefined,
   spendClass: ['fixed','investments','savings','wants'].includes(p.spendClass) ? p.spendClass : undefined,
   }))
@@ -186,11 +193,17 @@ export function recurrenceSummary(p: Planned): string {
   const r = p.recurrence
   if (!r) return 'once'
   if (r.kind === 'none') return `once on ${p.start}`
-  if (r.kind === 'weekly') return `weekly on ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][r.dayOfWeek ?? 0]}`
-  if (r.kind === 'monthly_fixed') return `monthly on day ${r.day || 1}`
-  if (r.kind === 'monthly_eom') return 'monthly end of month'
-  if (r.kind === 'monthly_lbd') return 'monthly last business day'
-  return r.kind
+  
+  let base = ''
+  if (r.kind === 'weekly') base = `weekly on ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][r.dayOfWeek ?? 0]}`
+  else if (r.kind === 'monthly_fixed') base = `monthly on day ${r.day || 1}`
+  else if (r.kind === 'monthly_eom') base = 'monthly end of month'
+  else if (r.kind === 'monthly_lbd') base = 'monthly last business day'
+  else base = r.kind
+  
+  if (r.until) base += ` until ${r.until}`
+  
+  return base
 }
 
 // --- date and formatting helpers ---
