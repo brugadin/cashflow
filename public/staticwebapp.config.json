@@ -18,7 +18,7 @@
     },
     {
       "route": "/*",
-      "allowedRoles": ["administrator"],
+      "allowedRoles": ["authenticated"],
       "statusCode": 200
     }
   ],
