@@ -165,7 +165,35 @@
       // Decode the base64url encoded invitation URL
       const invitationUrl = base64urlDecode(inviteParam);
       
-      if (!invitationUrl || (!invitationUrl.includes('staticwebapps.net') && !invitationUrl.includes('management.azure.com'))) {
+      if (!invitationUrl || !invitationUrl.startsWith('https://')) {
+        contentEl.innerHTML = `
+          <div class="status expired">
+            <strong>Invalid Invitation</strong><br>
+            The invitation link appears to be corrupted or invalid. Please request a new invitation.
+          </div>
+        `;
+        return;
+      }
+      
+      // Additional validation: check if it's pointing to a valid invitation endpoint
+      try {
+        const url = new URL(invitationUrl);
+        const validHosts = ['cashflow.brugadin.com', 'staticwebapps.net', 'management.azure.com'];
+        const validPaths = ['.auth/invitations/accept', 'api/invitation'];
+        
+        const isValidHost = validHosts.some(host => url.hostname.includes(host));
+        const isValidPath = validPaths.some(path => url.pathname.includes(path));
+        
+        if (!isValidHost || !isValidPath) {
+          contentEl.innerHTML = `
+            <div class="status expired">
+              <strong>Invalid Invitation</strong><br>
+              The invitation link appears to be corrupted or invalid. Please request a new invitation.
+            </div>
+          `;
+          return;
+        }
+      } catch (e) {
         contentEl.innerHTML = `
           <div class="status expired">
             <strong>Invalid Invitation</strong><br>
@@ -175,48 +203,66 @@
         return;
       }
 
-      // Parse invitation URL to extract details (basic parsing for display)
+      // Parse invitation URL to extract details
       try {
         const url = new URL(invitationUrl);
-        const pathParts = url.pathname.split('/');
-        
-        // Extract basic info from ARM URL structure
-        let userEmail = 'User';
-        let provider = 'Azure';
-        
-        // Try to extract user info from URL parameters or path
         const searchParams = new URLSearchParams(url.search);
-        if (searchParams.has('userDetails')) {
-          userEmail = searchParams.get('userDetails');
-        }
         
-        // Determine provider from hostname or path
-        if (url.hostname.includes('github') || url.pathname.includes('github')) {
-          provider = 'GitHub';
-        } else if (url.hostname.includes('aad') || url.pathname.includes('aad')) {
-          provider = 'Azure AD';
+        // Extract info from Azure Static Web Apps invitation URL
+        let userEmail = searchParams.get('userDetails') || 'User';
+        let provider = searchParams.get('provider') || 'Azure';
+        let roles = searchParams.get('roles') || 'User';
+        let expiration = searchParams.get('se');
+        
+        // Map provider codes to readable names
+        const providerNames = {
+          'aad': 'Azure AD',
+          'github': 'GitHub',
+          'twitter': 'Twitter',
+          'facebook': 'Facebook',
+          'google': 'Google'
+        };
+        
+        const providerDisplay = providerNames[provider.toLowerCase()] || provider;
+        
+        // Check if invitation has expired
+        if (expiration) {
+          const expiryDate = new Date(expiration);
+          const now = new Date();
+          
+          if (expiryDate < now) {
+            contentEl.innerHTML = `
+              <div class="status expired">
+                <strong>Invitation Expired</strong><br>
+                This invitation expired on ${expiryDate.toLocaleDateString()}. Please request a new invitation.
+              </div>
+            `;
+            return;
+          }
         }
 
         contentEl.innerHTML = `
           <div class="status pending">
             <strong>Ready to Accept Invitation</strong><br>
-            Click "Accept Invitation" below to be redirected to ${provider} for role assignment.
+            Click "Accept Invitation" below to be redirected to ${providerDisplay} for authentication and role assignment.
           </div>
           <p><strong>Invitation Details:</strong></p>
-          <p><strong>Provider:</strong> <code>${provider}</code></p>
-          <p><strong>Target:</strong> ${userEmail}</p>
+          <p><strong>User:</strong> <code>${decodeURIComponent(userEmail)}</code></p>
+          <p><strong>Provider:</strong> <code>${providerDisplay}</code></p>
+          <p><strong>Role:</strong> <code>${roles}</code></p>
+          ${expiration ? `<p><strong>Expires:</strong> <code>${new Date(expiration).toLocaleDateString()} at ${new Date(expiration).toLocaleTimeString()}</code></p>` : ''}
         `;
 
         // Enable the accept button
         acceptBtn.disabled = false;
         acceptBtn.onclick = function() {
-          // Redirect directly to the Azure ARM invitation URL
+          // Redirect directly to the Azure Static Web Apps invitation URL
           window.location.href = invitationUrl;
         };
         actionsEl.style.display = 'flex';
 
       } catch (error) {
-        console.error('Failed to parse invitation URL:', error);
+        console.error('Failed to parse invitation URL:', error, 'URL:', invitationUrl);
         
         // Still allow acceptance even if parsing fails
         contentEl.innerHTML = `
