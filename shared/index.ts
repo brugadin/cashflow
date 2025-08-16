@@ -4,6 +4,7 @@ export * from './database'
 // Export all handlers
 export { handleConfigRequest } from './handlers/config'
 export { handleHealthRequest } from './handlers/health' 
+export { handleInvitationRequest } from './handlers/invitations'
 export { handleOptimizerRequest } from './handlers/optimizer'
 export { handleSuggestionsRequest } from './handlers/suggestions'
 export { handleTelemetryRequest } from './handlers/telemetry'

@@ -9,11 +9,12 @@ import {
   ApiRequest,
   handleConfigRequest,
   handleHealthRequest,
+  handleInvitationRequest,
   handleOptimizerRequest,
   handleSuggestionsRequest,
   handleUserDataRequest,
   handleTelemetryRequest
-} from '../shared/index'
+} from '../shared/dist/index.js'
 
 // ES module compatibility
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -29,11 +30,14 @@ const DEFAULT_ENV = {
   // Azure Configuration
   AZURE_TENANT_ID: 'dac595c6-a830-403d-a2a6-94702142e300',
   AZURE_SUBSCRIPTION_ID: '1d916945-7fa6-427f-bef7-a3624b769cd8',
+  AZURE_RESOURCE_GROUP: 'mealplan', // Used by createSWAInvitationService
+  AZURE_SWA_NAME: 'cashflow-swa', // Used by createSWAInvitationService
   
-  // Static Web App Configuration
+  // Static Web App Configuration (legacy names)
   SWA_RESOURCE_GROUP: 'mealplan',
   SWA_RESOURCE_NAME: 'cashflow-swa',
   SWA_SUBSCRIPTION_ID: '1d916945-7fa6-427f-bef7-a3624b769cd8',
+  SWA_PRIMARY_DOMAIN: 'cashflow.brugadin.com',
   
   // Azure Functions Configuration
   AzureWebJobsStorage: 'UseDevelopmentStorage=true',
@@ -102,6 +106,7 @@ const createMinimalDB = () => {
   let userData: Record<string, any> = {}
   let telemetryData: any[] = []
   let suggestionsData: any[] = []
+  let invitationsData: any[] = []
 
   return {
     async getConfig<T = any>(key: string): Promise<T | null> {
@@ -154,22 +159,27 @@ const createMinimalDB = () => {
       const sorted = [...suggestionsData].sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())
       return limit ? sorted.slice(0, limit) : sorted
     },
-    // Invitation methods (stub implementations for local development)
+    // Invitation methods - in-memory implementation for development
     async createInvitation(invitation: any): Promise<any> {
-      console.warn('createInvitation called in local server - invitation system requires Azure deployment')
-      throw new Error('Invitation system not supported in local development')
+      const id = `invite_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`
+      const fullInvitation = { ...invitation, id, createdAt: new Date().toISOString() }
+      invitationsData.push(fullInvitation)
+      console.log(`Created invitation: ${id}`)
+      return id
     },
     async getInvitation(id: string): Promise<any | null> {
-      console.warn('getInvitation called in local server - invitation system requires Azure deployment')
-      return null
+      return invitationsData.find(inv => inv.id === id) || null
     },
     async listInvitations(): Promise<any[]> {
-      console.warn('listInvitations called in local server - invitation system requires Azure deployment')
-      return []
+      return [...invitationsData]
     },
     async updateInvitationStatus(id: string, status: string): Promise<void> {
-      console.warn('updateInvitationStatus called in local server - invitation system requires Azure deployment')
-      // Do nothing in local development
+      const invitation = invitationsData.find(inv => inv.id === id)
+      if (invitation) {
+        invitation.status = status
+        invitation.updatedAt = new Date().toISOString()
+        console.log(`Updated invitation ${id} status to: ${status}`)
+      }
     }
   }
 }
@@ -324,19 +334,13 @@ app.post('/api/optimizer/:action', async (req, res) => {
   }
 })
 
-// Invites endpoints (development stubs)
+// Invites endpoints (using shared handler)
 app.get('/api/invites', async (req, res) => {
   try {
+    const apiReq = convertRequest(req)
     const context = createContext('/api/invites')
-    context.log('List invitations endpoint called (development stub)')
-    
-    // Return empty list for local development
-    const invitations = await db.listInvitations()
-    
-    res.status(200).json({ 
-      invitations,
-      message: 'Local development mode - invitation system requires Azure deployment for full functionality'
-    })
+    const response = await handleInvitationRequest(db, apiReq, context)
+    sendResponse(res, response)
   } catch (error) {
     console.error('Invites GET endpoint error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -345,28 +349,10 @@ app.get('/api/invites', async (req, res) => {
 
 app.post('/api/invites', async (req, res) => {
   try {
+    const apiReq = convertRequest(req)
     const context = createContext('/api/invites')
-    context.log('Create invitation endpoint called (development stub)')
-    
-    const { provider, userDetails, roles, domain, numHoursToExpiration = 168 } = req.body || {}
-    
-    // Validate required fields
-    if (!provider || !userDetails || !roles) {
-      return res.status(400).json({ error: 'Missing required fields: provider, userDetails, roles' })
-    }
-    
-    // Return a mock response for local development
-    const mockInvitationUrl = `https://management.azure.com/dev-mock-invitation-${Date.now()}`
-    const shareLink = `http://localhost:5173/invite?i=dev-mock-${Date.now()}`
-    
-    context.log(`Mock invitation created for ${userDetails} (local development)`)
-    
-    res.status(201).json({
-      invitationUrl: mockInvitationUrl,
-      inviteId: `dev-mock-${Date.now()}`,
-      shareLink,
-      message: 'Local development mode - this is a mock invitation. Real invitations require Azure deployment.'
-    })
+    const response = await handleInvitationRequest(db, apiReq, context)
+    sendResponse(res, response)
   } catch (error) {
     console.error('Invites POST endpoint error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -375,23 +361,10 @@ app.post('/api/invites', async (req, res) => {
 
 app.get('/api/invites/:action', async (req, res) => {
   try {
+    const apiReq = convertRequest(req)
     const context = createContext(`/api/invites/${req.params.action}`)
-    context.log(`Get invitation ${req.params.action} endpoint called (development stub)`)
-    
-    if (req.params.action === 'reconcile') {
-      // Return empty list with reconcile flag
-      res.status(200).json({ 
-        invitations: [], 
-        reconciled: true,
-        message: 'Local development mode - invitation system requires Azure deployment'
-      })
-    } else {
-      // Return mock invitation data
-      res.status(404).json({ 
-        error: 'Invitation not found',
-        message: 'Local development mode - invitation system requires Azure deployment'
-      })
-    }
+    const response = await handleInvitationRequest(db, apiReq, context)
+    sendResponse(res, response)
   } catch (error) {
     console.error('Invites action endpoint error:', error)
     res.status(500).json({ error: 'Internal server error' })

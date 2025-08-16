@@ -37,12 +37,13 @@ export class AzureSWAInvitationService implements SWAInvitationService {
   ): Promise<string> {
     try {
       // Map provider names to Azure SWA format
+      // Note: Azure SWA expects 'aad' for Entra ID, not 'AzureActiveDirectory'
       const providerMap: Record<string, string> = {
-        'aad': 'AzureActiveDirectory',
-        'github': 'GitHub'
+        'aad': 'aad',
+        'github': 'github'
       }
       
-      const authProvider = providerMap[provider] || 'AzureActiveDirectory'
+      const authProvider = providerMap[provider] || 'aad'
       
       // Create user invitation using Azure ARM API
       const invitation = await this.client.staticSites.createUserRolesInvitationLink(

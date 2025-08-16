@@ -9,6 +9,8 @@ interface Invitation {
   status: 'pending' | 'accepted' | 'expired'
   generatedAt: string
   numHoursToExpiration: number
+  invitationUrlHash?: string
+  invitationUrlB64Url?: string
 }
 
 interface InviteFormData {
@@ -90,19 +92,10 @@ export function Admin(){
         throw new Error(result.message || result.error || 'Failed to create invitation')
       }
 
-      // Create share link with base64url encoded invitation URL
-      const base64urlEncode = (str: string): string => {
-        return btoa(str)
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=/g, '')
-      }
-      
-      const shareLink = `${window.location.origin}/invite?i=${base64urlEncode(result.invitationUrl)}`
-      
+      // Use the share link from the API response directly
       setLastInviteResult({
         ...result,
-        shareLink
+        shareLink: result.shareLink || result.invitationUrl // Fallback to invitationUrl if shareLink missing
       })
       setInviteForm({ ...inviteForm, userDetails: '' }) // Clear user details but keep other settings
       await loadInvitations() // Refresh the list
@@ -226,39 +219,48 @@ export function Admin(){
         {/* Last Created Invitation */}
         {lastInviteResult && (
           <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
-            <h3 className="text-sm font-medium text-green-800 mb-2">Invitation Created Successfully</h3>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-green-700">Share Link:</span>
-                <div className="flex items-center gap-2">
-                  <code className="text-xs bg-white px-2 py-1 rounded border truncate max-w-xs">
-                    {lastInviteResult.shareLink}
-                  </code>
+            <h3 className="text-lg font-medium text-green-800 mb-4">Invitation Created Successfully</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-green-700 mb-2">Share Link (for users):</label>
+                <div className="flex gap-2">
+                  <input 
+                    readOnly 
+                    value={lastInviteResult.shareLink}
+                    className="flex-1 text-sm bg-white px-3 py-2 rounded border font-mono text-green-800"
+                  />
                   <button
                     onClick={() => copyToClipboard(lastInviteResult.shareLink, 'share link')}
-                    className="bg-green-600 hover:bg-green-700 text-white text-xs px-2 py-1 rounded"
+                    className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded whitespace-nowrap"
                   >
                     {copied ? 'Copied!' : 'Copy'}
                   </button>
                 </div>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-green-700">ARM URL:</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => window.open(lastInviteResult.invitationUrl, '_blank')}
-                    className="bg-green-600 hover:bg-green-700 text-white text-xs px-2 py-1 rounded"
-                  >
-                    Open
-                  </button>
-                  <button
-                    onClick={() => copyToClipboard(lastInviteResult.invitationUrl, 'ARM URL')}
-                    className="bg-green-600 hover:bg-green-700 text-white text-xs px-2 py-1 rounded"
-                  >
-                    Copy
-                  </button>
+              {lastInviteResult.invitationUrl && (
+                <div>
+                  <label className="block text-sm font-medium text-green-700 mb-2">Azure ARM URL (direct access):</label>
+                  <div className="flex gap-2">
+                    <input 
+                      readOnly 
+                      value={lastInviteResult.invitationUrl}
+                      className="flex-1 text-sm bg-white px-3 py-2 rounded border font-mono text-green-800"
+                    />
+                    <button
+                      onClick={() => copyToClipboard(lastInviteResult.invitationUrl, 'ARM URL')}
+                      className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded whitespace-nowrap"
+                    >
+                      Copy
+                    </button>
+                    <button
+                      onClick={() => window.open(lastInviteResult.invitationUrl, '_blank')}
+                      className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded whitespace-nowrap"
+                    >
+                      Open
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         )}
@@ -288,8 +290,11 @@ export function Admin(){
                 invitations.map((invitation) => {
                   const expiryDate = new Date(new Date(invitation.generatedAt).getTime() + invitation.numHoursToExpiration * 60 * 60 * 1000)
                   
-                  // For now, use invitation ID as fallback until we have the full URL stored
-                  const shareLink = `${window.location.origin}/invite?i=${invitation.id}`
+                  // Use the stored base64url encoded invitation URL if available
+                  const productionOrigin = 'https://cashflow.brugadin.com'
+                  const shareLink = invitation.invitationUrlB64Url 
+                    ? `${productionOrigin}/invite?i=${invitation.invitationUrlB64Url}`
+                    : `${productionOrigin}/invite?i=${invitation.id}` // Fallback
                   
                   return (
                     <tr key={invitation.id} className="border-b">
