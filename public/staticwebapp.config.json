@@ -29,8 +29,7 @@
     {
       "route": "/invite",
       "rewrite": "/invite.html",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
+      "allowedRoles": ["anonymous"]
     },
     {
       "route": "/*",
@@ -44,8 +43,7 @@
       "statusCode": 302
     },
     "403": {
-      "rewrite": "/403.html",
-      "statusCode": 403
+      "rewrite": "/403.html"
     }
   }
 }
