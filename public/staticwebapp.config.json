@@ -15,6 +15,7 @@
     { "route": "/api/config/*", "allowedRoles": ["authenticated"], "methods": ["GET", "PUT"] },
     { "route": "/api/telemetry", "allowedRoles": ["authenticated"], "methods": ["GET", "POST"] },
     { "route": "/api/invites/*", "allowedRoles": ["authenticated"], "methods": ["GET", "POST"] },
+    { "route": "/api/invites/accept", "allowedRoles": ["authenticated"], "methods": ["POST"] },
     { "route": "/api/userdata/*", "allowedRoles": ["authenticated"], "methods": ["GET", "PUT"] },
     { "route": "/api/optimizer/*", "allowedRoles": ["authenticated"], "methods": ["GET", "POST"] },
     { "route": "/api/suggestions/*", "allowedRoles": ["authenticated"], "methods": ["GET", "POST"] },
