@@ -33,7 +33,7 @@
     },
     {
       "route": "/*",
-      "allowedRoles": ["administrator"],
+      "allowedRoles": ["administrator", "planner"],
       "statusCode": 200
     }
   ],
