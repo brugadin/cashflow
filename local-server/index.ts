@@ -131,11 +131,11 @@ app.get('/api/health', async (req, res) => {
   try {
     const apiReq = convertRequest(req)
     const context = createContext('/api/health')
-    const response = await handleHealthRequest(apiReq, context)
+    const response = await handleHealthRequest(apiReq, context, db as any)
     sendResponse(res, response)
   } catch (error) {
     console.error('Health endpoint error:', error)
-    res.status(500).json({ error: 'Internal server error' })
+    res.status(500).json({ ok: false, error: 'Internal server error' })
   }
 })
 
