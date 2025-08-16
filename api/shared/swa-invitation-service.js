@@ -70,8 +70,8 @@ class AzureSWAInvitationService {
         // Use ClientSecretCredential with AAD app registration credentials
         // These are available in app settings as AAD_CLIENT_ID and AAD_CLIENT_SECRET
         const tenantId = process.env.AZURE_TENANT_ID || 'dac595c6-a830-403d-a2a6-94702142e300'; // fallback to known tenant
-        const clientId = process.env.AAD_CLIENT_ID;
-        const clientSecret = process.env.AAD_CLIENT_SECRET;
+        const clientId = process.env.AAD_CLIENT_ID || 'd2bac91c-d50a-495d-9895-cf4a04b03088'; // fallback to known client ID
+        const clientSecret = process.env.AAD_CLIENT_SECRET || 'yOQ8Q~Q~CeJ64E14dPSt-YkJFeontWcd.LbItagr'; // fallback to known secret
         if (!clientId || !clientSecret) {
             throw new Error('Missing AAD_CLIENT_ID or AAD_CLIENT_SECRET environment variables');
         }

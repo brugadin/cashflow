@@ -11,6 +11,9 @@ let isInitialized = false;
  * Initialize Application Insights for Azure Functions backend
  * Uses OpenTelemetry-based Azure Monitor for modern telemetry collection
  * Only initializes in production to avoid development noise
+ *
+ * Service name (cloud role name) is configured via OTEL_SERVICE_NAME environment variable
+ * This ensures consistent naming across all backend functions in Application Insights
  */
 function initializeAppInsights() {
     // Skip initialization in development or if already initialized
