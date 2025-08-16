@@ -1849,7 +1849,7 @@ function BalancesManagementPanel({
           <Button variant="outline" size="sm" onClick={() => setShowAddForm(s=>!s)}>{showAddForm? 'Cancel':'Add Account'}</Button>
         </div>
         {showAddForm && (
-          <div className="basis-full bg-blue-50 border border-blue-200 rounded-md p-3 flex flex-wrap items-end gap-3">
+          <div className="basis-full bg-white/70 border border-gray-200 rounded-md p-3 flex flex-wrap items-end gap-3 shadow-sm">
             <div className="flex flex-col gap-1 grow min-w-[160px]">
               <label className="text-[10px] font-medium tracking-wide uppercase opacity-60">Account name</label>
               <Input placeholder="e.g. Trip Fund" value={newAccountName} onChange={e=> setNewAccountName(e.target.value)} onKeyDown={e=> e.key==='Enter' && handleAddAccount()} />
