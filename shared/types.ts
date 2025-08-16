@@ -28,6 +28,39 @@ export type UserData = {
   data: any
 }
 
+// Role invitation types
+export type InvitationProvider = 'aad' | 'github'
+export type InvitationStatus = 'pending' | 'accepted' | 'expired'
+
+export type Invitation = {
+  id: string
+  pk: 'invitations'
+  provider: InvitationProvider
+  userDetails: string
+  roles: string
+  invitationUrlHash: string
+  invitationUrlB64Url?: string
+  numHoursToExpiration: number
+  domain: string
+  generatedAt: string
+  acceptedAt?: string
+  status: InvitationStatus
+}
+
+export type CreateInvitationRequest = {
+  provider: InvitationProvider
+  userDetails: string
+  roles: string
+  domain?: string
+  numHoursToExpiration?: number
+}
+
+export type CreateInvitationResponse = {
+  invitationUrl: string
+  inviteId: string
+  shareLink: string
+}
+
 export type Data = {
   telemetry: Row[]
   suggestions: Row[]
@@ -46,4 +79,10 @@ export interface IDatabase {
   listSuggestions(limit?: number): Promise<Row[]>
   getConfig<T = any>(key: string): Promise<T | null>
   setConfig(key: string, value: any): Promise<void>
+  
+  // Role invitation methods
+  createInvitation(invitation: Omit<Invitation, 'id'>): Promise<string>
+  getInvitation(inviteId: string): Promise<Invitation | null>
+  listInvitations(): Promise<Invitation[]>
+  updateInvitationStatus(inviteId: string, status: InvitationStatus, acceptedAt?: string): Promise<void>
 }

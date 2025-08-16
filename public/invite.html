@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Accept Invitation • Cashflow Planner</title>
+  <meta name="robots" content="noindex" />
+  <style>
+    :root {
+      --bg: #f8fafc; /* slate-50 */
+      --bg-alt: #ffffff;
+      --border: #e2e8f0; /* slate-200 */
+      --border-strong: #cbd5e1; /* slate-300 */
+      --text: #0f172a; /* slate-900 */
+      --text-dim: #475569; /* slate-600 */
+      --primary: #0ea5e9; /* sky-500 */
+      --primary-hover: #0284c7; /* sky-600 */
+      --danger-bg: #fee2e2; /* red-100 */
+      --danger-text: #b91c1c; /* red-700 */
+      --success-bg: #dcfce7; /* green-100 */
+      --success-text: #166534; /* green-800 */
+      --warning-bg: #fef3c7; /* yellow-100 */
+      --warning-text: #92400e; /* yellow-800 */
+      --dark: #111827; /* gray-900 */
+      --focus: 0 0 0 3px rgba(14,165,233,0.35);
+      --radius: 14px;
+      font-family: system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,"Noto Sans",sans-serif;
+      color-scheme: light;
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; background: radial-gradient(circle at 60% 20%, #ffffff 0%, #f1f5f9 70%); color: var(--text); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:2.5rem 1rem; }
+    main { width:100%; max-width:720px; }
+    .panel { background: var(--bg-alt); border:1px solid var(--border); border-radius: var(--radius); padding:2.2rem clamp(1.4rem,2.8vw,2.6rem); box-shadow:0 8px 28px -12px rgba(15,23,42,.18),0 4px 12px -6px rgba(15,23,42,.12); position:relative; overflow:hidden; }
+    h1 { margin:0 0 1.25rem; font-size:clamp(1.9rem,4.2vw,2.55rem); letter-spacing:-.5px; font-weight:600; }
+    p { margin:.6rem 0 1rem; line-height:1.5; font-size:1.02rem; }
+    p.sub { margin-top:-.25rem; color: var(--text-dim); font-size:.95rem; }
+    .actions { display:flex; flex-wrap:wrap; gap:.85rem; margin:1.4rem 0 1.1rem; }
+    a.button, button.button { text-decoration:none; display:inline-flex; align-items:center; gap:.55rem; font-weight:600; padding:.7rem 1rem; border-radius:8px; font-size:.9rem; letter-spacing:.25px; position:relative; transition:.22s cubic-bezier(.4,0,.2,1); background:#ffffff; color:var(--text); border:1px solid var(--border-strong); box-shadow:0 1px 2px rgba(0,0,0,.04); cursor:pointer; }
+    a.button.dark, button.button.dark { background:var(--dark); color:#fff; border:1px solid var(--dark); box-shadow:0 2px 6px -2px rgba(17,24,39,.35); }
+    a.button.primary, button.button.primary { background:var(--primary); color:#fff; border:1px solid var(--primary); box-shadow:0 2px 6px -2px rgba(14,165,233,.35); }
+    a.button:hover, button.button:hover { background:#f1f5f9; }
+    a.button.dark:hover, button.button.dark:hover { background:#000; }
+    a.button.primary:hover, button.button.primary:hover { background:var(--primary-hover); }
+    a.button:active, button.button:active { transform:translateY(1px); }
+    a.button:focus-visible, button.button:focus-visible { outline:none; box-shadow:0 0 0 3px rgba(0,0,0,.15); }
+    button.button:disabled { opacity:0.5; cursor:not-allowed; transform:none; }
+    .status { padding:.85rem 1rem; border-radius:10px; margin:1rem 0; font-size:.9rem; line-height:1.4; }
+    .status.pending { background: var(--warning-bg); color: var(--warning-text); border:1px solid #fbbf24; }
+    .status.expired { background: var(--danger-bg); color: var(--danger-text); border:1px solid #f87171; }
+    .status.accepted { background: var(--success-bg); color: var(--success-text); border:1px solid #4ade80; }
+    .status.loading { background: var(--bg); color: var(--text-dim); border:1px solid var(--border); }
+    .spinner { display:inline-block; width:16px; height:16px; border:2px solid transparent; border-top:2px solid currentColor; border-radius:50%; animation:spin 1s linear infinite; margin-right:.5rem; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    .divider { height:1px; background:linear-gradient(90deg, rgba(0,0,0,0) 0%, var(--border) 25%, var(--border) 75%, rgba(0,0,0,0) 100%); margin:1.75rem 0 1.5rem; }
+    .fade-enter { animation: fadeIn .55s ease; }
+    @keyframes fadeIn { from { opacity:0; transform:translateY(8px);} to { opacity:1; transform:translateY(0);} }
+    .support { font-size:.78rem; color:#64748b; line-height:1.4; }
+    code { background:#f1f5f9; padding:2px 6px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace; font-size:.85em; }
+    @media (max-width:560px){ .panel { padding:1.8rem 1.25rem 2.1rem; } h1 { font-size:1.95rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="panel fade-enter" aria-labelledby="invite-title">
+      <h1 id="invite-title">Accept Invitation</h1>
+      <p class="sub">You've been invited to join Cashflow Planner.</p>
+      
+      <div id="invite-content">
+        <div class="status loading">
+          <span class="spinner"></span>
+          Loading invitation details...
+        </div>
+      </div>
+      
+      <div class="actions" id="invite-actions" style="display:none;">
+        <button class="button primary" id="accept-btn" disabled>
+          Accept Invitation
+        </button>
+        <a class="button" href="/" aria-label="Return to the main planner">Go to Planner</a>
+      </div>
+      
+      <div class="divider" aria-hidden="true"></div>
+      <p class="support">Need help? Make sure you're signed in with the account that was invited, or contact an administrator.</p>
+    </section>
+  </main>
+
+  <script>
+    (function() {
+      // Base64url decode function
+      function base64urlDecode(str) {
+        // Add padding if needed
+        str += '='.repeat((4 - str.length % 4) % 4);
+        // Replace URL-safe chars
+        str = str.replace(/-/g, '+').replace(/_/g, '/');
+        try {
+          return atob(str);
+        } catch (e) {
+          return null;
+        }
+      }
+
+      // Get invite URL from query parameter
+      const urlParams = new URLSearchParams(window.location.search);
+      const inviteParam = urlParams.get('i');
+      
+      const contentEl = document.getElementById('invite-content');
+      const actionsEl = document.getElementById('invite-actions');
+      const acceptBtn = document.getElementById('accept-btn');
+      
+      if (!inviteParam) {
+        contentEl.innerHTML = `
+          <div class="status expired">
+            <strong>Invalid Invitation</strong><br>
+            No invitation found in the URL. Please check the invitation link you received.
+          </div>
+        `;
+        return;
+      }
+
+      // Decode the base64url encoded invitation URL
+      const invitationUrl = base64urlDecode(inviteParam);
+      
+      if (!invitationUrl || (!invitationUrl.includes('staticwebapps.net') && !invitationUrl.includes('management.azure.com'))) {
+        contentEl.innerHTML = `
+          <div class="status expired">
+            <strong>Invalid Invitation</strong><br>
+            The invitation link appears to be corrupted or invalid. Please request a new invitation.
+          </div>
+        `;
+        return;
+      }
+
+      // Parse invitation URL to extract details (basic parsing for display)
+      try {
+        const url = new URL(invitationUrl);
+        const pathParts = url.pathname.split('/');
+        
+        // Extract basic info from ARM URL structure
+        let userEmail = 'User';
+        let provider = 'Azure';
+        
+        // Try to extract user info from URL parameters or path
+        const searchParams = new URLSearchParams(url.search);
+        if (searchParams.has('userDetails')) {
+          userEmail = searchParams.get('userDetails');
+        }
+        
+        // Determine provider from hostname or path
+        if (url.hostname.includes('github') || url.pathname.includes('github')) {
+          provider = 'GitHub';
+        } else if (url.hostname.includes('aad') || url.pathname.includes('aad')) {
+          provider = 'Azure AD';
+        }
+
+        contentEl.innerHTML = `
+          <div class="status pending">
+            <strong>Ready to Accept Invitation</strong><br>
+            Click "Accept Invitation" below to be redirected to ${provider} for role assignment.
+          </div>
+          <p><strong>Invitation Details:</strong></p>
+          <p><strong>Provider:</strong> <code>${provider}</code></p>
+          <p><strong>Target:</strong> ${userEmail}</p>
+        `;
+
+        // Enable the accept button
+        acceptBtn.disabled = false;
+        acceptBtn.onclick = function() {
+          // Redirect directly to the Azure ARM invitation URL
+          window.location.href = invitationUrl;
+        };
+        actionsEl.style.display = 'flex';
+
+      } catch (error) {
+        console.error('Failed to parse invitation URL:', error);
+        
+        // Still allow acceptance even if parsing fails
+        contentEl.innerHTML = `
+          <div class="status pending">
+            <strong>Invitation Ready</strong><br>
+            Click "Accept Invitation" below to proceed with role assignment.
+          </div>
+        `;
+
+        acceptBtn.disabled = false;
+        acceptBtn.onclick = function() {
+          window.location.href = invitationUrl;
+        };
+        actionsEl.style.display = 'flex';
+      }
+    })();
+  </script>
+</body>
+</html>

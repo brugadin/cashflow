@@ -113,6 +113,20 @@ export interface UserDataItem extends CosmosItem {
   data: any
 }
 
+export interface InvitationItem extends CosmosItem {
+  pk: 'invitations'
+  provider: string
+  userDetails: string
+  roles: string
+  invitationUrlHash: string
+  invitationUrlB64Url?: string
+  numHoursToExpiration: number
+  domain: string
+  generatedAt: string
+  acceptedAt?: string
+  status: string
+}
+
 // Cosmos DB operations
 export class CosmosAdapter {
   private container: Container | null = null
@@ -312,6 +326,61 @@ export class CosmosAdapter {
     }
     
     return result
+  }
+
+  // Invitation operations  
+  async createInvitation(invitation: Omit<InvitationItem, 'id' | 'ts' | 'pk'>): Promise<string> {
+    const container = await this.ensureContainer()
+    const inviteId = `invite-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    const item = {
+      ...invitation,
+      id: inviteId,
+      pk: 'invitations' as const,
+      ts: new Date().toISOString()
+    } as InvitationItem
+    
+    await container.items.create(item)
+    return inviteId
+  }
+
+  async getInvitation(inviteId: string): Promise<InvitationItem | null> {
+    const container = await this.ensureContainer()
+    try {
+      const { resource } = await container.item(inviteId, 'invitations').read<InvitationItem>()
+      return resource || null
+    } catch (error: any) {
+      if (error.code === 404) {
+        return null
+      }
+      throw error
+    }
+  }
+
+  async listInvitations(): Promise<InvitationItem[]> {
+    const container = await this.ensureContainer()
+    const query = 'SELECT * FROM c WHERE c.pk = "invitations" ORDER BY c.generatedAt DESC'
+    const { resources } = await container.items.query<InvitationItem>(query).fetchAll()
+    return resources
+  }
+
+  async updateInvitationStatus(inviteId: string, status: string, acceptedAt?: string): Promise<void> {
+    const container = await this.ensureContainer()
+    try {
+      const { resource } = await container.item(inviteId, 'invitations').read<InvitationItem>()
+      if (resource) {
+        resource.status = status
+        if (acceptedAt && status === 'accepted') {
+          resource.acceptedAt = acceptedAt
+        }
+        resource.ts = new Date().toISOString()
+        await container.item(inviteId, 'invitations').replace(resource)
+      }
+    } catch (error: any) {
+      if (error.code === 404) {
+        return // Invitation not found, nothing to update
+      }
+      throw error
+    }
   }
 }
 

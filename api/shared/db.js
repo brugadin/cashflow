@@ -171,6 +171,57 @@ class Database {
             throw error;
         }
     }
+    // Role invitation methods
+    async createInvitation(invitation) {
+        if (!this.cosmosAdapter) {
+            throw new Error('Cosmos DB adapter not available');
+        }
+        try {
+            return await this.cosmosAdapter.createInvitation(invitation);
+        }
+        catch (error) {
+            console.error('Cosmos DB createInvitation error:', error);
+            throw error;
+        }
+    }
+    async getInvitation(inviteId) {
+        if (!this.cosmosAdapter) {
+            throw new Error('Cosmos DB adapter not available');
+        }
+        try {
+            const cosmosItem = await this.cosmosAdapter.getInvitation(inviteId);
+            return cosmosItem;
+        }
+        catch (error) {
+            console.error('Cosmos DB getInvitation error:', error);
+            throw error;
+        }
+    }
+    async listInvitations() {
+        if (!this.cosmosAdapter) {
+            throw new Error('Cosmos DB adapter not available');
+        }
+        try {
+            const cosmosItems = await this.cosmosAdapter.listInvitations();
+            return cosmosItems;
+        }
+        catch (error) {
+            console.error('Cosmos DB listInvitations error:', error);
+            throw error;
+        }
+    }
+    async updateInvitationStatus(inviteId, status, acceptedAt) {
+        if (!this.cosmosAdapter) {
+            throw new Error('Cosmos DB adapter not available');
+        }
+        try {
+            await this.cosmosAdapter.updateInvitationStatus(inviteId, status, acceptedAt);
+        }
+        catch (error) {
+            console.error('Cosmos DB updateInvitationStatus error:', error);
+            throw error;
+        }
+    }
 }
 exports.Database = Database;
 // Singleton instance

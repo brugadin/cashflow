@@ -7,3 +7,4 @@ require("./config");
 require("./optimizer");
 require("./suggestions");
 require("./telemetry");
+require("./invites");

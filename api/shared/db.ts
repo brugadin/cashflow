@@ -1,5 +1,23 @@
 import { getCosmosAdapter, CosmosAdapter } from './cosmos'
 
+// Local type definitions to avoid import issues
+type InvitationStatus = 'pending' | 'accepted' | 'expired'
+
+type Invitation = {
+  id: string
+  pk: 'invitations'
+  provider: string
+  userDetails: string
+  roles: string
+  invitationUrlHash: string
+  invitationUrlB64Url?: string
+  numHoursToExpiration: number
+  domain: string
+  generatedAt: string
+  acceptedAt?: string
+  status: InvitationStatus
+}
+
 type Row = { id: number; ts: string; [k: string]: any }
 type UserData = {
   id: string
@@ -187,6 +205,61 @@ export class Database {
       await this.cosmosAdapter.setConfig(key, value)
     } catch (error) {
       console.error('Cosmos DB setConfig error:', error)
+      throw error
+    }
+  }
+
+  // Role invitation methods
+  async createInvitation(invitation: Omit<Invitation, 'id'>): Promise<string> {
+    if (!this.cosmosAdapter) {
+      throw new Error('Cosmos DB adapter not available')
+    }
+    
+    try {
+      return await this.cosmosAdapter.createInvitation(invitation)
+    } catch (error) {
+      console.error('Cosmos DB createInvitation error:', error)
+      throw error
+    }
+  }
+
+  async getInvitation(inviteId: string): Promise<Invitation | null> {
+    if (!this.cosmosAdapter) {
+      throw new Error('Cosmos DB adapter not available')
+    }
+    
+    try {
+      const cosmosItem = await this.cosmosAdapter.getInvitation(inviteId)
+      return cosmosItem as Invitation | null
+    } catch (error) {
+      console.error('Cosmos DB getInvitation error:', error)
+      throw error
+    }
+  }
+
+  async listInvitations(): Promise<Invitation[]> {
+    if (!this.cosmosAdapter) {
+      throw new Error('Cosmos DB adapter not available')
+    }
+    
+    try {
+      const cosmosItems = await this.cosmosAdapter.listInvitations()
+      return cosmosItems as Invitation[]
+    } catch (error) {
+      console.error('Cosmos DB listInvitations error:', error)
+      throw error
+    }
+  }
+
+  async updateInvitationStatus(inviteId: string, status: InvitationStatus, acceptedAt?: string): Promise<void> {
+    if (!this.cosmosAdapter) {
+      throw new Error('Cosmos DB adapter not available')
+    }
+    
+    try {
+      await this.cosmosAdapter.updateInvitationStatus(inviteId, status, acceptedAt)
+    } catch (error) {
+      console.error('Cosmos DB updateInvitationStatus error:', error)
       throw error
     }
   }

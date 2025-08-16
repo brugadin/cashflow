@@ -251,6 +251,58 @@ class CosmosAdapter {
         }
         return result;
     }
+    // Invitation operations  
+    async createInvitation(invitation) {
+        const container = await this.ensureContainer();
+        const inviteId = `invite-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        const item = {
+            ...invitation,
+            id: inviteId,
+            pk: 'invitations',
+            ts: new Date().toISOString()
+        };
+        await container.items.create(item);
+        return inviteId;
+    }
+    async getInvitation(inviteId) {
+        const container = await this.ensureContainer();
+        try {
+            const { resource } = await container.item(inviteId, 'invitations').read();
+            return resource || null;
+        }
+        catch (error) {
+            if (error.code === 404) {
+                return null;
+            }
+            throw error;
+        }
+    }
+    async listInvitations() {
+        const container = await this.ensureContainer();
+        const query = 'SELECT * FROM c WHERE c.pk = "invitations" ORDER BY c.generatedAt DESC';
+        const { resources } = await container.items.query(query).fetchAll();
+        return resources;
+    }
+    async updateInvitationStatus(inviteId, status, acceptedAt) {
+        const container = await this.ensureContainer();
+        try {
+            const { resource } = await container.item(inviteId, 'invitations').read();
+            if (resource) {
+                resource.status = status;
+                if (acceptedAt && status === 'accepted') {
+                    resource.acceptedAt = acceptedAt;
+                }
+                resource.ts = new Date().toISOString();
+                await container.item(inviteId, 'invitations').replace(resource);
+            }
+        }
+        catch (error) {
+            if (error.code === 404) {
+                return; // Invitation not found, nothing to update
+            }
+            throw error;
+        }
+    }
 }
 exports.CosmosAdapter = CosmosAdapter;
 // Singleton instance

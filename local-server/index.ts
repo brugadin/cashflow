@@ -93,6 +93,23 @@ const createMinimalDB = () => {
     async listSuggestions(limit?: number): Promise<any[]> {
       const sorted = [...suggestionsData].sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())
       return limit ? sorted.slice(0, limit) : sorted
+    },
+    // Invitation methods (stub implementations for local development)
+    async createInvitation(invitation: any): Promise<any> {
+      console.warn('createInvitation called in local server - invitation system requires Azure deployment')
+      throw new Error('Invitation system not supported in local development')
+    },
+    async getInvitation(id: string): Promise<any | null> {
+      console.warn('getInvitation called in local server - invitation system requires Azure deployment')
+      return null
+    },
+    async listInvitations(): Promise<any[]> {
+      console.warn('listInvitations called in local server - invitation system requires Azure deployment')
+      return []
+    },
+    async updateInvitationStatus(id: string, status: string): Promise<void> {
+      console.warn('updateInvitationStatus called in local server - invitation system requires Azure deployment')
+      // Do nothing in local development
     }
   }
 }

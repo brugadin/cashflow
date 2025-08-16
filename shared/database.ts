@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { IDatabase, Row, UserData } from './types'
+import { IDatabase, Row, UserData, Invitation, InvitationStatus } from './types'
 
 export class LocalDatabase implements IDatabase {
   private file: string
@@ -13,7 +13,8 @@ export class LocalDatabase implements IDatabase {
       telemetry: [], 
       suggestions: [], 
       config: {},
-      userData: []
+      userData: [],
+      invitations: []
     }
     this.lastId = 0
     this.load()
@@ -152,5 +153,40 @@ export class LocalDatabase implements IDatabase {
   async setConfig(key: string, value: any): Promise<void> {
     this.data.config[key] = value
     this.save()
+  }
+
+  // Role invitation methods
+  async createInvitation(invitation: Omit<Invitation, 'id'>): Promise<string> {
+    const inviteId = `invite-${this.nextId()}`
+    const fullInvitation: Invitation = {
+      ...invitation,
+      id: inviteId
+    }
+    
+    this.data.invitations.push(fullInvitation)
+    this.save()
+    return inviteId
+  }
+
+  async getInvitation(inviteId: string): Promise<Invitation | null> {
+    const invitation = this.data.invitations.find((inv: Invitation) => inv.id === inviteId)
+    return invitation || null
+  }
+
+  async listInvitations(): Promise<Invitation[]> {
+    return [...this.data.invitations].sort((a, b) => 
+      new Date(b.generatedAt).getTime() - new Date(a.generatedAt).getTime()
+    )
+  }
+
+  async updateInvitationStatus(inviteId: string, status: InvitationStatus, acceptedAt?: string): Promise<void> {
+    const invitationIndex = this.data.invitations.findIndex((inv: Invitation) => inv.id === inviteId)
+    if (invitationIndex >= 0) {
+      this.data.invitations[invitationIndex].status = status
+      if (acceptedAt && status === 'accepted') {
+        this.data.invitations[invitationIndex].acceptedAt = acceptedAt
+      }
+      this.save()
+    }
   }
 }

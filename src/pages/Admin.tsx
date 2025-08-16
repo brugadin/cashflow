@@ -1,21 +1,324 @@
 import React, { useEffect, useState } from 'react'
 
+interface Invitation {
+  id: string
+  provider: string
+  userDetails: string
+  roles: string
+  domain: string
+  status: 'pending' | 'accepted' | 'expired'
+  generatedAt: string
+  numHoursToExpiration: number
+}
+
+interface InviteFormData {
+  provider: 'aad' | 'github'
+  userDetails: string
+  roles: string
+  domain: string
+  numHoursToExpiration: number
+}
+
 export function Admin(){
   const [telemetry, setTelemetry] = useState<any[]>([])
   const [suggestions, setSuggestions] = useState<any[]>([])
+  const [invitations, setInvitations] = useState<Invitation[]>([])
   const [key, setKey] = useState('planner_settings')
   const [value, setValue] = useState('')
   const [simOut, setSimOut] = useState<any>(null)
   const [copied, setCopied] = useState(false)
+  const [inviteForm, setInviteForm] = useState<InviteFormData>({
+    provider: 'aad',
+    userDetails: '',
+    roles: 'administrator',
+    domain: 'cashflow.brugadin.com',
+    numHoursToExpiration: 168
+  })
+  const [inviteLoading, setInviteLoading] = useState(false)
+  const [inviteError, setInviteError] = useState<string | null>(null)
+  const [lastInviteResult, setLastInviteResult] = useState<any>(null)
 
   useEffect(()=>{
     fetch('/api/telemetry').then(r=>r.json()).then(setTelemetry).catch(()=>{})
     fetch('/api/suggestions').then(r=>r.json()).then(setSuggestions).catch(()=>{})
+    loadInvitations()
   }, [])
+
+  const loadInvitations = async () => {
+    try {
+      const response = await fetch('/api/invites')
+      const data = await response.json()
+      setInvitations(data.invitations || [])
+    } catch (error) {
+      console.error('Failed to load invitations:', error)
+    }
+  }
+
+  const handleCreateInvitation = async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    if (!inviteForm.userDetails || !inviteForm.roles) {
+      setInviteError('Please fill in all required fields')
+      return
+    }
+
+    setInviteLoading(true)
+    setInviteError(null)
+
+    try {
+      const response = await fetch('/api/invites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(inviteForm)
+      })
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || result.error || 'Failed to create invitation')
+      }
+
+      // Create share link with base64url encoded invitation URL
+      const base64urlEncode = (str: string): string => {
+        return btoa(str)
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=/g, '')
+      }
+      
+      const shareLink = `${window.location.origin}/invite?i=${base64urlEncode(result.invitationUrl)}`
+      
+      setLastInviteResult({
+        ...result,
+        shareLink
+      })
+      setInviteForm({ ...inviteForm, userDetails: '' }) // Clear user details but keep other settings
+      await loadInvitations() // Refresh the list
+      
+    } catch (error) {
+      setInviteError(error instanceof Error ? error.message : 'Failed to create invitation')
+    } finally {
+      setInviteLoading(false)
+    }
+  }
+
+  const copyToClipboard = async (text: string, type: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch (error) {
+      console.error(`Failed to copy ${type}:`, error)
+    }
+  }
+
+  const getStatusBadge = (status: string) => {
+    const baseClasses = "px-2 py-1 text-xs font-medium rounded-full"
+    switch (status) {
+      case 'pending':
+        return `${baseClasses} bg-yellow-100 text-yellow-800`
+      case 'accepted':
+        return `${baseClasses} bg-green-100 text-green-800`
+      case 'expired':
+        return `${baseClasses} bg-red-100 text-red-800`
+      default:
+        return `${baseClasses} bg-gray-100 text-gray-800`
+    }
+  }
 
   return (
     <div className="p-4 grid gap-4">
       <h1 className="text-xl font-semibold">Admin</h1>
+      
+      {/* Role Invitations Panel */}
+      <section className="border rounded-lg p-4">
+        <h2 className="font-medium mb-3">Role Invitations</h2>
+        
+        {/* Create Invitation Form */}
+        <div className="bg-gray-50 rounded-lg p-4 mb-4">
+          <h3 className="text-sm font-medium mb-3">Create New Invitation</h3>
+          <form onSubmit={handleCreateInvitation} className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Provider</label>
+                <select
+                  value={inviteForm.provider}
+                  onChange={(e) => setInviteForm({ ...inviteForm, provider: e.target.value as 'aad' | 'github' })}
+                  className="w-full text-sm border border-gray-300 rounded px-2 py-1"
+                >
+                  <option value="aad">Azure AD</option>
+                  <option value="github">GitHub</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">User (Email/Username)</label>
+                <input
+                  type="text"
+                  value={inviteForm.userDetails}
+                  onChange={(e) => setInviteForm({ ...inviteForm, userDetails: e.target.value })}
+                  className="w-full text-sm border border-gray-300 rounded px-2 py-1"
+                  placeholder="user@example.com"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Roles</label>
+                <input
+                  type="text"
+                  value={inviteForm.roles}
+                  onChange={(e) => setInviteForm({ ...inviteForm, roles: e.target.value })}
+                  className="w-full text-sm border border-gray-300 rounded px-2 py-1"
+                  placeholder="administrator"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Domain</label>
+                <input
+                  type="text"
+                  value={inviteForm.domain}
+                  onChange={(e) => setInviteForm({ ...inviteForm, domain: e.target.value })}
+                  className="w-full text-sm border border-gray-300 rounded px-2 py-1"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Expiration (hours)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="168"
+                  value={inviteForm.numHoursToExpiration}
+                  onChange={(e) => setInviteForm({ ...inviteForm, numHoursToExpiration: parseInt(e.target.value) || 168 })}
+                  className="w-24 text-sm border border-gray-300 rounded px-2 py-1"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={inviteLoading || !inviteForm.userDetails}
+                className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white text-sm font-medium px-3 py-1.5 rounded"
+              >
+                {inviteLoading ? 'Creating...' : 'Create Invitation'}
+              </button>
+            </div>
+            {inviteError && (
+              <div className="text-red-600 text-sm bg-red-50 p-2 rounded">
+                {inviteError}
+              </div>
+            )}
+          </form>
+        </div>
+
+        {/* Last Created Invitation */}
+        {lastInviteResult && (
+          <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
+            <h3 className="text-sm font-medium text-green-800 mb-2">Invitation Created Successfully</h3>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-green-700">Share Link:</span>
+                <div className="flex items-center gap-2">
+                  <code className="text-xs bg-white px-2 py-1 rounded border truncate max-w-xs">
+                    {lastInviteResult.shareLink}
+                  </code>
+                  <button
+                    onClick={() => copyToClipboard(lastInviteResult.shareLink, 'share link')}
+                    className="bg-green-600 hover:bg-green-700 text-white text-xs px-2 py-1 rounded"
+                  >
+                    {copied ? 'Copied!' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-green-700">ARM URL:</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => window.open(lastInviteResult.invitationUrl, '_blank')}
+                    className="bg-green-600 hover:bg-green-700 text-white text-xs px-2 py-1 rounded"
+                  >
+                    Open
+                  </button>
+                  <button
+                    onClick={() => copyToClipboard(lastInviteResult.invitationUrl, 'ARM URL')}
+                    className="bg-green-600 hover:bg-green-700 text-white text-xs px-2 py-1 rounded"
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Invitations List */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b">
+                <th className="text-left py-2">User</th>
+                <th className="text-left py-2">Provider</th>
+                <th className="text-left py-2">Roles</th>
+                <th className="text-left py-2">Created</th>
+                <th className="text-left py-2">Expires</th>
+                <th className="text-left py-2">Status</th>
+                <th className="text-left py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invitations.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-8 text-gray-500">
+                    No invitations found
+                  </td>
+                </tr>
+              ) : (
+                invitations.map((invitation) => {
+                  const expiryDate = new Date(new Date(invitation.generatedAt).getTime() + invitation.numHoursToExpiration * 60 * 60 * 1000)
+                  
+                  // For now, use invitation ID as fallback until we have the full URL stored
+                  const shareLink = `${window.location.origin}/invite?i=${invitation.id}`
+                  
+                  return (
+                    <tr key={invitation.id} className="border-b">
+                      <td className="py-2 font-medium">{invitation.userDetails}</td>
+                      <td className="py-2">
+                        <span className="px-2 py-0.5 bg-gray-100 text-gray-800 text-xs rounded uppercase">
+                          {invitation.provider}
+                        </span>
+                      </td>
+                      <td className="py-2">{invitation.roles}</td>
+                      <td className="py-2">{new Date(invitation.generatedAt).toLocaleDateString()}</td>
+                      <td className="py-2">{expiryDate.toLocaleDateString()}</td>
+                      <td className="py-2">
+                        <span className={getStatusBadge(invitation.status)}>
+                          {invitation.status}
+                        </span>
+                      </td>
+                      <td className="py-2">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => copyToClipboard(shareLink, 'share link')}
+                            className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-2 py-1 rounded"
+                            title="Copy share link"
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+        
+        <button
+          onClick={loadInvitations}
+          className="mt-3 text-sm text-blue-600 hover:text-blue-700"
+        >
+          Refresh Invitations
+        </button>
+      </section>
       <section>
         <h2 className="font-medium mb-2">Recent telemetry</h2>
         <div className="text-xs border rounded divide-y max-h-80 overflow-auto">

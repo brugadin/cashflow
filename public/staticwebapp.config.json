@@ -22,6 +22,17 @@
       "statusCode": 200
     },
     {
+      "route": "/invite.html",
+      "allowedRoles": ["anonymous"],
+      "statusCode": 200
+    },
+    {
+      "route": "/invite",
+      "rewrite": "/invite.html",
+      "allowedRoles": ["anonymous"],
+      "statusCode": 200
+    },
+    {
       "route": "/*",
       "allowedRoles": ["administrator"],
       "statusCode": 200
