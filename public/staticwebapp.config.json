@@ -11,31 +11,12 @@
     }
   },
   "routes": [
-    {
-      "route": "/api/health",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
-    },
-    {
-      "route": "/403.html",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
-    },
-    {
-      "route": "/invite.html",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
-    },
-    {
-      "route": "/invite",
-      "rewrite": "/invite.html",
-      "allowedRoles": ["anonymous"]
-    },
-    {
-      "route": "/*",
-      "allowedRoles": ["administrator"],
-      "statusCode": 200
-    }
+    { "route": "/api/health", "allowedRoles": ["anonymous"], "statusCode": 200 },
+    { "route": "/403.html", "allowedRoles": ["anonymous"], "statusCode": 200 },
+    { "route": "/invite.html", "allowedRoles": ["anonymous"], "statusCode": 200 },
+    { "route": "/invite", "rewrite": "/invite.html", "allowedRoles": ["anonymous"] },
+    { "route": "/admin", "rewrite": "/index.html", "allowedRoles": ["administrator"] },
+    { "route": "/*", "rewrite": "/index.html", "allowedRoles": ["authenticated"] }
   ],
   "responseOverrides": {
     "401": {
