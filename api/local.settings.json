@@ -6,6 +6,7 @@
     "COSMOS_DB_ENDPOINT": "https://mailplandb.documents.azure.com:443/",
     "COSMOS_DB_KEY": "KQeKupRDf2IkSSnfOWPiXAOfXBAVRloCAUdqO99QypMvqREE397qD0BUUgtRsBygpiyNygSI28DOACDbkHEsnQ==",
     "COSMOS_DB_DATABASE": "cashflow",
-    "COSMOS_DB_CONTAINER": "appdata"
+    "COSMOS_DB_CONTAINER": "appdata",
+    "APPLICATIONINSIGHTS_CONNECTION_STRING": "InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb"
   }
 }

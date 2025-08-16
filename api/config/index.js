@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.default = default_1;
+require("../shared/appInsights"); // Initialize Application Insights
 const db_1 = require("../shared/db");
 async function handleConfigRequestLocal(db, req, context) {
     const key = req.params.key;

@@ -42,6 +42,11 @@ OPENAI_API_KEY=sk-...   # For LLM suggestions; fallback to heuristics without
 OPENAI_MODEL=gpt-4o-mini
 ```
 
+Required for Application Insights monitoring (production):
+```
+APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=...;IngestionEndpoint=...;LiveEndpoint=...;ApplicationId=...
+```
+
 ### Testing API Endpoints
 ```bash
 # Health check (anonymous)
@@ -79,8 +84,9 @@ curl https://cashflow.brugadin.com/api/config/planner_settings
 - **Backend**: Azure Functions v3 (Node.js) for API endpoints
 - **Authentication**: Azure AD (Entra ID) with custom roles
 - **Deployment**: GitHub Actions with automated health checks
-- **Data**: Local JSON file storage (data.sqlite) for telemetry/config/suggestions
+- **Data**: Azure Cosmos DB for user data, config, telemetry, and suggestions
 - **AI Integration**: OpenAI API for intelligent suggestions and financial optimization
+- **Monitoring**: Azure Application Insights for performance, dependency tracking, error monitoring, and live metrics
 
 ## Project layout (high signal files)
 - Frontend
@@ -187,6 +193,37 @@ Previously included headless Playwright automation with vision-driven suggestion
 - Streamlined UI without simulation artifacts or vision features
 
 This cleanup eliminates ~200MB+ of Chromium dependencies and complex headless automation code.
+
+## Application Insights Monitoring
+
+The application includes comprehensive Azure Application Insights integration for production monitoring and performance analysis:
+
+### Frontend Monitoring (React)
+- **Automatic tracking**: Page views, user sessions, browser performance
+- **API dependency tracking**: All HTTP calls to backend APIs with timing and success rates
+- **Error tracking**: Unhandled exceptions, React error boundary catches, promise rejections
+- **Custom events**: Business logic events (telemetry events) for user behavior analysis
+- **Global error boundary**: Catches React errors and provides user-friendly error pages
+
+### Backend Monitoring (Azure Functions)
+- **OpenTelemetry integration**: Modern telemetry collection with Azure Monitor
+- **Dependency tracking**: Cosmos DB calls, Azure SDK usage, HTTP requests
+- **Live metrics**: Real-time performance monitoring and health status
+- **Exception tracking**: Unhandled errors and function failures
+- **Performance counters**: CPU, memory, and function execution metrics
+
+### Configuration
+- **Production only**: Monitoring disabled in development to avoid noise
+- **Environment variable**: `APPLICATIONINSIGHTS_CONNECTION_STRING` for configuration
+- **Live metrics enabled**: Real-time monitoring dashboard in Azure portal
+- **Sampling**: 100% sampling initially (can be reduced for high-volume scenarios)
+
+### Key Features
+1. **End-to-end dependency tracking**: Complete request flow from frontend through backend to Cosmos DB
+2. **Proactive error detection**: Automated alerts on failures and performance degradation
+3. **Performance bottleneck identification**: Slow API calls, database queries, and frontend operations
+4. **User experience monitoring**: Frontend performance, load times, and error rates
+5. **Business intelligence**: Custom events track user behavior patterns and feature usage
 
 ## How to run
 - Dev: npm run dev
@@ -422,7 +459,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - [2025-08-13] Role lock: switched to custom `administrator` role only (global). Simplified staticwebapp.config, documented intermittent 403 race + mitigations. Default planner filter window changed to today→+3 months. — v0.10
 - [2025-08-13] Migrated Express API to Azure Functions under `api/` (telemetry, suggestions, config, optimizer*). Autopilot removed subsequently. — v0.11
 
-### Recent Major Changes (v0.12-v0.35)
+### Recent Major Changes (v0.12-v0.37)
 - [2025-08-14] **COMPLETE AUTOPILOT REMOVAL**: Eliminated all autopilot/vision features, Playwright dependencies, and chromium requirements. Removed server/ directory, scripts/simulate.ts, archiver package. Simplified Admin UI to focus on telemetry/suggestions only. Reduced bundle size by ~200MB+. — v0.12
 - [2025-08-14] **AZURE FUNCTIONS v3 MIGRATION**: Resolved "Failed to deploy Azure Functions" issues by converting from v4 to v3 programming model. Created function.json bindings for all endpoints, fixed TypeScript compilation errors, established stable deployment pipeline. All API endpoints now operational with proper authentication flow. Enhanced GitHub Actions with health verification. — v0.13
 - [2025-08-14] **DATABASE-BACKED STATE MANAGEMENT**: Completely replaced localStorage with database persistence for all user data. Added new `/api/userdata` endpoint with full CRUD operations for accounts, planned transactions, one-offs, goals, and UI preferences. Created comprehensive data synchronization layer with offline fallback, automatic migration from localStorage, and real-time sync status. All user data now persists across deployments and devices. Enhanced database schema with `userData` table and proper user isolation using real Azure AD user IDs (via `x-ms-client-principal` header decoding) with fallback for local development. Added React hooks (`usePersistedState`, `useSyncStatus`) for seamless integration. Removed all localStorage dependencies except session-specific data (balances start date). Added loading states and sync indicators to UI. — v0.16
@@ -467,10 +504,13 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
 7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
 
-### Current Production Status (v0.34)
-- ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps  
+### Application Insights Integration (v0.35)
+- [2025-01-23] **COMPREHENSIVE MONITORING**: Added Azure Application Insights integration for both frontend and backend with production-only initialization. **Frontend**: Implemented `src/lib/appInsights.ts` with page views, custom events, exceptions, dependencies, and performance metrics tracking. **Backend**: Integrated OpenTelemetry with Azure Monitor in `api/shared/appInsights.ts` for automatic request tracing, database calls, and performance monitoring. **Error Handling**: Created `src/components/ErrorBoundary.tsx` for React error boundaries with automatic exception reporting. **Enhanced Fetch**: Implemented `src/lib/monitoredFetch.ts` wrapper for automatic dependency tracking of API calls with timing and error details. **Integration**: Connected monitoring to existing telemetry system and all Azure Functions endpoints. **Environment Variables**: Moved connection strings to environment variables (`VITE_APPLICATIONINSIGHTS_CONNECTION_STRING` for frontend, `APPLICATIONINSIGHTS_CONNECTION_STRING` for backend) with local development configuration and Azure deployment guide. **Professional Insights**: Now provides dependency mapping, performance bottleneck identification, error rate monitoring, and live application metrics through Azure portal dashboards. Documentation in `APPLICATION_INSIGHTS_SETUP.md`. — v0.35
+
+### Current Production Status (v0.35)
+- ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps with Application Insights monitoring
 - ✅ **Authentication**: **TEMPORARILY DISABLED** - All routes allow anonymous access for testing
-- ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence
+- ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence and OpenTelemetry monitoring
 - ✅ **Recurring Transactions**: All types (weekly, monthly) calculating correctly from planned start dates
 - ✅ **Balance Projections**: Frontend view window displays all transactions properly 
 - ✅ **Risk Detection**: "Next dip" now shows first occurrence dates instead of minimum balance dates for early warning

@@ -1,3 +1,4 @@
+import '../shared/appInsights' // Initialize Application Insights
 import { getDatabase } from "../shared/db";
 
 // Copy the handler logic locally to avoid import issues

@@ -1,3 +1,4 @@
+import '../shared/appInsights' // Initialize Application Insights
 import { getDatabase } from "../shared/db";
 
 export default async function (context: any, req: any): Promise<void> {

@@ -1,5 +1,8 @@
 // Minimal telemetry helper to centralize calls and stabilize event names.
 
+import { trackEvent } from '../lib/appInsights'
+import { monitoredFetch } from '../lib/monitoredFetch'
+
 export type TelemetryEvent =
   | { event: 'settings_changed'; settings: any }
   | { event: 'planned_changed'; plannedCount: number }
@@ -24,10 +27,19 @@ export type TelemetryEvent =
 
 export async function sendTelemetry(payload: TelemetryEvent) {
   try {
-    await fetch('/api/telemetry', {
+    await monitoredFetch('/api/telemetry', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload as any),
     })
-  } catch {}
+
+    // Also track the business event in Application Insights
+    trackEvent(payload.event, {
+      source: 'frontend-telemetry',
+      ...payload
+    })
+
+  } catch (error) {
+    // Errors are already tracked by monitoredFetch, just ignore here
+  }
 }

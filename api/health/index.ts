@@ -1,3 +1,4 @@
+import '../shared/appInsights' // Initialize Application Insights
 import { getDatabase } from '../shared/db'
 
 // Enhanced health check returning DB connectivity status & diagnostics

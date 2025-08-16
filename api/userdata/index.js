@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.default = default_1;
+require("../shared/appInsights"); // Initialize Application Insights
 const db_1 = require("../shared/db");
 function getUserId(req) {
     // In Azure Static Web Apps with authentication enabled, user info is passed

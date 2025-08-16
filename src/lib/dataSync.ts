@@ -1,4 +1,4 @@
-// Data synchronization layer for moving from localStorage to API-backed storage
+import { monitoredFetch } from './monitoredFetch'
 // Provides seamless migration and real-time sync capabilities
 
 type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range'
@@ -41,7 +41,7 @@ class DataSync {
       options.body = JSON.stringify(body)
     }
 
-    const response = await fetch(url, options)
+    const response = await monitoredFetch(url, options)
     
     // Handle authentication redirects
     if (response.status === 302) {

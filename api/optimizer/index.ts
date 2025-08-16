@@ -1,3 +1,5 @@
+import '../shared/appInsights' // Initialize Application Insights
+
 export default async function (context: any, req: any): Promise<void> {
   const action = req.params.action;
 
