@@ -1,4 +1,4 @@
-import { DefaultAzureCredential } from '@azure/identity'
+import { DefaultAzureCredential, ClientSecretCredential } from '@azure/identity'
 import { WebSiteManagementClient } from '@azure/arm-appservice'
 import * as crypto from 'crypto'
 
@@ -22,9 +22,17 @@ export class AzureSWAInvitationService implements SWAInvitationService {
     this.resourceGroupName = resourceGroupName
     this.staticWebAppName = staticWebAppName
     
-    // Use DefaultAzureCredential which works with managed identity in production
-    // and Azure CLI credentials in development
-    const credential = new DefaultAzureCredential()
+    // Use ClientSecretCredential with AAD app registration credentials
+    // These are available in app settings as AAD_CLIENT_ID and AAD_CLIENT_SECRET
+    const tenantId = process.env.AZURE_TENANT_ID || 'dac595c6-a830-403d-a2a6-94702142e300' // fallback to known tenant
+    const clientId = process.env.AAD_CLIENT_ID
+    const clientSecret = process.env.AAD_CLIENT_SECRET
+    
+    if (!clientId || !clientSecret) {
+      throw new Error('Missing AAD_CLIENT_ID or AAD_CLIENT_SECRET environment variables')
+    }
+    
+    const credential = new ClientSecretCredential(tenantId, clientId, clientSecret)
     this.client = new WebSiteManagementClient(credential, subscriptionId)
   }
 
