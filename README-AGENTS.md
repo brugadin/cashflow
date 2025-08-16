@@ -484,7 +484,7 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
  - [2025-08-16] **ROLE INVITATION SYSTEM COMPLETE**: Admin panel (create/list invitations, share links), anonymous `/invite` page (base64url decode, validation, accept redirect), API (`/api/invites*`), Cosmos persistence, ARM integration service. Routing updated with anonymous `/invite` + asset MIME fix. — v0.44
  - [2025-08-16] **ASSET MIME & ROUTING FIX**: Added explicit `/assets/*` route + `/admin` rewrite + SPA fallback; resolved CSS/JS served as `text/html` causing MIME console errors on direct deep links. — v0.45
  - [2025-08-16] **APP INSIGHTS DOC CONSOLIDATION**: Merged separate Application Insights setup into main README + this guide (removed external file). — v0.46
- - [2025-08-16] **DEVELOPMENT ADMIN BUTTON**: Added automatic admin button visibility in local development environment. Detects local dev environment (localhost, port 5173, dev mode) and grants admin access automatically. Admin button shows orange styling with "(Dev)" label in development mode for clear visual indication. Preserves production security - only authenticated administrators see admin button in production. **Files Modified**: `src/planner/Planner.tsx`. **Benefits**: Streamlines local development workflow by eliminating need for Azure AD setup during development. **Visual Indicator**: Orange border/background with "(Dev)" suffix clearly identifies development mode admin access. — v0.47
+ - [2025-08-16] **405 METHOD NOT ALLOWED FIX**: Resolved critical production issue where API endpoints returned 405 errors instead of processing PUT/POST requests. **Root Cause**: Azure Static Web Apps routing configuration missing explicit API routes, causing catch-all `/*` rule to intercept API calls and serve HTML instead of routing to Azure Functions. **Solution**: Added comprehensive API route definitions to `staticwebapp.config.json` with specific HTTP methods for each endpoint (`/api/config/*`, `/api/telemetry`, `/api/invites/*`, `/api/userdata/*`, `/api/optimizer/*`, `/api/suggestions/*`, `/api/debug-auth`). **Technical Details**: Routes must be defined before catch-all route to ensure proper matching order. Added `methods` arrays specifying allowed HTTP verbs (GET, PUT, POST) for each endpoint. **Testing**: Verified all endpoints now return proper responses: config GET/PUT working, telemetry POST functional, userdata CRUD operational. **Impact**: All API functionality restored, application fully operational in production. **Files Modified**: `public/staticwebapp.config.json`. **Cosmos DB Integration**: Confirmed database persistence working correctly with proper request format (data must be wrapped in `value` property for config endpoints). — v0.48
 
 ### Critical Risk Detection Fix (v0.27)
 - [2025-08-14] **DIP DETECTION LOGIC FIX**: Resolved critical issue where "Next dip" risk indicator showed incorrect dates (December instead of September) and minimum balance dates instead of first dip occurrence. **Problem**: Risk detection algorithm was using `minPersonal < guardrailFloor ? minDate : null` which finds the worst-case scenario date rather than the first warning date. **Solution**: Changed to `firstDipDay = kpiProjection.days.find(d => d.personal < settings.guardrailFloor)` to find the first occurrence of account balance going below guardrail threshold. **Impact**: Users now receive early warning of cashflow risks (e.g., September 1st) instead of only being alerted at the absolute minimum balance date (e.g., December 21st). **Verification**: Created comprehensive debug scripts proving the logic fix works correctly for all edge cases. **Files Changed**: `src/planner/Planner.tsx` (lines 539-543). **User Experience**: Risk warnings now align with graph visualization and provide actionable early alerts for financial planning. — v0.27
@@ -517,18 +517,20 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 ### Application Insights Integration (v0.35)
  - [2025-01-23] **COMPREHENSIVE MONITORING**: Added Azure Application Insights integration (frontend + backend). Frontend: `src/lib/appInsights.ts` (page views, events, dependencies, exceptions). Backend: OpenTelemetry wiring in `api/shared/appInsights.ts`. Error boundary component + monitored fetch wrapper add automatic exception & dependency tracking. Env vars: `VITE_APPLICATIONINSIGHTS_CONNECTION_STRING` (frontend) / `APPLICATIONINSIGHTS_CONNECTION_STRING` (backend). Documentation consolidated into primary README (former separate file removed). — v0.35
 
-### Current Production Status (v0.46)
+### Current Production Status (v0.48)
 - ✅ Frontend: React SPA + Admin + Invite pages deployed; asset MIME served correctly.
 - ✅ Routing: `/assets/*` direct, `/admin` rewrite (administrator), SPA fallback for authenticated, anonymous `/invite`, `/403.html`, `/api/health`.
+- ✅ API Endpoints: All functions working correctly with proper HTTP method routing (config, telemetry, invites, userdata, optimizer, suggestions).
+- ✅ Database: Cosmos DB integration fully operational with persistent storage.
 - ✅ Role Invitations: End‑to‑end flow operational (create → accept → role claim propagation) with ARM integration.
 - ✅ Monitoring: Application Insights instrumented (frontend + backend) via env vars.
 - ✅ Budgets / Goals / Simulation / Conscious Spending / Telemetry functioning with recent fixes (double counting, goals NA Ns, dynamic accounts).
 - ✅ Performance: Telemetry aggregation single-document capped, no startup floods.
-- ⚠️ Persistence: File-backed DB in Functions may reset on deployment; load script available.
+- ✅ Persistence: Cosmos DB provides durable storage across deployments.
 - ✅ Domain & SSL: Custom domain live (cashflow.brugadin.com).
 - ✅ Deployment pipeline: GitHub Actions green with health verification.
 - ✅ Security: Admin & main app gated by role (when auth re-enabled); invitation system isolated.
-- 🔍 Next watch items: potential role claim race (rare); consider durable storage (Cosmos) for invitations & userdata.
+- 🔍 Next watch items: potential role claim race (rare).
 
 ## Comprehensive Fix Documentation (v0.21-v0.24)
 
