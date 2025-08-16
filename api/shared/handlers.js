@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.handleCreateInvitation = handleCreateInvitation;
 exports.handleListInvitations = handleListInvitations;
 exports.handleGetInvitation = handleGetInvitation;
-exports.handleAcceptPendingInvitations = handleAcceptPendingInvitations;
 const swa_invitation_service_1 = require("./swa-invitation-service");
 /**
  * Handle creation of invitations with Azure ARM API
@@ -40,7 +39,7 @@ async function handleCreateInvitation(req, context, db) {
                 numHoursToExpiration: Math.min(numHoursToExpiration, 168),
                 domain: finalDomain,
                 generatedAt: new Date().toISOString(),
-                status: 'pending'
+                status: 'valid'
             };
             const storedInviteId = await db.createInvitation(invitation);
             // Generate share link for the frontend
@@ -99,7 +98,7 @@ async function handleListInvitations(req, context, db, reconcile) {
         // Basic expiration check
         const now = new Date();
         const updatedInvitations = await Promise.all(invitations.map(async (invitation) => {
-            if (invitation.status === 'pending') {
+            if (invitation.status === 'valid') {
                 const expiryTime = new Date(invitation.generatedAt);
                 expiryTime.setHours(expiryTime.getHours() + invitation.numHoursToExpiration);
                 if (now > expiryTime) {
@@ -149,7 +148,7 @@ async function handleGetInvitation(req, context, db, inviteId) {
         const now = new Date();
         const expiryTime = new Date(invitation.generatedAt);
         expiryTime.setHours(expiryTime.getHours() + invitation.numHoursToExpiration);
-        if (now > expiryTime && invitation.status === 'pending') {
+        if (now > expiryTime && invitation.status === 'valid') {
             await db.updateInvitationStatus(inviteId, 'expired');
             invitation.status = 'expired';
         }
@@ -168,42 +167,5 @@ async function handleGetInvitation(req, context, db, inviteId) {
                 details: error instanceof Error ? error.message : String(error)
             }
         };
-    }
-}
-/**
- * Handle marking invitations as accepted when user first logs in
- * This should be called from user endpoints to track invitation acceptance
- */
-async function handleAcceptPendingInvitations(userEmail, context, db) {
-    context.log(`Checking for pending invitations for user: ${userEmail}`);
-    try {
-        // Get all pending invitations for this user
-        const allInvitations = await db.listInvitations();
-        const pendingForUser = allInvitations.filter((invitation) => invitation.status === 'pending' &&
-            invitation.userDetails.toLowerCase() === userEmail.toLowerCase());
-        let acceptedCount = 0;
-        const now = new Date();
-        const acceptedAt = now.toISOString();
-        // Update each pending invitation to accepted
-        for (const invitation of pendingForUser) {
-            // Double-check it hasn't expired
-            const expiryTime = new Date(invitation.generatedAt);
-            expiryTime.setHours(expiryTime.getHours() + invitation.numHoursToExpiration);
-            if (now <= expiryTime) {
-                await db.updateInvitationStatus(invitation.id, 'accepted', acceptedAt);
-                acceptedCount++;
-                context.log(`Marked invitation ${invitation.id} as accepted for ${userEmail}`);
-            }
-            else {
-                // Mark as expired instead
-                await db.updateInvitationStatus(invitation.id, 'expired');
-                context.log(`Invitation ${invitation.id} for ${userEmail} has expired`);
-            }
-        }
-        return { acceptedCount };
-    }
-    catch (error) {
-        context.log.error('Handle accept pending invitations error:', error);
-        throw error;
     }
 }

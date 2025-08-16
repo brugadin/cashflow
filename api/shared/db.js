@@ -210,12 +210,12 @@ class Database {
             throw error;
         }
     }
-    async updateInvitationStatus(inviteId, status, acceptedAt) {
+    async updateInvitationStatus(inviteId, status) {
         if (!this.cosmosAdapter) {
             throw new Error('Cosmos DB adapter not available');
         }
         try {
-            await this.cosmosAdapter.updateInvitationStatus(inviteId, status, acceptedAt);
+            await this.cosmosAdapter.updateInvitationStatus(inviteId, status);
         }
         catch (error) {
             console.error('Cosmos DB updateInvitationStatus error:', error);

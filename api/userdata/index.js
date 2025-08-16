@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.default = default_1;
 require("../shared/appInsights"); // Initialize Application Insights
 const db_1 = require("../shared/db");
-const handlers_1 = require("../shared/handlers");
 function getUserId(req) {
     // In Azure Static Web Apps with authentication enabled, user info is passed
     // via the x-ms-client-principal header as a Base64-encoded JSON object
@@ -34,49 +33,12 @@ function getUserId(req) {
     // This ensures the app works without authentication in development
     return 'default_user';
 }
-function getUserEmail(req) {
-    // Extract user email from Azure Static Web Apps authentication headers
-    const clientPrincipalHeader = req.headers['x-ms-client-principal'];
-    if (clientPrincipalHeader) {
-        try {
-            // Decode the Base64 encoded JSON
-            const encoded = Buffer.from(clientPrincipalHeader, 'base64');
-            const decoded = encoded.toString('ascii');
-            const clientPrincipal = JSON.parse(decoded);
-            // Return the userDetails which should be the email
-            return clientPrincipal.userDetails;
-        }
-        catch (error) {
-            console.warn('Failed to parse x-ms-client-principal header for email:', error);
-        }
-    }
-    // Fallback to principal name if available
-    const principalName = req.headers['x-ms-client-principal-name'];
-    if (principalName && principalName !== 'anonymous') {
-        return principalName;
-    }
-    return null;
-}
 async function default_1(context, req) {
     try {
         const db = (0, db_1.getDatabase)();
-        // Get the real user ID and email from Azure AD authentication
+        // Get the real user ID from Azure AD authentication
         const userId = getUserId(req);
-        const userEmail = getUserEmail(req);
-        context.log(`UserData request for user: ${userId} (${userEmail})`);
-        // Check for pending invitations to accept (only if we have an email)
-        if (userEmail) {
-            try {
-                const acceptResult = await (0, handlers_1.handleAcceptPendingInvitations)(userEmail, context, db);
-                if (acceptResult.acceptedCount > 0) {
-                    context.log(`Accepted ${acceptResult.acceptedCount} pending invitations for ${userEmail}`);
-                }
-            }
-            catch (error) {
-                // Log but don't fail the request if invitation acceptance fails
-                context.log.warn('Failed to process invitation acceptance:', error);
-            }
-        }
+        context.log(`UserData request for user: ${userId}`);
         // Extend supported data types (added: budget_actuals, date_range)
         const dataType = req.params.dataType;
         if (req.method === 'GET') {

@@ -283,15 +283,12 @@ class CosmosAdapter {
         const { resources } = await container.items.query(query).fetchAll();
         return resources;
     }
-    async updateInvitationStatus(inviteId, status, acceptedAt) {
+    async updateInvitationStatus(inviteId, status) {
         const container = await this.ensureContainer();
         try {
             const { resource } = await container.item(inviteId, 'invitations').read();
             if (resource) {
                 resource.status = status;
-                if (acceptedAt && status === 'accepted') {
-                    resource.acceptedAt = acceptedAt;
-                }
                 resource.ts = new Date().toISOString();
                 await container.item(inviteId, 'invitations').replace(resource);
             }

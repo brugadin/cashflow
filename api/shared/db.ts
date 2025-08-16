@@ -1,7 +1,7 @@
 import { getCosmosAdapter, CosmosAdapter } from './cosmos'
 
 // Local type definitions to avoid import issues
-type InvitationStatus = 'pending' | 'accepted' | 'expired'
+type InvitationStatus = 'valid' | 'expired'
 
 type Invitation = {
   id: string
@@ -14,7 +14,6 @@ type Invitation = {
   numHoursToExpiration: number
   domain: string
   generatedAt: string
-  acceptedAt?: string
   status: InvitationStatus
 }
 
@@ -251,13 +250,13 @@ export class Database {
     }
   }
 
-  async updateInvitationStatus(inviteId: string, status: InvitationStatus, acceptedAt?: string): Promise<void> {
+  async updateInvitationStatus(inviteId: string, status: InvitationStatus): Promise<void> {
     if (!this.cosmosAdapter) {
       throw new Error('Cosmos DB adapter not available')
     }
     
     try {
-      await this.cosmosAdapter.updateInvitationStatus(inviteId, status, acceptedAt)
+      await this.cosmosAdapter.updateInvitationStatus(inviteId, status)
     } catch (error) {
       console.error('Cosmos DB updateInvitationStatus error:', error)
       throw error

@@ -363,15 +363,12 @@ export class CosmosAdapter {
     return resources
   }
 
-  async updateInvitationStatus(inviteId: string, status: string, acceptedAt?: string): Promise<void> {
+  async updateInvitationStatus(inviteId: string, status: string): Promise<void> {
     const container = await this.ensureContainer()
     try {
       const { resource } = await container.item(inviteId, 'invitations').read<InvitationItem>()
       if (resource) {
         resource.status = status
-        if (acceptedAt && status === 'accepted') {
-          resource.acceptedAt = acceptedAt
-        }
         resource.ts = new Date().toISOString()
         await container.item(inviteId, 'invitations').replace(resource)
       }
