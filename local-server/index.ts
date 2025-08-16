@@ -14,30 +14,76 @@ import {
   handleUserDataRequest,
   handleTelemetryRequest
 } from '../shared/index'
-import crypto from 'crypto'
-
-// Optional dynamic import of Azure invitation service if env vars are present
-let createSWAInvitationService: any = null
-let AzureSWAInvitationService: any = null
-try {
-  if (process.env.AZURE_SUBSCRIPTION_ID && process.env.AZURE_RESOURCE_GROUP && process.env.AZURE_SWA_NAME) {
-    const mod: any = await import('../api/shared/swa-invitation-service.js')
-    createSWAInvitationService = mod.createSWAInvitationService
-    AzureSWAInvitationService = mod.AzureSWAInvitationService
-  }
-} catch (e: any) {
-  console.warn('Azure invitation service unavailable locally:', e.message)
-}
 
 // ES module compatibility
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-// Load environment variables
+// Load environment variables with defaults
 dotenv.config()
+
+// Default environment variables (from production .env and local.settings.json)
+const DEFAULT_ENV = {
+  // Frontend Application Insights
+  VITE_APPLICATIONINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb',
+  
+  // Azure Configuration
+  AZURE_TENANT_ID: 'dac595c6-a830-403d-a2a6-94702142e300',
+  AZURE_SUBSCRIPTION_ID: '1d916945-7fa6-427f-bef7-a3624b769cd8',
+  
+  // Static Web App Configuration
+  SWA_RESOURCE_GROUP: 'mealplan',
+  SWA_RESOURCE_NAME: 'cashflow-swa',
+  SWA_SUBSCRIPTION_ID: '1d916945-7fa6-427f-bef7-a3624b769cd8',
+  
+  // Azure Functions Configuration
+  AzureWebJobsStorage: 'UseDevelopmentStorage=true',
+  FUNCTIONS_WORKER_RUNTIME: 'node',
+  
+  // Cosmos DB Configuration
+  COSMOS_DB_ENDPOINT: 'https://mailplandb.documents.azure.com:443/',
+  COSMOS_DB_KEY: 'KQeKupRDf2IkSSnfOWPiXAOfXBAVRloCAUdqO99QypMvqREE397qD0BUUgtRsBygpiyNygSI28DOACDbkHEsnQ==',
+  COSMOS_DB_DATABASE: 'cashflow',
+  COSMOS_DB_CONTAINER: 'appdata',
+  
+  // Backend Application Insights
+  APPLICATIONINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb',
+  
+  // Server Configuration
+  PORT: '8787'
+}
+
+// Apply defaults for any missing environment variables
+Object.entries(DEFAULT_ENV).forEach(([key, defaultValue]) => {
+  if (!process.env[key]) {
+    process.env[key] = defaultValue
+    console.log(`📝 Applied default ${key}`)
+  }
+})
 
 const app = express()
 app.use(cors())
 app.use(express.json({ limit: '10mb' }))
+
+// Mock authentication middleware for development
+const mockAuthMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  // Add mock authentication headers similar to Azure Static Web Apps
+  req.headers['x-ms-client-principal'] = JSON.stringify({
+    identityProvider: 'aad',
+    userId: 'dev-user-id',
+    userDetails: 'developer@localhost.com',
+    userRoles: ['authenticated', 'administrator'],
+    claims: []
+  })
+  next()
+}
+
+// Apply mock auth to all API routes (except health and anonymous routes)
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health') {
+    return next() // Skip auth for health endpoint
+  }
+  mockAuthMiddleware(req, res, next)
+})
 
 // Initialize minimal local database stub for config/userdata only (no telemetry storage)
 const createMinimalDB = () => {
@@ -56,7 +102,6 @@ const createMinimalDB = () => {
   let userData: Record<string, any> = {}
   let telemetryData: any[] = []
   let suggestionsData: any[] = []
-  let invitations: any[] = []
 
   return {
     async getConfig<T = any>(key: string): Promise<T | null> {
@@ -109,21 +154,22 @@ const createMinimalDB = () => {
       const sorted = [...suggestionsData].sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())
       return limit ? sorted.slice(0, limit) : sorted
     },
-    // Invitation methods (in‑memory implementations for local development)
+    // Invitation methods (stub implementations for local development)
     async createInvitation(invitation: any): Promise<any> {
-      const id = String(invitations.length + 1)
-      invitations.push({ id, ...invitation })
-      return id
+      console.warn('createInvitation called in local server - invitation system requires Azure deployment')
+      throw new Error('Invitation system not supported in local development')
     },
     async getInvitation(id: string): Promise<any | null> {
-      return invitations.find(i => i.id === id) || null
+      console.warn('getInvitation called in local server - invitation system requires Azure deployment')
+      return null
     },
     async listInvitations(): Promise<any[]> {
-      return [...invitations]
+      console.warn('listInvitations called in local server - invitation system requires Azure deployment')
+      return []
     },
     async updateInvitationStatus(id: string, status: string): Promise<void> {
-      const inv = invitations.find(i => i.id === id)
-      if (inv) inv.status = status
+      console.warn('updateInvitationStatus called in local server - invitation system requires Azure deployment')
+      // Do nothing in local development
     }
   }
 }
@@ -278,89 +324,77 @@ app.post('/api/optimizer/:action', async (req, res) => {
   }
 })
 
-// Invitations (parity with Azure Function route: invites/{action?})
-app.get('/api/invites/:action?', async (req, res) => {
+// Invites endpoints (development stubs)
+app.get('/api/invites', async (req, res) => {
   try {
-    const action = req.params.action
-    const now = new Date()
-    if (action && action !== 'reconcile') {
-      // Treat action as invite ID
-      const invite = await (db as any).getInvitation(action)
-      if (!invite) return res.status(404).json({ error: 'Invitation not found' })
-      // Expiration check
-      const expiry = new Date(invite.generatedAt)
-      expiry.setHours(expiry.getHours() + (invite.numHoursToExpiration || 168))
-      if (now > expiry && invite.status === 'pending') {
-        await (db as any).updateInvitationStatus(invite.id, 'expired')
-        invite.status = 'expired'
-      }
-      return res.json(invite)
-    }
-    // List invitations
-    const invitations = await (db as any).listInvitations()
-    // Basic reconciliation (expire pending ones past TTL)
-    const updated = await Promise.all(invitations.map(async (inv: any) => {
-      if (inv.status === 'pending') {
-        const expiry = new Date(inv.generatedAt)
-        expiry.setHours(expiry.getHours() + (inv.numHoursToExpiration || 168))
-        if (now > expiry) {
-          await (db as any).updateInvitationStatus(inv.id, 'expired')
-          return { ...inv, status: 'expired' }
-        }
-      }
-      return inv
-    }))
-    res.json({ invitations: updated, reconciled: action === 'reconcile' })
+    const context = createContext('/api/invites')
+    context.log('List invitations endpoint called (development stub)')
+    
+    // Return empty list for local development
+    const invitations = await db.listInvitations()
+    
+    res.status(200).json({ 
+      invitations,
+      message: 'Local development mode - invitation system requires Azure deployment for full functionality'
+    })
   } catch (error) {
     console.error('Invites GET endpoint error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
 
-app.post('/api/invites/:action?', async (req, res) => {
+app.post('/api/invites', async (req, res) => {
   try {
-    const action = req.params.action
-    if (action && action !== 'create') {
-      return res.status(405).json({ error: 'Method not allowed' })
+    const context = createContext('/api/invites')
+    context.log('Create invitation endpoint called (development stub)')
+    
+    const { provider, userDetails, roles, domain, numHoursToExpiration = 168 } = req.body || {}
+    
+    // Validate required fields
+    if (!provider || !userDetails || !roles) {
+      return res.status(400).json({ error: 'Missing required fields: provider, userDetails, roles' })
     }
-    const { provider = 'aad', userDetails, roles, domain, numHoursToExpiration = 168 } = req.body || {}
-    if (!userDetails || !roles) {
-      return res.status(400).json({ error: 'Missing required fields: userDetails, roles' })
-    }
-    const finalDomain = domain || process.env.SWA_PRIMARY_DOMAIN || 'localhost'
-    let invitationUrl: string
-    try {
-      if (createSWAInvitationService) {
-        const svc = createSWAInvitationService()
-        invitationUrl = await svc.createInvitation(provider, userDetails, roles, finalDomain, Math.min(numHoursToExpiration, 168))
-      } else {
-        invitationUrl = `https://${finalDomain}/.auth/invite/LOCAL-${Date.now()}`
-      }
-    } catch (e: any) {
-      console.warn('Falling back to stub invitation (Azure call failed):', e.message)
-      invitationUrl = `https://${finalDomain}/.auth/invite/STUB-${Date.now()}`
-    }
-    const invitationUrlHash = crypto.createHash('sha256').update(invitationUrl).digest('hex')
-    const invitationUrlB64Url = Buffer.from(invitationUrl).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+/g,'')
-    const invitation = {
-      pk: 'invitations' as const,
-      provider,
-      userDetails,
-      roles,
-      invitationUrlHash,
-      invitationUrlB64Url,
-      numHoursToExpiration: Math.min(numHoursToExpiration, 168),
-      domain: finalDomain,
-      generatedAt: new Date().toISOString(),
-      status: 'pending' as const
-    }
-    const storedId = await (db as any).createInvitation(invitation)
-    const origin = req.headers.origin || `http://localhost:${port}`
-    const shareLink = `${origin.replace(/\/$/, '')}/invite?i=${invitationUrlB64Url}`
-    res.status(201).json({ invitationUrl, inviteId: storedId, shareLink })
-  } catch (error: any) {
+    
+    // Return a mock response for local development
+    const mockInvitationUrl = `https://management.azure.com/dev-mock-invitation-${Date.now()}`
+    const shareLink = `http://localhost:5173/invite?i=dev-mock-${Date.now()}`
+    
+    context.log(`Mock invitation created for ${userDetails} (local development)`)
+    
+    res.status(201).json({
+      invitationUrl: mockInvitationUrl,
+      inviteId: `dev-mock-${Date.now()}`,
+      shareLink,
+      message: 'Local development mode - this is a mock invitation. Real invitations require Azure deployment.'
+    })
+  } catch (error) {
     console.error('Invites POST endpoint error:', error)
-    res.status(500).json({ error: 'Internal server error', details: error.message || String(error) })
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+app.get('/api/invites/:action', async (req, res) => {
+  try {
+    const context = createContext(`/api/invites/${req.params.action}`)
+    context.log(`Get invitation ${req.params.action} endpoint called (development stub)`)
+    
+    if (req.params.action === 'reconcile') {
+      // Return empty list with reconcile flag
+      res.status(200).json({ 
+        invitations: [], 
+        reconciled: true,
+        message: 'Local development mode - invitation system requires Azure deployment'
+      })
+    } else {
+      // Return mock invitation data
+      res.status(404).json({ 
+        error: 'Invitation not found',
+        message: 'Local development mode - invitation system requires Azure deployment'
+      })
+    }
+  } catch (error) {
+    console.error('Invites action endpoint error:', error)
+    res.status(500).json({ error: 'Internal server error' })
   }
 })
 

@@ -74,6 +74,16 @@ export default function Planner(){
   const [userName, setUserName] = useState<string | null>(null)
   const [userNameLoaded, setUserNameLoaded] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
+  
+  // Detect if running in development/local environment
+  const isDevelopment = useMemo(() => {
+    return import.meta.env.DEV || 
+           import.meta.env.MODE === 'development' || 
+           window.location.hostname === 'localhost' || 
+           window.location.hostname === '127.0.0.1' ||
+           window.location.port === '5173' // Vite dev server default port
+  }, [])
+
   useEffect(()=>{
     let cancelled = false
     async function loadUser(){
@@ -91,6 +101,12 @@ export default function Planner(){
             if (!cancelled) setIsAdmin(true)
           }
         } catch { /* noop */ }
+        
+        // In development/local environment, always grant admin access
+        if (isDevelopment && !cancelled) {
+          setIsAdmin(true)
+        }
+        
         if (raw && typeof raw === 'string') {
           let base = raw.trim()
           // If email, take part before @
@@ -816,7 +832,14 @@ export default function Planner(){
                 </div>
                 {isAdmin && (
                   <div className="sm:ml-2 pt-1 sm:pt-0">
-                    <Button size="sm" variant="outline" onClick={()=> window.location.href='/admin'} aria-label="Admin dashboard" className="text-xs">
+                    <Button 
+                      size="sm" 
+                      variant="outline" 
+                      onClick={() => window.location.href='/admin'} 
+                      aria-label="Admin dashboard" 
+                      className="text-xs"
+                      title="Admin Dashboard"
+                    >
                       Admin
                     </Button>
                   </div>

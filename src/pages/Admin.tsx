@@ -47,10 +47,22 @@ export function Admin(){
   const loadInvitations = async () => {
     try {
       const response = await fetch('/api/invites')
+      if (!response.ok) {
+        throw new Error(`Failed to fetch invitations: ${response.status}`)
+      }
       const data = await response.json()
       setInvitations(data.invitations || [])
+      
+      // Show development mode message if present
+      if (data.message && window.location.hostname === 'localhost') {
+        console.info('Invitation system:', data.message)
+      }
     } catch (error) {
       console.error('Failed to load invitations:', error)
+      // In development mode, show a helpful message
+      if (window.location.hostname === 'localhost') {
+        console.info('Note: Full invitation functionality requires Azure deployment')
+      }
     }
   }
 
@@ -132,7 +144,9 @@ export function Admin(){
       
       {/* Role Invitations Panel */}
       <section className="border rounded-lg p-4">
-        <h2 className="font-medium mb-3">Role Invitations</h2>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-medium">Role Invitations</h2>
+        </div>
         
         {/* Create Invitation Form */}
         <div className="bg-gray-50 rounded-lg p-4 mb-4">
