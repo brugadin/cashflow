@@ -27,6 +27,11 @@
       "statusCode": 200
     },
     {
+      "route": "/admin",
+      "rewrite": "/index.html",
+      "allowedRoles": ["administrator"]
+    },
+    {
       "route": "/*",
       "allowedRoles": ["administrator"],
       "statusCode": 200
