@@ -481,6 +481,9 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
  - [2025-08-16] **ADD ACCOUNT FORM STYLE ALIGNMENT**: Updated Balances Management Panel inline "Add Account" form container from blue highlight (bg-blue-50 / border-blue-200) to neutral card style (white/70 backdrop + gray-200 border + subtle shadow) for consistency with other inline editors (budget actuals, planned form). Removes visual weight and blue emphasis; preserves required account badge styling separately. — v0.41
  - [2025-08-16] **NAV BAR REMOVAL (FORECAST & ADMIN LINKS)**: Removed top navigation bar containing "Forecast" and "Admin" links from `main.tsx` while preserving existing route definitions (`/` and `/admin`). Application now renders directly without header chrome; deep linking and admin functionality unaffected. Minimal diff: dropped `<Link>` imports and bar markup only. — v0.42
  - [2025-08-16] **PERSONALIZED TITLE**: Prepends authenticated user's first identifier to app title (e.g., `Alex's Cashflow Planner`). Fetches from `/.auth/me` (Static Web Apps principal). Graceful fallbacks: trims email to local part, strips separators, capitalizes, truncates >16 chars, handles names ending in `s` with proper possessive (`James'`). Silent failure + skeleton shimmer in anonymous/local dev. Implementation: lightweight fetch in `Planner.tsx` with memoized possessive logic; no blocking of initial render. — v0.43
+ - [2025-08-16] **ROLE INVITATION SYSTEM COMPLETE**: Admin panel (create/list invitations, share links), anonymous `/invite` page (base64url decode, validation, accept redirect), API (`/api/invites*`), Cosmos persistence, ARM integration service. Routing updated with anonymous `/invite` + asset MIME fix. — v0.44
+ - [2025-08-16] **ASSET MIME & ROUTING FIX**: Added explicit `/assets/*` route + `/admin` rewrite + SPA fallback; resolved CSS/JS served as `text/html` causing MIME console errors on direct deep links. — v0.45
+ - [2025-08-16] **APP INSIGHTS DOC CONSOLIDATION**: Merged separate Application Insights setup into main README + this guide (removed external file). — v0.46
 
 ### Critical Risk Detection Fix (v0.27)
 - [2025-08-14] **DIP DETECTION LOGIC FIX**: Resolved critical issue where "Next dip" risk indicator showed incorrect dates (December instead of September) and minimum balance dates instead of first dip occurrence. **Problem**: Risk detection algorithm was using `minPersonal < guardrailFloor ? minDate : null` which finds the worst-case scenario date rather than the first warning date. **Solution**: Changed to `firstDipDay = kpiProjection.days.find(d => d.personal < settings.guardrailFloor)` to find the first occurrence of account balance going below guardrail threshold. **Impact**: Users now receive early warning of cashflow risks (e.g., September 1st) instead of only being alerted at the absolute minimum balance date (e.g., December 21st). **Verification**: Created comprehensive debug scripts proving the logic fix works correctly for all edge cases. **Files Changed**: `src/planner/Planner.tsx` (lines 539-543). **User Experience**: Risk warnings now align with graph visualization and provide actionable early alerts for financial planning. — v0.27
@@ -511,29 +514,20 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
 
 ### Application Insights Integration (v0.35)
-- [2025-01-23] **COMPREHENSIVE MONITORING**: Added Azure Application Insights integration for both frontend and backend with production-only initialization. **Frontend**: Implemented `src/lib/appInsights.ts` with page views, custom events, exceptions, dependencies, and performance metrics tracking. **Backend**: Integrated OpenTelemetry with Azure Monitor in `api/shared/appInsights.ts` for automatic request tracing, database calls, and performance monitoring. **Error Handling**: Created `src/components/ErrorBoundary.tsx` for React error boundaries with automatic exception reporting. **Enhanced Fetch**: Implemented `src/lib/monitoredFetch.ts` wrapper for automatic dependency tracking of API calls with timing and error details. **Integration**: Connected monitoring to existing telemetry system and all Azure Functions endpoints. **Environment Variables**: Moved connection strings to environment variables (`VITE_APPLICATIONINSIGHTS_CONNECTION_STRING` for frontend, `APPLICATIONINSIGHTS_CONNECTION_STRING` for backend) with local development configuration and Azure deployment guide. **Professional Insights**: Now provides dependency mapping, performance bottleneck identification, error rate monitoring, and live application metrics through Azure portal dashboards. Documentation in `APPLICATION_INSIGHTS_SETUP.md`. — v0.35
+ - [2025-01-23] **COMPREHENSIVE MONITORING**: Added Azure Application Insights integration (frontend + backend). Frontend: `src/lib/appInsights.ts` (page views, events, dependencies, exceptions). Backend: OpenTelemetry wiring in `api/shared/appInsights.ts`. Error boundary component + monitored fetch wrapper add automatic exception & dependency tracking. Env vars: `VITE_APPLICATIONINSIGHTS_CONNECTION_STRING` (frontend) / `APPLICATIONINSIGHTS_CONNECTION_STRING` (backend). Documentation consolidated into primary README (former separate file removed). — v0.35
 
-### Current Production Status (v0.35)
-- ✅ **Frontend**: React SPA deploying successfully to Azure Static Web Apps with Application Insights monitoring
-- ✅ **Authentication**: **TEMPORARILY DISABLED** - All routes allow anonymous access for testing
-- ✅ **API Functions**: All 7 endpoints deployed and functional with database persistence and OpenTelemetry monitoring
-- ✅ **Recurring Transactions**: All types (weekly, monthly) calculating correctly from planned start dates
-- ✅ **Balance Projections**: Frontend view window displays all transactions properly 
-- ✅ **Risk Detection**: "Next dip" now shows first occurrence dates instead of minimum balance dates for early warning
-- ✅ **Budget Tracking**: Monthly budget categories with progress indicators and overspend alerts (Budgets now default tab)
-- ✅ **Date Range Persistence**: View filter window (start/end) persisted in userdata; included in loading gating (now self-initializes if missing)
-- ✅ **Dynamic Account Selection**: Goal accounts (e.g., "emergency_funds") now appear in all account dropdowns throughout application
-- ✅ **React Key Deduplication**: Fixed duplicate key warnings in Select components using Set-based deduplication
-- ✅ **Comprehensive Account Integration**: All 5 locations (endBalancesData, AddOneOffForm, AddPlannedForm, EditPlannedDialog) now use centralized getAllDynamicAccounts() helper
-- ✅ **Goals Calculation Fix**: Fixed NaN and incorrect progress display for custom goal accounts (emergency_funds, house_savings, etc.)
-- ✅ **Database**: Persistent storage with comprehensive user data support and telemetry aggregation optimization
-- ⚠️ **Data Persistence Note**: Database uses local file system - may reset on deployments
-- ✅ **Deployment**: GitHub Actions pipeline stable with automated health checks
-- ✅ **Custom Domain**: https://cashflow.brugadin.com operational with SSL
-- ✅ **Dependencies**: Clean codebase without heavy automation dependencies
-- ✅ **Data Loading**: PowerShell script available for bulk data loading (`scripts/load-test-data.ps1`)
-- ✅ **Telemetry Performance**: Optimized aggregation with single document storage and event capping
-7. `/api/debug-auth` - ✅ **NOW ANONYMOUS** - Authentication debug (shows Azure AD user ID extraction and headers)
+### Current Production Status (v0.46)
+- ✅ Frontend: React SPA + Admin + Invite pages deployed; asset MIME served correctly.
+- ✅ Routing: `/assets/*` direct, `/admin` rewrite (administrator), SPA fallback for authenticated, anonymous `/invite`, `/403.html`, `/api/health`.
+- ✅ Role Invitations: End‑to‑end flow operational (create → accept → role claim propagation) with ARM integration.
+- ✅ Monitoring: Application Insights instrumented (frontend + backend) via env vars.
+- ✅ Budgets / Goals / Simulation / Conscious Spending / Telemetry functioning with recent fixes (double counting, goals NA Ns, dynamic accounts).
+- ✅ Performance: Telemetry aggregation single-document capped, no startup floods.
+- ⚠️ Persistence: File-backed DB in Functions may reset on deployment; load script available.
+- ✅ Domain & SSL: Custom domain live (cashflow.brugadin.com).
+- ✅ Deployment pipeline: GitHub Actions green with health verification.
+- ✅ Security: Admin & main app gated by role (when auth re-enabled); invitation system isolated.
+- 🔍 Next watch items: potential role claim race (rare); consider durable storage (Cosmos) for invitations & userdata.
 
 ## Comprehensive Fix Documentation (v0.21-v0.24)
 

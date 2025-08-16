@@ -263,9 +263,61 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 
 ---
 
-**Last Updated**: August 15, 2025 (v0.34)  
+**Last Updated**: August 16, 2025 (v0.43)  
 **Production Status**: ✅ Fully Operational  
 **Known Issues**: None  
+
+## Invitation & Role System (Overview)
+Implemented secure administrator‑role invitation workflow:
+- Admin UI panel ( `/admin` ) to create, list, and monitor invitations (Azure ARM integration)
+- Self‑contained public invite page `/invite` (anonymous) with base64url decoding + validation
+- Azure Static Web Apps role assignment via generated ARM URL + share link
+- Cosmos persistence (invitations collection) with status reconciliation
+- Anonymous routing exceptions in `staticwebapp.config.json` for `/invite` & `/invite.html`
+
+Admin workflow:
+1. Create invitation (email/provider/roles/expiry) → share link auto‑generated
+2. User opens `/invite?i=...` → sees decoded details → Accept → redirected to Azure to complete
+3. On success, role `administrator` appears in `/.auth/me` and user gains app access
+
+Key files: `src/pages/Admin.tsx`, `public/invite.html`, `api/invites/`, `api/shared/swa-invitation-service.ts`.
+
+## Application Insights (Monitoring Summary)
+Frontend (`VITE_APPLICATIONINSIGHTS_CONNECTION_STRING`) + Functions backend (`APPLICATIONINSIGHTS_CONNECTION_STRING`) instrumented for:
+- Page views, custom telemetry events, dependency (fetch) timings, exceptions
+- Function executions, Cosmos/HTTP dependencies, live metrics
+Initialization only in production builds. See (merged) former `APPLICATION_INSIGHTS_SETUP.md` guidance for environment variable configuration & verification steps.
+
+## Production Deployment Validation Snapshot (Aug 16 2025)
+- Static Web App deployed at https://cashflow.brugadin.com (custom domain active)
+- Anonymous pages: `/invite`, `/invite.html`, `/403.html`, `/api/health`
+- Auth‑gated SPA + admin rewrite working; routes served with correct MIME types after `/assets/*` explicit route fix.
+- Bundle ~817 KB JS, CSS ~29 KB; health endpoint returns `{ ok: true }`.
+
+## Role Invitation Setup (Condensed)
+Environment (subscription: 1d916945-7fa6-427f-bef7-a3624b769cd8, RG: mealplan, SWA: cashflow-swa, tenant: dac595c6-a830-403d-a2a6-94702142e300).
+Required app settings (representative): AZURE_CLIENT_ID / SECRET, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, COSMOSDB connection, SWA identifiers.
+CLI invite example:
+```bash
+az staticwebapp users invite \
+  --name cashflow-swa \
+  --resource-group mealplan \
+  --authentication-provider AzureActiveDirectory \
+  --user-details user@example.com \
+  --roles "administrator" \
+  --invitation-expiration 7
+```
+
+Accept flow uses share link: `https://cashflow.brugadin.com/invite?i=<encoded>`
+
+## Implementation Completeness (Invitations)
+- Admin UI: form (provider, email, roles, expiration) + table with status badges + copy buttons.
+- API: `POST /api/invites`, `GET /api/invites`, `GET /api/invites/{id}` (ARM + Cosmos)
+- Service: `swa-invitation-service` handles ARM list/create, status reconciliation.
+- Security: Creation restricted to `administrator`, acceptance page anonymous.
+- Error handling: clear client messages (invalid / expired / already accepted).
+
+Future enhancements (optional): email dispatch, bulk CSV invites, analytics, per‑role expiry policies.
 
 ## Recent Updates
 
@@ -340,6 +392,11 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 - Documentation & change logs updated (README-AGENTS.md, README.md)
 
 ### v0.14 - Risk Detection & Dip Analysis Fix (August 14, 2025)
+### Invitation & Monitoring Logs (Integrated)
+- Aug 16 2025: Production deployment validation passed (invite + admin routes, asset MIME fix via `/assets/*` rule). Role invitations operational end‑to‑end.
+- Aug 16 2025: Added explicit `/admin` rewrite with administrator restriction and SPA fallback for authenticated users; restored proper catch‑all rewrite for client routing.
+- Aug 16 2025: Added Application Insights connection strings (frontend + backend) environment variable documentation (now merged here).
+
 - **Fixed Critical Dip Detection Logic**: Resolved issue where "Next dip" showed incorrect dates (showing minimum balance date instead of first dip occurrence)
 - **Enhanced Risk Detection**: "Next dip" now properly shows the first date the account balance goes below the guardrail threshold
 - **Improved User Warning**: Users now get early warning of cashflow risks instead of only being alerted at the worst-case scenario
