@@ -17,6 +17,16 @@
       "statusCode": 200
     },
     {
+      "route": "/403.html",
+      "allowedRoles": ["anonymous"],
+      "statusCode": 200
+    },
+    {
+      "route": "/invite.html",
+      "allowedRoles": ["anonymous"],
+      "statusCode": 200
+    },
+    {
       "route": "/*",
       "allowedRoles": ["administrator"],
       "statusCode": 200
@@ -26,6 +36,9 @@
     "401": {
       "redirect": "/.auth/login/aad",
       "statusCode": 302
+    },
+    "403": {
+      "rewrite": "/403.html"
     }
   }
 }
