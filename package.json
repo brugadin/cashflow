@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@azure/cosmos": "^4.5.0",
-    "@azure/functions": "^4.5.0",
+    "@azure/functions": "^3.5.1",
     "@microsoft/applicationinsights-web": "^3.3.9",
     "cors": "^2.8.5",
     "dotenv": "^17.2.1",
