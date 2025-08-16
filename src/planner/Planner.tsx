@@ -73,6 +73,7 @@ export default function Planner(){
   // --- User identity (for personalized title) ---
   const [userName, setUserName] = useState<string | null>(null)
   const [userNameLoaded, setUserNameLoaded] = useState(false)
+  const [isAdmin, setIsAdmin] = useState(false)
   useEffect(()=>{
     let cancelled = false
     async function loadUser(){
@@ -83,6 +84,13 @@ export default function Planner(){
         // Support both object and array shapes
         const principal = Array.isArray(data) ? (data[0]?.clientPrincipal || data[0]) : (data?.clientPrincipal || data)
         const raw = principal?.userDetails || principal?.userPrincipalName || principal?.name
+        // Roles detection (Azure Static Web Apps provides userRoles array)
+        try {
+          const roles: any = principal?.userRoles || []
+          if (Array.isArray(roles) && roles.includes('administrator')) {
+            if (!cancelled) setIsAdmin(true)
+          }
+        } catch { /* noop */ }
         if (raw && typeof raw === 'string') {
           let base = raw.trim()
           // If email, take part before @
@@ -806,6 +814,13 @@ export default function Planner(){
                     <SelectItem value="detailed">Detailed</SelectItem>
                   </Select>
                 </div>
+                {isAdmin && (
+                  <div className="sm:ml-2 pt-1 sm:pt-0">
+                    <Button size="sm" variant="outline" onClick={()=> window.location.href='/admin'} aria-label="Admin dashboard" className="text-xs">
+                      Admin
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
