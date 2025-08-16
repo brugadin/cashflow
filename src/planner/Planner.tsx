@@ -70,6 +70,47 @@ function getAllDynamicAccounts(accounts: Record<string, number>, goals?: GoalMod
 }
 
 export default function Planner(){
+  // --- User identity (for personalized title) ---
+  const [userName, setUserName] = useState<string | null>(null)
+  const [userNameLoaded, setUserNameLoaded] = useState(false)
+  useEffect(()=>{
+    let cancelled = false
+    async function loadUser(){
+      try {
+        const res = await fetch('/.auth/me', { credentials: 'include' })
+        if (!res.ok) throw new Error('auth me not ok')
+        const data = await res.json().catch(()=>null)
+        // Support both object and array shapes
+        const principal = Array.isArray(data) ? (data[0]?.clientPrincipal || data[0]) : (data?.clientPrincipal || data)
+        const raw = principal?.userDetails || principal?.userPrincipalName || principal?.name
+        if (raw && typeof raw === 'string') {
+          let base = raw.trim()
+          // If email, take part before @
+            if (base.includes('@')) base = base.split('@')[0]
+          // Replace separators with space & take first token for compactness
+          base = base.replace(/[._-]+/g, ' ').split(' ')[0]
+          // Capitalize
+          if (base.length>0) base = base[0].toUpperCase() + base.slice(1)
+          if (!cancelled) setUserName(base)
+        }
+      } catch {
+        // Silent fallback (likely local dev or auth disabled)
+      } finally {
+        if (!cancelled) setUserNameLoaded(true)
+      }
+    }
+    loadUser()
+    return ()=>{ cancelled = true }
+  }, [])
+
+  const possessiveName = useMemo(()=>{
+    if (!userName) return null
+    const lower = userName.toLowerCase()
+    // Prevent ultra long names from breaking layout
+    const short = userName.length > 16 ? userName.slice(0,14) + '…' : userName
+    return /s$/.test(lower) ? `${short}'` : `${short}'s`
+  }, [userName])
+
   // Persisted simulation filter window (cross-device)
   // Stable memoized default to avoid re-instantiating the object each render (prevents
   // the persistence hook effect from re-running unnecessarily and causing flicker when
@@ -716,7 +757,19 @@ export default function Planner(){
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             {/* Left cluster: title, KPIs */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-semibold">Cashflow Planner</h1>
+              <h1 className="text-xl sm:text-2xl font-semibold whitespace-nowrap flex items-center gap-2">
+                {possessiveName ? (
+                  <>
+                    <span className="text-gray-900">{possessiveName}</span>
+                    <span className="text-gray-800">Cashflow Planner</span>
+                  </>
+                ) : (
+                  <span className="flex items-center">
+                    Cashflow Planner
+                    {!userNameLoaded && <span className="ml-2 h-3 w-10 rounded bg-gray-200 animate-pulse" aria-hidden="true" />}
+                  </span>
+                )}
+              </h1>
               {/* KPI chips - responsive layout */}
               <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
                 <Chip label={`Next dip: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
