@@ -17,11 +17,6 @@
       "statusCode": 200
     },
     {
-      "route": "/api/chat",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
-    },
-    {
       "route": "/403.html",
       "allowedRoles": ["anonymous"],
       "statusCode": 200

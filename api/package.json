@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "build": "tsc -p ."
+    "build": "tsc -p . && node fix-imports.js"
   },
   "dependencies": {
     "@azure/arm-appservice": "^17.0.0",

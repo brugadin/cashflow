@@ -1,7 +1,7 @@
 import '../shared/appInsights' // Initialize Application Insights
 import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 // Reuse shared chat logic
-import { analyzeQuestionWithOpenAI, ChatPayload } from '../../shared/handlers/chat';
+import { analyzeQuestionWithOpenAI, ChatPayload } from '../shared/handlers/chat';
 
 const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
     context.log('Chat API called');

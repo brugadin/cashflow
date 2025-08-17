@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 require("../shared/appInsights"); // Initialize Application Insights
 // Reuse shared chat logic
-const chat_1 = require("../../shared/handlers/chat");
+const chat_1 = require("../shared/handlers/chat");
 const httpTrigger = async (context, req) => {
     context.log('Chat API called');
     try {
