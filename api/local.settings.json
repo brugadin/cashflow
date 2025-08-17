@@ -10,6 +10,6 @@
     "APPLICATIONINSIGHTS_CONNECTION_STRING": "InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb",
     "OTEL_SERVICE_NAME": "cashflow-swa",
     "OPENAI_API_KEY": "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",
-    "OPENAI_MODEL": "gpt-5"
+    "OPENAI_MODEL": "gpt-4o"
   }
 }
