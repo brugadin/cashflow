@@ -301,12 +301,15 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
                             >
                                 <div className="whitespace-pre-wrap break-words leading-relaxed text-sm">
                                     {message.type === 'bot' ? (
-                                        <div className="prose prose-sm max-w-none prose-gray 
+                                        <div className="prose prose-sm max-w-none prose-slate 
                                             prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0
                                             prose-headings:my-1 prose-h1:text-base prose-h2:text-sm
                                             prose-h3:text-sm prose-code:text-xs prose-pre:text-xs
                                             prose-pre:bg-gray-200 prose-code:bg-gray-200 
-                                            prose-code:px-1 prose-code:py-0.5 prose-code:rounded">
+                                            prose-code:px-1 prose-code:py-0.5 prose-code:rounded
+                                            prose-p:text-gray-900 prose-li:text-gray-900 
+                                            prose-headings:text-gray-900 prose-strong:text-gray-900
+                                            prose-em:text-gray-700">
                                             <ReactMarkdown remarkPlugins={[remarkGfm]}>
                                                 {message.content}
                                             </ReactMarkdown>

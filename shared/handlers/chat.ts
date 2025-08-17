@@ -120,12 +120,14 @@ For currency amounts, use EUR formatting like €1,234.56.
 
 When analyzing spending or income, categorize transactions meaningfully and provide insights.
 
-You must respond with ONLY valid JSON in this exact format:
+CRITICAL: You must respond with ONLY valid JSON in this exact format. The "answer" field should contain your complete response as plain text or markdown - do NOT include JSON formatting in your answer:
 {
-  "answer": "Your detailed response here with specific financial information",
-  "confidence": "high|medium|low",
+  "answer": "Your detailed response here with specific financial information using markdown formatting if helpful",
+  "confidence": "high|medium|low", 
   "sources": ["Source 1", "Source 2"]
 }
+
+Do NOT wrap your answer in additional JSON or code blocks. Write your response naturally with markdown formatting when it would be helpful (tables, lists, emphasis, etc.).
 
 Current financial context:
 ${JSON.stringify(financialContext, null, 2)}`;
@@ -167,13 +169,25 @@ ${JSON.stringify(financialContext, null, 2)}`;
             
             parsedResponse = JSON.parse(jsonContent);
             
-            // Ensure we have the required fields
+            // Ensure we have the required fields and extract just the answer
             if (!parsedResponse.answer) {
                 parsedResponse = {
                     answer: jsonContent,
                     confidence: 'medium',
                     sources: ['AI Analysis']
                 };
+            }
+            
+            // Double-check: if the answer itself is a JSON string, parse it
+            if (typeof parsedResponse.answer === 'string') {
+                try {
+                    const innerJson = JSON.parse(parsedResponse.answer);
+                    if (innerJson.answer && typeof innerJson.answer === 'string') {
+                        parsedResponse.answer = innerJson.answer;
+                    }
+                } catch (e) {
+                    // Not nested JSON, use as-is
+                }
             }
         } catch (parseError) {
             console.error('Failed to parse OpenAI JSON response:', parseError);
