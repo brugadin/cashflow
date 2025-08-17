@@ -1,160 +1,176 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 require("../shared/appInsights"); // Initialize Application Insights
-function formatCurrency(amount) {
-    return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'EUR'
-    }).format(amount);
-}
-function analyzeQuestion(question, payload) {
-    const lowerQuestion = question.toLowerCase();
-    // Current balance questions
-    if (lowerQuestion.includes('current balance') || lowerQuestion.includes('balance now')) {
-        const latestBalances = payload.accounts.map(account => {
+const openai_1 = __importDefault(require("openai"));
+async function analyzeQuestionWithOpenAI(question, payload, messages = []) {
+    const apiKey = process.env.OPENAI_API_KEY || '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';
+    const model = process.env.OPENAI_MODEL || 'gpt-4o';
+    if (!apiKey) {
+        throw new Error('OPENAI_API_KEY environment variable is not set');
+    }
+    const client = new openai_1.default({ apiKey });
+    // Create financial context
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
+    const financialContext = {
+        currentDate: today,
+        dateRange: payload.dateRange,
+        currentBalances: payload.accounts.map(account => {
+            // Find today's balance or the most recent available balance
+            const todayBalance = account.projectedBalances.find(day => day.day === today);
             const latest = account.projectedBalances[account.projectedBalances.length - 1];
-            return `${account.accountName}: ${formatCurrency(latest?.balance || account.startingBalance)}`;
-        });
-        return {
-            answer: `Your current account balances are:\n${latestBalances.join('\n')}`,
-            confidence: 'high',
-            sources: ['Account projections']
-        };
-    }
-    // Transaction history questions
-    if (lowerQuestion.includes('transaction') && (lowerQuestion.includes('month') || lowerQuestion.includes('week'))) {
-        let allTransactions = [];
-        payload.accounts.forEach(account => {
-            account.projectedBalances.forEach(day => {
-                day.transactions.forEach(tx => {
-                    allTransactions.push({
-                        account: account.accountName,
-                        day: day.day,
-                        amount: tx.amount,
-                        description: tx.description
-                    });
-                });
-            });
-        });
-        // Filter by date range if specified
-        const startDate = new Date(payload.dateRange.start);
-        const endDate = new Date(payload.dateRange.end);
-        const filteredTransactions = allTransactions.filter(tx => {
-            const txDate = new Date(tx.day);
-            return txDate >= startDate && txDate <= endDate;
-        });
-        if (filteredTransactions.length === 0) {
+            const currentBalance = todayBalance?.balance || latest?.balance || account.startingBalance;
             return {
-                answer: `No transactions found in the selected period (${payload.dateRange.start} to ${payload.dateRange.end}).`,
-                confidence: 'high'
+                account: account.accountName,
+                balance: currentBalance
             };
-        }
-        const transactionList = filteredTransactions
-            .slice(0, 10) // Limit to 10 most recent
-            .map(tx => `${tx.day}: ${tx.description} ${formatCurrency(tx.amount)} (${tx.account})`)
-            .join('\n');
-        return {
-            answer: `Here are your recent transactions:\n${transactionList}${filteredTransactions.length > 10 ? '\n... and more' : ''}`,
-            confidence: 'high',
-            sources: ['Transaction history']
-        };
-    }
-    // Goal progress questions
-    if (lowerQuestion.includes('goal') || lowerQuestion.includes('saving')) {
-        if (payload.goals.length === 0) {
-            return {
-                answer: "You don't have any goals set up yet. You can create goals in the Goals tab to track your savings progress.",
-                confidence: 'high'
-            };
-        }
-        const goalSummary = payload.goals.map(goal => {
-            const progress = (goal.goalSavedAmount / goal.goalAmount) * 100;
-            return `${goal.goalName}: ${formatCurrency(goal.goalSavedAmount)} of ${formatCurrency(goal.goalAmount)} (${progress.toFixed(1)}% complete)`;
-        }).join('\n');
-        return {
-            answer: `Here's your goal progress:\n${goalSummary}`,
-            confidence: 'high',
-            sources: ['Goals tracking']
-        };
-    }
-    // Account-specific questions
-    const accountNames = payload.accounts.map(a => a.accountName.toLowerCase());
-    const mentionedAccount = accountNames.find(name => lowerQuestion.includes(name));
-    if (mentionedAccount) {
-        const account = payload.accounts.find(a => a.accountName.toLowerCase() === mentionedAccount);
-        if (account) {
+        }),
+        recentTransactions: payload.accounts.flatMap(account => account.projectedBalances
+            .slice(-7) // Last 7 days
+            .flatMap(day => day.transactions.map(tx => ({
+            date: day.day,
+            account: account.accountName,
+            amount: tx.amount,
+            description: tx.description
+        })))),
+        goals: payload.goals.map(goal => ({
+            name: goal.goalName,
+            target: goal.goalAmount,
+            saved: goal.goalSavedAmount,
+            progress: ((goal.goalSavedAmount / goal.goalAmount) * 100).toFixed(1) + '%'
+        })),
+        totalBalance: payload.accounts.reduce((sum, account) => {
+            // Find today's balance or the most recent available balance
+            const todayBalance = account.projectedBalances.find(day => day.day === today);
             const latest = account.projectedBalances[account.projectedBalances.length - 1];
-            const recentTransactions = account.projectedBalances
-                .slice(-7) // Last 7 days
-                .flatMap(day => day.transactions.map(tx => `${day.day}: ${tx.description} ${formatCurrency(tx.amount)}`))
-                .slice(0, 5);
-            let answer = `${account.accountName} account:\n`;
-            answer += `Current balance: ${formatCurrency(latest?.balance || account.startingBalance)}\n`;
-            if (recentTransactions.length > 0) {
-                answer += `\nRecent transactions:\n${recentTransactions.join('\n')}`;
-            }
-            return {
-                answer,
-                confidence: 'high',
-                sources: [`${account.accountName} account data`]
-            };
-        }
-    }
-    // Spending analysis
-    if (lowerQuestion.includes('spend') || lowerQuestion.includes('expense')) {
-        let totalExpenses = 0;
-        let expenseTransactions = [];
-        payload.accounts.forEach(account => {
-            account.projectedBalances.forEach(day => {
-                day.transactions.forEach(tx => {
-                    if (tx.amount < 0) { // Negative amounts are expenses
-                        totalExpenses += Math.abs(tx.amount);
-                        expenseTransactions.push(`${day.day}: ${tx.description} ${formatCurrency(Math.abs(tx.amount))}`);
-                    }
-                });
-            });
-        });
-        const topExpenses = expenseTransactions
-            .slice(0, 8)
-            .join('\n');
-        return {
-            answer: `Your spending analysis:\nTotal expenses: ${formatCurrency(totalExpenses)}\n\nTop expenses:\n${topExpenses}`,
-            confidence: 'medium',
-            sources: ['Transaction analysis']
-        };
-    }
-    // Income analysis
-    if (lowerQuestion.includes('income') || lowerQuestion.includes('earn')) {
-        let totalIncome = 0;
-        let incomeTransactions = [];
-        payload.accounts.forEach(account => {
-            account.projectedBalances.forEach(day => {
-                day.transactions.forEach(tx => {
-                    if (tx.amount > 0) { // Positive amounts are income
-                        totalIncome += tx.amount;
-                        incomeTransactions.push(`${day.day}: ${tx.description} ${formatCurrency(tx.amount)}`);
-                    }
-                });
-            });
-        });
-        const topIncome = incomeTransactions
-            .slice(0, 5)
-            .join('\n');
-        return {
-            answer: `Your income analysis:\nTotal income: ${formatCurrency(totalIncome)}\n\nIncome sources:\n${topIncome}`,
-            confidence: 'medium',
-            sources: ['Income analysis']
-        };
-    }
-    // Default fallback
-    return {
-        answer: "I can help you with questions about:\n• Current account balances\n• Recent transactions\n• Goal progress\n• Spending analysis\n• Income tracking\n• Specific account details\n\nTry asking something like 'What's my current balance?' or 'Show me my recent transactions'.",
-        confidence: 'low'
+            const currentBalance = todayBalance?.balance || latest?.balance || account.startingBalance;
+            return sum + currentBalance;
+        }, 0)
     };
+    const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data. 
+
+IMPORTANT: Today's date is ${today}. Use this as the current date for all analysis and responses.
+
+You have access to the user's financial data including:
+- Account balances and projections
+- Recent transactions
+- Savings goals
+- Date ranges for analysis
+
+Provide helpful, accurate responses about their financial situation. Use actual numbers from their data when relevant. Be conversational but professional.
+
+For currency amounts, use EUR formatting like €1,234.56.
+
+When analyzing spending or income, categorize transactions meaningfully and provide insights.
+
+You can answer ANY question about their finances including:
+- Current balances and account information
+- Transaction history and analysis
+- Goal progress and recommendations
+- Spending patterns and insights
+- Income analysis
+- Date and time queries
+- Financial advice and suggestions
+
+CRITICAL: You must respond with ONLY valid JSON in this exact format. The "answer" field should contain your complete response as plain text or markdown - do NOT include JSON formatting in your answer:
+{
+  "answer": "Your detailed response here with specific financial information using markdown formatting if helpful",
+  "confidence": "high|medium|low", 
+  "sources": ["Source 1", "Source 2"]
+}
+
+Do NOT wrap your answer in additional JSON or code blocks. Write your response naturally with markdown formatting when it would be helpful (tables, lists, emphasis, etc.).
+
+Current financial context:
+${JSON.stringify(financialContext, null, 2)}`;
+    // Build conversation history
+    const conversationHistory = [
+        { role: 'system', content: systemPrompt }
+    ];
+    // Add previous messages - limit to last 6 messages to avoid token limit
+    messages.slice(-6).forEach(msg => {
+        conversationHistory.push({ role: msg.role, content: msg.content });
+    });
+    // Add current question
+    conversationHistory.push({ role: 'user', content: question });
+    const response = await client.chat.completions.create({
+        model: model,
+        messages: conversationHistory,
+        max_completion_tokens: 800,
+        response_format: { type: 'json_object' }
+    });
+    const content = response.choices?.[0]?.message?.content;
+    if (!content || content.trim().length === 0) {
+        throw new Error('OpenAI returned empty response');
+    }
+    let parsedResponse;
+    try {
+        // Handle markdown-wrapped JSON (```json ... ```)
+        let jsonContent = content.trim();
+        if (jsonContent.startsWith('```json') && jsonContent.endsWith('```')) {
+            jsonContent = jsonContent.slice(7, -3).trim(); // Remove ```json and ```
+        }
+        else if (jsonContent.startsWith('```') && jsonContent.endsWith('```')) {
+            jsonContent = jsonContent.slice(3, -3).trim(); // Remove generic ``` wrappers
+        }
+        parsedResponse = JSON.parse(jsonContent);
+        // Ensure we have the required fields and extract just the answer
+        if (!parsedResponse.answer) {
+            parsedResponse = {
+                answer: jsonContent,
+                confidence: 'medium',
+                sources: ['AI Analysis']
+            };
+        }
+        // Recursively extract answer if it's nested JSON
+        let finalAnswer = parsedResponse.answer;
+        let maxDepth = 3; // Prevent infinite loops
+        while (typeof finalAnswer === 'string' && maxDepth > 0) {
+            try {
+                const nestedJson = JSON.parse(finalAnswer);
+                if (nestedJson.answer && typeof nestedJson.answer === 'string') {
+                    finalAnswer = nestedJson.answer;
+                    maxDepth--;
+                }
+                else {
+                    break; // Not a nested answer structure
+                }
+            }
+            catch (e) {
+                break; // Not JSON, use current value
+            }
+        }
+        parsedResponse.answer = finalAnswer;
+    }
+    catch (parseError) {
+        console.error('Failed to parse OpenAI JSON response:', parseError);
+        // If JSON parsing fails, create a structured response
+        parsedResponse = {
+            answer: content,
+            confidence: 'medium',
+            sources: ['AI Analysis']
+        };
+    }
+    // Ensure answer is always a string, never a JSON object
+    const finalResponse = {
+        answer: typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer),
+        confidence: parsedResponse.confidence || 'medium',
+        sources: parsedResponse.sources || ['AI Analysis']
+    };
+    return finalResponse;
 }
 const httpTrigger = async (context, req) => {
     context.log('Chat API called');
     try {
+        if (req.method !== 'POST') {
+            context.res = {
+                status: 405,
+                body: { error: 'Method not allowed' }
+            };
+            return;
+        }
         if (!req.body) {
             context.res = {
                 status: 400,
@@ -171,14 +187,32 @@ const httpTrigger = async (context, req) => {
             return;
         }
         context.log(`Processing question: ${payload.question}`);
-        const response = analyzeQuestion(payload.question, payload);
-        context.res = {
-            status: 200,
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: response
-        };
+        try {
+            const response = await analyzeQuestionWithOpenAI(payload.question, payload, payload.messages || []);
+            context.res = {
+                status: 200,
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: response
+            };
+        }
+        catch (openaiError) {
+            context.log.error('OpenAI API error:', openaiError);
+            // Return a proper ChatResponse structure, not an error object
+            const errorResponse = {
+                answer: 'I apologize, but I\'m currently unable to process your question due to a service issue. Please try again in a moment.',
+                confidence: 'low',
+                sources: ['System Error']
+            };
+            context.res = {
+                status: 200, // Return 200 so the frontend handles it as a normal chat response
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: errorResponse
+            };
+        }
     }
     catch (error) {
         context.log.error('Chat API error:', error);
