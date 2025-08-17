@@ -94,7 +94,7 @@ The application features an intelligent chat interface powered by OpenAI that al
 
 ### Technical Implementation
 
-- **OpenAI Integration**: Uses GPT-4o for intelligent question analysis and response generation
+- **OpenAI Integration**: Uses gpt-5 for intelligent question analysis and response generation
 - **Conversation Memory**: Maintains chat history for contextual responses
 - **Rich Financial Context**: AI receives complete account balances, transaction history, and goal data
 - **Structured Responses**: JSON format with confidence scoring and source attribution
@@ -107,7 +107,7 @@ The chat feature requires OpenAI API configuration:
 
 ```env
 OPENAI_API_KEY=sk-...     # Required for AI chat functionality
-OPENAI_MODEL=gpt-4o       # Recommended model for best results
+OPENAI_MODEL=gpt-5       # Recommended model for best results
 ```
 
 Without these environment variables, the chat will fall back to rule-based responses for basic queries.
@@ -131,7 +131,7 @@ Create `.env` file for AI features (OpenAI Chat Integration and Suggestions):
 
 ```env
 OPENAI_API_KEY=sk-...   # Required for AI chat and suggestions; fallback to heuristics without
-OPENAI_MODEL=gpt-4o     # OpenAI model (gpt-4o recommended)
+OPENAI_MODEL=gpt-5     # OpenAI model (gpt-5 recommended)
 ```
 
 For production Application Insights monitoring:

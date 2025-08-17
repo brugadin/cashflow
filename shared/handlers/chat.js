@@ -119,7 +119,7 @@ function stripMarkdown(text) {
 }
 async function analyzeQuestionWithOpenAI(question, payload, messages = []) {
     const apiKey = process.env.OPENAI_API_KEY || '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';
-    const model = process.env.OPENAI_MODEL || 'gpt-4o';
+    const model = process.env.OPENAI_MODEL || 'gpt-5';
     if (!apiKey) {
         throw new Error('OPENAI_API_KEY environment variable is not set');
     }

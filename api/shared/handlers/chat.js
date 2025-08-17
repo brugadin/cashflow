@@ -119,7 +119,7 @@ function stripMarkdown(text) {
 }
 async function analyzeQuestionWithOpenAI(question, payload, messages = []) {
     const apiKey = process.env.OPENAI_API_KEY;
-    const model = process.env.OPENAI_MODEL || 'gpt-4o';
+    const model = process.env.OPENAI_MODEL || 'gpt-5';
     if (!apiKey) {
         throw new Error('OPENAI_API_KEY environment variable is not set');
     }
