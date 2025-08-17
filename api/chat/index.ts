@@ -3,47 +3,46 @@ import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 // Reuse shared chat logic
 import { analyzeQuestionWithOpenAI, ChatPayload } from '../../shared/handlers/chat';
 
-interface ChatMessage {
-    role: 'user' | 'assistant';
-    content: string;
-}
+const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+    context.log('Chat API called');
+    
+    try {
+        if (req.method !== 'POST') {
+            context.res = {
+                status: 405,
+                body: { error: 'Method not allowed' }
+            };
+            return;
+        }
 
-interface ChatPayload {
-    question: string;
-    messages?: ChatMessage[];
-    dateRange: {
-        start: string;
-        end: string;
-    };
-    accounts: Array<{
-        accountName: string;
-        startingBalance: number;
-        projectedBalances: Array<{
-            day: string;
-            balance: number;
-            idealBalance: number;
-            transactions: Array<{
-                amount: number;
-                description: string;
-            }>;
-        }>;
-    }>;
-    goals: Array<{
-        goalName: string;
-        goalAmount: number;
-        goalSavedAmount: number;
-    }>;
-}
-
-interface ChatResponse {
-    answer: string;
-    confidence: 'high' | 'medium' | 'low';
-    sources?: string[];
-}
-
-function cleanAnswer(raw: string): string {
-    if (!raw) return '';
-    // All OpenAI interaction & sanitization logic now centralized in shared/handlers/chat.ts
+        if (!req.body) {
+            context.res = {
+                status: 400,
+                body: { error: 'Request body is required' }
+            };
+            return;
+        }
+        
+        const payload = req.body as ChatPayload;
+        
+        if (!payload.question) {
+            context.res = {
+                status: 400,
+                body: { error: 'Question is required' }
+            };
+            return;
+        }
+        
+        context.log(`Processing question: ${payload.question}`);
+        
+        try {
+            const response = await analyzeQuestionWithOpenAI(payload.question, payload, payload.messages || []);
+            
+            context.res = {
+                status: 200,
+                headers: {
+                    'Content-Type': 'application/json'
+                },
                 body: response
             };
         } catch (openaiError) {
