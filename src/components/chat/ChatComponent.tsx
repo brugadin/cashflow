@@ -208,17 +208,30 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
 
             const data: ChatResponse = await response.json();
             
-            // Handle case where answer might be a JSON string instead of parsed object
+            // Robust answer extraction - handle any level of nested JSON
             let finalAnswer = data.answer;
-            if (typeof data.answer === 'string') {
+            let maxDepth = 3; // Prevent infinite loops
+            
+            while (typeof finalAnswer === 'string' && maxDepth > 0) {
                 try {
-                    const parsedAnswer = JSON.parse(data.answer);
-                    if (parsedAnswer.answer) {
-                        finalAnswer = parsedAnswer.answer;
+                    const parsed = JSON.parse(finalAnswer);
+                    if (parsed.answer && typeof parsed.answer === 'string') {
+                        finalAnswer = parsed.answer;
+                        maxDepth--;
+                    } else if (typeof parsed === 'string') {
+                        finalAnswer = parsed;
+                        maxDepth--;
+                    } else {
+                        break; // Not a nested structure we can handle
                     }
                 } catch (e) {
-                    // Not JSON, use as-is
+                    break; // Not JSON, use current value
                 }
+            }
+            
+            // Final safety check - ensure we always have a string
+            if (typeof finalAnswer !== 'string') {
+                finalAnswer = String(finalAnswer);
             }
 
             const botMessage: ChatMessage = {

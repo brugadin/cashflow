@@ -175,17 +175,25 @@ ${JSON.stringify(financialContext, null, 2)}`;
             };
         }
         
-        // Double-check: if the answer itself is a JSON string, parse it
-        if (typeof parsedResponse.answer === 'string') {
+        // Recursively extract answer if it's nested JSON
+        let finalAnswer = parsedResponse.answer;
+        let maxDepth = 3; // Prevent infinite loops
+        while (typeof finalAnswer === 'string' && maxDepth > 0) {
             try {
-                const innerJson = JSON.parse(parsedResponse.answer);
-                if (innerJson.answer && typeof innerJson.answer === 'string') {
-                    parsedResponse.answer = innerJson.answer;
+                const nestedJson = JSON.parse(finalAnswer);
+                if (nestedJson.answer && typeof nestedJson.answer === 'string') {
+                    finalAnswer = nestedJson.answer;
+                    maxDepth--;
+                } else {
+                    break; // Not a nested answer structure
                 }
             } catch (e) {
-                // Not nested JSON, use as-is
+                break; // Not JSON, use current value
             }
         }
+        
+        parsedResponse.answer = finalAnswer;
+        
     } catch (parseError) {
         console.error('Failed to parse OpenAI JSON response:', parseError);
         // If JSON parsing fails, create a structured response
@@ -196,8 +204,9 @@ ${JSON.stringify(financialContext, null, 2)}`;
         };
     }
 
+    // Ensure answer is always a string, never a JSON object
     const finalResponse = {
-        answer: parsedResponse.answer,
+        answer: typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer),
         confidence: parsedResponse.confidence || 'medium',
         sources: parsedResponse.sources || ['AI Analysis']
     };
@@ -250,14 +259,18 @@ export async function handleChatRequest(
             };
         } catch (openaiError) {
             context.logError('OpenAI API error:', openaiError);
+            // Return a proper ChatResponse structure, not an error object
+            const errorResponse = {
+                answer: 'I apologize, but I\'m currently unable to process your question due to a service issue. Please try again in a moment.',
+                confidence: 'low' as const,
+                sources: ['System Error']
+            };
             return {
-                status: 503,
-                body: { 
-                    error: 'OpenAI service unavailable',
-                    answer: 'I apologize, but I\'m currently unable to process your question due to a service issue. Please try again in a moment.',
-                    confidence: 'low',
-                    sources: ['System Error']
-                }
+                status: 200, // Return 200 so the frontend handles it as a normal chat response
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: errorResponse
             };
         }
         
