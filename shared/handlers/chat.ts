@@ -39,6 +39,80 @@ interface ChatResponse {
     sources?: string[];
 }
 
+// Robust sanitizer to eliminate recurring embedded JSON / code fences inside the answer string
+function cleanAnswer(raw: string): string {
+    if (!raw) return '';
+    let txt = raw.trim();
+    // Remove surrounding markdown code fences ```json / ```
+    if (txt.startsWith('```')) {
+        txt = txt.replace(/^```(?:json|JSON)?[\s\r\n]*/,'');
+        // remove closing fence at end
+        txt = txt.replace(/```\s*$/,'');
+    }
+    // Strip stray wrapping parentheses sometimes appearing after ```json(
+    if (txt.startsWith('(') && txt.includes('"answer"')) {
+        txt = txt.slice(1).trim();
+    }
+    // If it's an entire JSON object try parse & extract answer recursively
+    const tryParse = (s: string): any | undefined => { try { return JSON.parse(s); } catch { return undefined; } };
+    const extractFromObject = (obj: any, depth = 0): string | undefined => {
+        if (!obj || depth > 4) return undefined;
+        if (typeof obj === 'string') return obj;
+        if (typeof obj === 'object') {
+            if (typeof obj.answer === 'string') return obj.answer;
+            // Sometimes answer itself nested object -> dive
+            if (obj.answer) return extractFromObject(obj.answer, depth+1);
+        }
+        return undefined;
+    };
+    // Direct JSON parse
+    let parsed = tryParse(txt);
+    if (!parsed && txt.includes('"answer"')) {
+        // Attempt to reconstruct malformed JSON missing braces
+        // If it starts with '"answer"' add braces
+        if (txt.startsWith('"answer"')) {
+            parsed = tryParse('{'+txt+'}');
+        }
+        // If it lacks starting brace but contains answer key
+        if (!parsed && !txt.startsWith('{')) {
+            const braceGuess = '{'+txt.replace(/[,\s]*$/,'')+'}';
+            parsed = tryParse(braceGuess);
+        }
+        // If still not parsed, attempt to isolate the answer value via regex
+        if (!parsed) {
+            const m = txt.match(/"answer"\s*:\s*"([\s\S]*?)"\s*(?:,\s*"confidence"|$)/);
+            if (m) {
+                let val = m[1];
+                // Unescape typical JSON escapes
+                val = val.replace(/\\n/g,'\n').replace(/\\t/g,'\t').replace(/\\"/g,'"');
+                return val.trim();
+            }
+        }
+    }
+    const extracted = extractFromObject(parsed);
+    if (extracted) return cleanAnswer(extracted); // recurse to clean nested formatting
+    // If txt itself still looks like JSON snippet containing answer key, strip key names
+    if (txt.includes('"answer"')) {
+        // Remove the key structure keeping value heuristically
+        const inline = txt.replace(/^[{\s]*/,'').replace(/[}\s]*$/,'');
+        const afterKey = inline.split(/"answer"\s*:/i)[1];
+        if (afterKey) {
+            // Remove trailing fields
+            let val = afterKey.replace(/"confidence"[\s\S]*$/,'');
+            // Trim leading quotes / spaces / punctuation
+            val = val.replace(/^\s*[=,:]?\s*/,'').replace(/^"/,'');
+            // Truncate at last unmatched quote if needed
+            const confidenceIdx = val.search(/"\s*,?\s*$/);
+            if (confidenceIdx > 0) val = val.slice(0, confidenceIdx);
+            // Remove trailing quote and commas
+            val = val.replace(/",?\s*$/,'');
+            return val.trim();
+        }
+    }
+    // Finally, return stripped text without leftover leading/trailing braces if they don't balance
+    return txt.replace(/^\{+/, '').replace(/\}+$/, '').trim();
+}
+
 async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload, messages: ChatMessage[] = []): Promise<ChatResponse> {
     const apiKey = process.env.OPENAI_API_KEY || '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';
     const model = process.env.OPENAI_MODEL || 'gpt-4o';
@@ -206,7 +280,7 @@ ${JSON.stringify(financialContext, null, 2)}`;
 
     // Ensure answer is always a string, never a JSON object
     const finalResponse = {
-        answer: typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer),
+        answer: cleanAnswer(typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer)),
         confidence: parsedResponse.confidence || 'medium',
         sources: parsedResponse.sources || ['AI Analysis']
     };

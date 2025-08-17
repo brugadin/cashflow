@@ -40,6 +40,54 @@ interface ChatResponse {
     sources?: string[];
 }
 
+function cleanAnswer(raw: string): string {
+    if (!raw) return '';
+    let txt = raw.trim();
+    if (txt.startsWith('```')) {
+        txt = txt.replace(/^```(?:json|JSON)?[\s\r\n]*/,'');
+        txt = txt.replace(/```\s*$/,'');
+    }
+    if (txt.startsWith('(') && txt.includes('"answer"')) {
+        txt = txt.slice(1).trim();
+    }
+    const tryParse = (s: string): any | undefined => { try { return JSON.parse(s); } catch { return undefined; } };
+    const extractFromObject = (obj: any, depth = 0): string | undefined => {
+        if (!obj || depth > 4) return undefined;
+        if (typeof obj === 'string') return obj;
+        if (typeof obj === 'object') {
+            if (typeof obj.answer === 'string') return obj.answer;
+            if (obj.answer) return extractFromObject(obj.answer, depth+1);
+        }
+        return undefined;
+    };
+    let parsed = tryParse(txt);
+    if (!parsed && txt.includes('"answer"')) {
+        if (txt.startsWith('"answer"')) parsed = tryParse('{'+txt+'}');
+        if (!parsed && !txt.startsWith('{')) parsed = tryParse('{'+txt.replace(/[,\s]*$/,'')+'}');
+        if (!parsed) {
+            const m = txt.match(/"answer"\s*:\s*"([\s\S]*?)"\s*(?:,\s*"confidence"|$)/);
+            if (m) {
+                let val = m[1];
+                val = val.replace(/\\n/g,'\n').replace(/\\t/g,'\t').replace(/\\"/g,'"');
+                return val.trim();
+            }
+        }
+    }
+    const extracted = extractFromObject(parsed);
+    if (extracted) return cleanAnswer(extracted);
+    if (txt.includes('"answer"')) {
+        const inline = txt.replace(/^[{\s]*/,'').replace(/[}\s]*$/,'');
+        const afterKey = inline.split(/"answer"\s*:/i)[1];
+        if (afterKey) {
+            let val = afterKey.replace(/"confidence"[\s\S]*$/,'');
+            val = val.replace(/^\s*[=,:]?\s*/,'').replace(/^"/,'');
+            val = val.replace(/",?\s*$/,'');
+            return val.trim();
+        }
+    }
+    return txt.replace(/^\{+/, '').replace(/\}+$/, '').trim();
+}
+
 async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload, messages: ChatMessage[] = []): Promise<ChatResponse> {
     const apiKey = process.env.OPENAI_API_KEY || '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';
     const model = process.env.OPENAI_MODEL || 'gpt-4o';
@@ -207,7 +255,7 @@ ${JSON.stringify(financialContext, null, 2)}`;
 
     // Ensure answer is always a string, never a JSON object
     const finalResponse = {
-        answer: typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer),
+        answer: cleanAnswer(typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer)),
         confidence: parsedResponse.confidence || 'medium',
         sources: parsedResponse.sources || ['AI Analysis']
     };
