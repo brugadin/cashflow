@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url'
 import { 
   ApiContext,
   ApiRequest,
+  handleChatRequest,
   handleConfigRequest,
   handleHealthRequest,
   handleInvitationRequest,
@@ -51,6 +52,10 @@ const DEFAULT_ENV = {
   
   // Backend Application Insights
   APPLICATIONINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb',
+  
+  // OpenAI Configuration
+  OPENAI_API_KEY: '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',
+  OPENAI_MODEL: 'gpt-5',
   
   // Server Configuration
   PORT: '8787'
@@ -367,6 +372,19 @@ app.get('/api/invites/:action', async (req, res) => {
     sendResponse(res, response)
   } catch (error) {
     console.error('Invites action endpoint error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Chat endpoint
+app.post('/api/chat', async (req, res) => {
+  try {
+    const apiReq = convertRequest(req)
+    const context = createContext('/api/chat')
+    const response = await handleChatRequest(db, apiReq, context)
+    sendResponse(res, response)
+  } catch (error) {
+    console.error('Chat endpoint error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

@@ -47,6 +47,7 @@ A trip-aware personal cashflow planner with AI-driven optimization suggestions.
 - 📊 **Financial Modeling**: Account balances, recurring items, one-time transactions
 - 📈 **Simulation Engine**: Visualize cash flows with interactive charts (Recharts)
 - 🎯 **Goals System**: Custom savings goals with dynamic account integration across all dropdowns
+- 🤖 **AI Chat**: Natural language query interface powered by OpenAI for financial insights
 - 🤖 **AI Suggestions**: OpenAI-powered recommendations for financial optimization
 - 🔒 **Secure Access**: Azure AD authentication with administrator role requirement
 - 📱 **Responsive Design**: Mobile-friendly interface with Tailwind CSS
@@ -55,6 +56,61 @@ A trip-aware personal cashflow planner with AI-driven optimization suggestions.
 - 💰 **Budget Tracking**: Monthly budget categories with overspend alerts and progress indicators
 - 🎯 **Conscious Spending**: Classification system for Fixed/Investments/Savings/Wants
 - 📊 **Dynamic Account Management**: Seamless integration of custom goal accounts throughout UI
+
+## AI Chat Integration
+
+The application features an intelligent chat interface powered by OpenAI that allows users to query their financial data using natural language.
+
+### Chat Capabilities
+
+**Current Balance Queries**:
+- "What's my current balance?"
+- "Show me all account balances"
+- "How much money do I have in my Personal account?"
+
+**Transaction History**:
+- "What transactions did I make this month?"
+- "Show me my recent expenses"
+- "What did I spend on groceries?"
+
+**Goal Progress**:
+- "How are my savings goals progressing?"
+- "Am I on track with my emergency fund?"
+- "Show me my goal status"
+
+**Spending Analysis**:
+- "Analyze my spending patterns"
+- "What category do I spend the most on?"
+- "Should I be worried about my expenses?"
+
+**Income Tracking**:
+- "How much did I earn this month?"
+- "Show me my income sources"
+
+**Complex Financial Insights**:
+- "How can I improve my savings rate?"
+- "What's my biggest expense this month?"
+- "When will I reach my savings goals?"
+
+### Technical Implementation
+
+- **OpenAI Integration**: Uses GPT-4o for intelligent question analysis and response generation
+- **Conversation Memory**: Maintains chat history for contextual responses
+- **Rich Financial Context**: AI receives complete account balances, transaction history, and goal data
+- **Structured Responses**: JSON format with confidence scoring and source attribution
+- **Graceful Fallbacks**: Rule-based responses when OpenAI API is unavailable
+- **Real-time Data**: Chat queries use live projection data including current balances and recent transactions
+
+### Configuration
+
+The chat feature requires OpenAI API configuration:
+
+```env
+OPENAI_API_KEY=sk-...     # Required for AI chat functionality
+OPENAI_MODEL=gpt-4o       # Recommended model for best results
+```
+
+Without these environment variables, the chat will fall back to rule-based responses for basic queries.
 
 ## Configure environment
 
@@ -71,11 +127,16 @@ npm run dev
 ```
 
 ### Environment Variables
-Create `.env` file for AI features:
+Create `.env` file for AI features (OpenAI Chat Integration and Suggestions):
 
 ```env
-OPENAI_API_KEY=sk-...   # Required for AI suggestions; fallback to heuristics without
-OPENAI_MODEL=gpt-4o-mini
+OPENAI_API_KEY=sk-...   # Required for AI chat and suggestions; fallback to heuristics without
+OPENAI_MODEL=gpt-4o     # OpenAI model (gpt-4o recommended)
+```
+
+For production Application Insights monitoring:
+```env
+APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=...;IngestionEndpoint=...;LiveEndpoint=...;ApplicationId=...
 ```
 
 **Note**: Local API development requires Azure Functions Core Tools or deployment to Azure.
@@ -88,6 +149,7 @@ OPENAI_MODEL=gpt-4o-mini
 - `PUT /api/config/{key}` - Update configuration values
 
 ### Protected Endpoints (Azure AD Authentication Required)
+- `POST /api/chat` - AI-powered financial chat interface with OpenAI integration
 - `POST /api/optimizer/simulate` - Run financial simulations
 - `POST /api/optimizer/suggest` - Generate AI optimization suggestions  
 - `POST /api/optimizer/recurring-adjustments` - Get recurring payment recommendations

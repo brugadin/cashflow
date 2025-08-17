@@ -1,0 +1,21 @@
+{
+  "question": "What's the balance of my Personal account?",
+  "history": [],
+  "context": {
+    "accounts": [
+      {
+        "name": "Personal",
+        "balance": -971.37,
+        "currency": "EUR"
+      },
+      {
+        "name": "Savings", 
+        "balance": 5000.00,
+        "currency": "EUR"
+      }
+    ],
+    "totalBalance": 4028.63,
+    "goals": [],
+    "transactions": []
+  }
+}

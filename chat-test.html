@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>OpenAI Chat Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .message { margin: 10px 0; padding: 10px; border-radius: 5px; }
+        .user { background: #e3f2fd; }
+        .bot { background: #f5f5f5; }
+        .error { background: #ffebee; color: #c62828; }
+        .loading { color: #666; font-style: italic; }
+        .confidence { font-size: 0.9em; color: #666; }
+    </style>
+</head>
+<body>
+    <h1>OpenAI Chat Integration Test</h1>
+    <div id="messages"></div>
+    <div>
+        <input type="text" id="messageInput" placeholder="Ask about your finances..." style="width: 70%; padding: 10px;" />
+        <button onclick="sendMessage()" style="padding: 10px;">Send</button>
+    </div>
+
+    <script>
+        const messagesDiv = document.getElementById('messages');
+        const messageInput = document.getElementById('messageInput');
+
+        async function sendMessage() {
+            const question = messageInput.value.trim();
+            if (!question) return;
+
+            addMessage('user', question);
+            messageInput.value = '';
+
+            // Show loading
+            const loadingId = addMessage('bot', 'Thinking...', true);
+
+            const testPayload = {
+                question: question,
+                messages: [],
+                dateRange: {
+                    start: "2025-08-17",
+                    end: "2025-11-17"
+                },
+                accounts: [
+                    {
+                        accountName: "Personal",
+                        startingBalance: 1500.00,
+                        projectedBalances: [
+                            {
+                                day: "2025-08-17",
+                                balance: 1500.00,
+                                idealBalance: 1500.00,
+                                transactions: [
+                                    {
+                                        amount: -45.50,
+                                        description: "Groceries - Tesco"
+                                    },
+                                    {
+                                        amount: 2500.00,
+                                        description: "Salary deposit"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        accountName: "Shared",
+                        startingBalance: 800.00,
+                        projectedBalances: [
+                            {
+                                day: "2025-08-17",
+                                balance: 800.00,
+                                idealBalance: 800.00,
+                                transactions: [
+                                    {
+                                        amount: -120.00,
+                                        description: "Utilities bill"
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ],
+                goals: [
+                    {
+                        goalName: "Emergency Fund",
+                        goalAmount: 5000.00,
+                        goalSavedAmount: 2800.00
+                    }
+                ]
+            };
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(testPayload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+
+                // Remove loading message
+                document.getElementById(loadingId).remove();
+
+                // Add bot response
+                const confidence = data.confidence || 'medium';
+                const sources = data.sources ? ` (Sources: ${data.sources.join(', ')})` : '';
+                const confidenceText = `<div class="confidence">Confidence: ${confidence}${sources}</div>`;
+                
+                addMessage('bot', data.answer + confidenceText);
+
+            } catch (error) {
+                // Remove loading message
+                document.getElementById(loadingId).remove();
+                
+                addMessage('error', `Error: ${error.message}`);
+                console.error('Chat API error:', error);
+            }
+        }
+
+        function addMessage(type, content, isLoading = false) {
+            const messageDiv = document.createElement('div');
+            const id = 'msg_' + Date.now();
+            messageDiv.id = id;
+            messageDiv.className = `message ${type} ${isLoading ? 'loading' : ''}`;
+            messageDiv.innerHTML = content.replace(/\n/g, '<br>');
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            return id;
+        }
+
+        // Enter key to send
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Add initial test message
+        addMessage('bot', 'OpenAI Chat Test Ready! Try asking: "What\'s my current balance?" or "Show me my recent transactions"');
+    </script>
+</body>
+</html>

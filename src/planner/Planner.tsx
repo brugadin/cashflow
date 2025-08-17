@@ -31,6 +31,7 @@ import {
 } from '@/planner/model'
 import { simulate, computeProfitSeries } from '@/planner/sim'
 import { sendTelemetry } from '@/planner/telemetry'
+import ChatComponent from '@/components/chat/ChatComponent'
 
 // The user's provided Planner code with minimal adjustments to imports and icons.
 // Note: Lucide icons Settings, Plus, Trash2 aren't used here to keep footprint small; swap or add as needed.
@@ -334,11 +335,11 @@ export default function Planner(){
   const [showAddPlannedInline, setShowAddPlannedInline] = useState(false)
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
-  // Reordered main tabs: Budgets → Goals → Planned → Editor (per request)
-  const [mainTab, setMainTab] = useState<'planned'|'budgets'|'goals'|'editor'>(()=>{
+  // Reordered main tabs: Budgets → Goals → Planned → Chat → Editor (per request)
+  const [mainTab, setMainTab] = useState<'planned'|'budgets'|'goals'|'chat'|'editor'>(()=>{
     const t = sessionStorage.getItem('planner.initialTab') as any
     // Default now Budgets if no stored preference
-    return t==='editor' ? 'editor' : t==='planned' ? 'planned' : t==='goals' ? 'goals' : 'budgets'
+    return t==='editor' ? 'editor' : t==='planned' ? 'planned' : t==='goals' ? 'goals' : t==='chat' ? 'chat' : 'budgets'
   })
   const [budgetMonth, setBudgetMonth] = useState<string>(()=>{
     const d = new Date(); return d.toISOString().slice(0,7)
@@ -999,9 +1000,9 @@ export default function Planner(){
           <CardContent className="p-4 space-y-3">
             {/* Main tabs */}
             <div className="flex items-center gap-1 overflow-x-auto pb-1">
-        {(['budgets','goals','planned','editor'] as const).map(t => (
+        {(['budgets','goals','planned','chat','editor'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
-          {t==='budgets'?'Budgets':t==='goals'?'Goals':t==='planned'?'Planned':'Editor'}
+          {t==='budgets'?'Budgets':t==='goals'?'Goals':t==='planned'?'Planned':t==='chat'?'Chat':'Editor'}
                 </Button>
               ))}
             </div>
@@ -1172,6 +1173,22 @@ export default function Planner(){
                     dynamicAccounts={dynamicAccounts}
                   />
                 )}
+              </div>
+            )}
+
+            {/* CHAT TAB */}
+            {mainTab==='chat' && (
+              <div className="space-y-4">
+                <div className="flex items-baseline gap-4 flex-wrap">
+                  <h3 className="font-semibold text-base">Financial Chat</h3>
+                  <div className="text-[11px] text-gray-500 tracking-wide uppercase">Ask questions about your finances</div>
+                </div>
+                <ChatComponent 
+                  projectionData={projection}
+                  dateRange={{ from: start, to: end }}
+                  accounts={safeAccounts}
+                  goals={goals || []}
+                />
               </div>
             )}
 

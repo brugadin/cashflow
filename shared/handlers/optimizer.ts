@@ -199,7 +199,7 @@ Output strictly as JSON with key "suggestions": an array of { type, title, detai
 
   try {
     const resp = await client.chat.completions.create({
-      model: process.env.OPENAI_MODEL || 'gpt-4o',
+      model: process.env.OPENAI_MODEL || 'gpt-5',
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user },
@@ -262,7 +262,7 @@ async function suggestRecurringAdjustments(input: {
   riskSummary?: { minPersonal: number; overdraftLimit: number; guardrailFloor: number }
 }): Promise<{ proposals: RecurringAdjustment[]; summary: string }> {
   const apiKey = process.env.OPENAI_API_KEY || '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'
-  const model = process.env.OPENAI_MODEL_RECURRING || process.env.OPENAI_MODEL || 'gpt-4o'
+  const model = process.env.OPENAI_MODEL_RECURRING || process.env.OPENAI_MODEL || 'gpt-5'
   const fallback: { proposals: RecurringAdjustment[]; summary: string } = {
     summary: 'Heuristic: reduce discretionary (Wants) by 10% and shift ETF to day 29 if below guardrail near EOM.',
     proposals: (input.planned || []).slice(0, 50).map((p: any) => {
@@ -333,7 +333,7 @@ async function suggestSafetyPlan(input: {
   priorities: Record<string, boolean>
 }): Promise<{ summary: string; rationale: string; actions: SafetyPlanAction[] }> {
   const apiKey = process.env.OPENAI_API_KEY || ''
-  const model = process.env.OPENAI_MODEL_SAFETY || process.env.OPENAI_MODEL || 'gpt-4o'
+  const model = process.env.OPENAI_MODEL_SAFETY || process.env.OPENAI_MODEL || 'gpt-5'
   const fallback = () => {
     // Simple heuristic fallback if no key: recommend stagger on and a small buffer
     const minPersonal = Math.min(...(input.days || []).map(d => d.personal ?? 0))

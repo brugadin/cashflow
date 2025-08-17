@@ -39,7 +39,7 @@ This doc is the first read for any autonomous/code agent picking up this project
 Required for AI features:
 ```
 OPENAI_API_KEY=sk-...   # For LLM suggestions; fallback to heuristics without
-OPENAI_MODEL=gpt-4o-mini
+OPENAI_MODEL=gpt-5-mini
 ```
 
 Required for Application Insights monitoring (production):
@@ -770,3 +770,50 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
   - Preserved all existing conscious spending categories and logic paths
 - **Verification**: All test scenarios now show correct amounts - €300 planned amount displayed unless actual overspend exists
 - **Impact**: Conscious spending pie chart accurately reflects true planned amounts, eliminating user confusion from inflated totals
+
+### v0.49 - Financial Chat Feature with OpenAI Integration (2025-08-17)
+- **INTELLIGENT FINANCIAL Q&A WITH OPENAI**: Added comprehensive chat interface for querying financial projections, account balances, transactions, and goals using OpenAI GPT-4o for natural language understanding
+- **IMPLEMENTATION**: 
+  1. **OpenAI Integration**: Full integration with OpenAI API using GPT-4o model for intelligent financial question analysis and response generation
+  2. **Conversation Memory**: Chat maintains conversation history and context across multiple messages for natural, contextual responses
+  3. **Rich Financial Context**: AI receives complete financial data including account balances, transaction history, goal progress, and spending patterns
+  4. **JSON Response Format**: Structured AI responses with confidence scoring and source attribution for transparency
+  5. Created `/api/chat` endpoint with natural language processing to analyze questions about current balances, transaction history, goal progress, spending patterns, and income tracking
+  6. Added new "Chat" main tab in Planner interface positioned between Planned and Editor tabs for seamless user experience
+  7. Implemented `ChatComponent` with real-time messaging, confidence scoring, source attribution, and quick-start questions
+  8. Enhanced data pipeline to transform projection data into chat-compatible format including account balances, transaction details, and goal progress
+- **OPENAI CONFIGURATION**:
+  - **Environment Variables**: `OPENAI_API_KEY` and `OPENAI_MODEL` (defaults to gpt-4o)
+  - **Model Used**: GPT-4o (latest recommended model as of August 2025) for optimal financial analysis
+  - **Fallback Support**: Graceful fallback to rule-based analysis if OpenAI API is unavailable
+  - **Context Aware**: System prompt includes complete financial context with account balances, transactions, and goals
+  - **Conversation Limits**: Last 6 messages maintained for context while avoiding token limits
+- **SUPPORTED QUERIES WITH AI**:
+  - Current balance questions: "What's my current balance?" / "Balance now"
+  - Transaction history: "Show me my recent transactions" / "What transactions did I make this month?"
+  - Goal progress: "How are my goals progressing?" / "Show me my savings goals"
+  - Spending analysis: "What did I spend this month?" / "Analyze my expenses"
+  - Income tracking: "Show me my income sources" / "How much did I earn?"
+  - Account-specific: "Show me my Personal account" / "What's in my Shared account?"
+  - Complex analysis: "Should I be worried about my spending?" / "How can I improve my savings?"
+- **TECHNICAL ARCHITECTURE**:
+  - **OpenAI Client**: Direct integration with OpenAI API v5.12.2
+  - **Azure Functions Integration**: Environment variables configured for both local and production deployment
+  - **Shared Business Logic**: OpenAI integration works in both local development server and Azure Functions
+  - **Error Handling**: Comprehensive error handling with graceful fallbacks to rule-based responses
+  - **Response Format**: Structured JSON responses with answer, confidence level, and source attribution
+  - **Context Management**: Optimized context size to stay within OpenAI token limits while providing rich financial data
+- **FILES ADDED/MODIFIED**:
+  - `api/chat/index.ts` - Azure Functions endpoint for chat processing
+  - `api/chat/function.json` - Azure Functions v3 binding configuration
+  - `api/local.settings.json` - Added OpenAI environment variables for Azure Functions
+  - `src/components/chat/ChatComponent.tsx` - Enhanced React chat interface with conversation history
+  - `shared/handlers/chat.ts` - OpenAI integration with financial context and conversation memory
+  - `shared/package.json` - Added OpenAI dependency
+  - `local-server/index.ts` - Added OpenAI environment variables for local development
+- **PRODUCTION DEPLOYMENT**: 
+  - **Environment Variables**: `OPENAI_API_KEY` and `OPENAI_MODEL` must be configured in Azure Static Web Apps settings
+  - **Proper Routing**: Configured in `staticwebapp.config.json` for anonymous access
+  - **Full Pipeline Support**: Integrated with existing CI/CD process with health verification
+  - **Comprehensive Error Handling**: Graceful fallbacks and user-friendly error messages
+  - **Performance Optimized**: Context management to balance rich data with API efficiency
