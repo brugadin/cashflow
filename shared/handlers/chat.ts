@@ -113,6 +113,32 @@ function cleanAnswer(raw: string): string {
     return txt.replace(/^\{+/, '').replace(/\}+$/, '').trim();
 }
 
+// Remove markdown formatting/backticks/bullets so frontend gets plain text only
+function stripMarkdown(text: string): string {
+    if (!text) return '';
+    let t = text;
+    // remove code fences
+    t = t.replace(/```[\s\S]*?```/g, m => m.replace(/```[a-zA-Z]*\n?/,'').replace(/```$/,''));
+    // inline code backticks
+    t = t.replace(/`([^`]+)`/g, '$1');
+    // bold / italic
+    t = t.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/__([^_]+)__/g,'$1').replace(/_([^_]+)_/g,'$1');
+    // headings
+    t = t.replace(/^#{1,6}\s+/gm, '');
+    // lists / blockquotes / horizontal rules
+    t = t.replace(/^\s*[-*+]\s+/gm, '').replace(/^>\s?/gm,'');
+    t = t.replace(/^\s*\d+\.\s+/gm,'');
+    // links [text](url) -> text
+    t = t.replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1');
+    // images ![alt](url) -> alt
+    t = t.replace(/!\[([^\]]*)\]\([^\)]+\)/g, '$1');
+    // tables: remove pipes
+    t = t.replace(/\|/g,' ');
+    // excess whitespace
+    t = t.replace(/\s+$/gm,'').replace(/\n{3,}/g,'\n\n');
+    return t.trim();
+}
+
 async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload, messages: ChatMessage[] = []): Promise<ChatResponse> {
     const apiKey = process.env.OPENAI_API_KEY || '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';
     const model = process.env.OPENAI_MODEL || 'gpt-4o';
@@ -166,7 +192,7 @@ async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload,
         }, 0)
     };
 
-    const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data. 
+        const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data.
 
 IMPORTANT: Today's date is ${today}. Use this as the current date for all analysis and responses.
 
@@ -176,32 +202,33 @@ You have access to the user's financial data including:
 - Savings goals
 - Date ranges for analysis
 
-Provide helpful, accurate responses about their financial situation. Use actual numbers from their data when relevant. Be conversational but professional.
+Provide helpful, accurate responses about their financial situation. Use actual numbers from their data when relevant. Be concise, direct, and professional.
 
-For currency amounts, use EUR formatting like €1,234.56.
+Currency format: use EUR like €1,234.56.
 
-When analyzing spending or income, categorize transactions meaningfully and provide insights.
+You can answer ANY question about their finances including balances, transactions, goals, spending patterns, income, date queries, and suggestions.
 
-You can answer ANY question about their finances including:
-- Current balances and account information
-- Transaction history and analysis
-- Goal progress and recommendations
-- Spending patterns and insights
-- Income analysis
-- Date and time queries
-- Financial advice and suggestions
-
-CRITICAL: You must respond with ONLY valid JSON in this exact format. The "answer" field should contain your complete response as plain text or markdown - do NOT include JSON formatting in your answer:
+STRICT OUTPUT CONTRACT:
+Return ONLY valid JSON matching EXACTLY this shape:
 {
-  "answer": "Your detailed response here with specific financial information using markdown formatting if helpful",
-  "confidence": "high|medium|low", 
-  "sources": ["Source 1", "Source 2"]
+    "answer": "plain text response with no markdown",
+    "confidence": "high|medium|low",
+    "sources": ["Source 1", "Source 2"]
 }
 
-Do NOT wrap your answer in additional JSON or code blocks. Write your response naturally with markdown formatting when it would be helpful (tables, lists, emphasis, etc.).
+Rules for the answer field:
+- Plain text only. NO markdown, NO lists, NO tables, NO code fences, NO backticks.
+- NO additional JSON, objects, or braces inside the answer.
+- NO repeated wrapping of the same JSON.
+- Provide a single coherent paragraph unless brevity allows one sentence.
 
-Current financial context:
-${JSON.stringify(financialContext, null, 2)}`;
+If user asks for a list/table, summarize in plain sentences separated by semicolons.
+
+If unsure, state uncertainty briefly.
+
+Current financial context (do not copy verbatim; extract only needed numbers):
+${JSON.stringify(financialContext, null, 2)}
+`;
 
     // Build conversation history
     const conversationHistory: OpenAI.Chat.ChatCompletionMessageParam[] = [
@@ -280,7 +307,7 @@ ${JSON.stringify(financialContext, null, 2)}`;
 
     // Ensure answer is always a string, never a JSON object
     const finalResponse = {
-        answer: cleanAnswer(typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer)),
+        answer: stripMarkdown(cleanAnswer(typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer))),
         confidence: parsedResponse.confidence || 'medium',
         sources: parsedResponse.sources || ['AI Analysis']
     };

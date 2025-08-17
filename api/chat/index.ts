@@ -88,6 +88,22 @@ function cleanAnswer(raw: string): string {
     return txt.replace(/^\{+/, '').replace(/\}+$/, '').trim();
 }
 
+function stripMarkdown(text: string): string {
+    if (!text) return '';
+    let t = text;
+    t = t.replace(/```[\s\S]*?```/g, m => m.replace(/```[a-zA-Z]*\n?/,'').replace(/```$/,''));
+    t = t.replace(/`([^`]+)`/g, '$1');
+    t = t.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/__([^_]+)__/g,'$1').replace(/_([^_]+)_/g,'$1');
+    t = t.replace(/^#{1,6}\s+/gm, '');
+    t = t.replace(/^\s*[-*+]\s+/gm, '').replace(/^>\s?/gm,'');
+    t = t.replace(/^\s*\d+\.\s+/gm,'');
+    t = t.replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1');
+    t = t.replace(/!\[([^\]]*)\]\([^\)]+\)/g, '$1');
+    t = t.replace(/\|/g,' ');
+    t = t.replace(/\s+$/gm,'').replace(/\n{3,}/g,'\n\n');
+    return t.trim();
+}
+
 async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload, messages: ChatMessage[] = []): Promise<ChatResponse> {
     const apiKey = process.env.OPENAI_API_KEY || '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';
     const model = process.env.OPENAI_MODEL || 'gpt-4o';
@@ -141,42 +157,34 @@ async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload,
         }, 0)
     };
 
-    const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data. 
+        const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data.
 
 IMPORTANT: Today's date is ${today}. Use this as the current date for all analysis and responses.
 
-You have access to the user's financial data including:
-- Account balances and projections
-- Recent transactions
-- Savings goals
-- Date ranges for analysis
+You have access to the user's financial data including accounts, recent transactions, savings goals, projections, and date ranges.
 
-Provide helpful, accurate responses about their financial situation. Use actual numbers from their data when relevant. Be conversational but professional.
+Provide accurate, concise, professional responses using actual numbers from the data.
 
-For currency amounts, use EUR formatting like €1,234.56.
+Use EUR format like €1,234.56.
 
-When analyzing spending or income, categorize transactions meaningfully and provide insights.
-
-You can answer ANY question about their finances including:
-- Current balances and account information
-- Transaction history and analysis
-- Goal progress and recommendations
-- Spending patterns and insights
-- Income analysis
-- Date and time queries
-- Financial advice and suggestions
-
-CRITICAL: You must respond with ONLY valid JSON in this exact format. The "answer" field should contain your complete response as plain text or markdown - do NOT include JSON formatting in your answer:
+OUTPUT FORMAT (STRICT): Return ONLY valid JSON:
 {
-  "answer": "Your detailed response here with specific financial information using markdown formatting if helpful",
-  "confidence": "high|medium|low", 
-  "sources": ["Source 1", "Source 2"]
+    "answer": "plain text only with no markdown",
+    "confidence": "high|medium|low",
+    "sources": ["Source 1", "Source 2"]
 }
 
-Do NOT wrap your answer in additional JSON or code blocks. Write your response naturally with markdown formatting when it would be helpful (tables, lists, emphasis, etc.).
+Answer field rules:
+- Plain text only (NO markdown, NO bullet points, NO tables, NO code fences, NO backticks).
+- No embedded JSON or braces inside the answer value.
+- Single paragraph unless naturally a single short sentence.
+- Separate list-like items with semicolons if needed.
 
-Current financial context:
-${JSON.stringify(financialContext, null, 2)}`;
+If uncertain, briefly acknowledge uncertainty.
+
+Current financial context (extract only needed facts, do not repeat verbatim):
+${JSON.stringify(financialContext, null, 2)}
+`;
 
     // Build conversation history
     const conversationHistory: OpenAI.Chat.ChatCompletionMessageParam[] = [
@@ -255,7 +263,7 @@ ${JSON.stringify(financialContext, null, 2)}`;
 
     // Ensure answer is always a string, never a JSON object
     const finalResponse = {
-        answer: cleanAnswer(typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer)),
+        answer: stripMarkdown(cleanAnswer(typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer))),
         confidence: parsedResponse.confidence || 'medium',
         sources: parsedResponse.sources || ['AI Analysis']
     };
