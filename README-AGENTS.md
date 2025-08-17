@@ -773,23 +773,25 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
 
 ### v0.49 - Financial Chat Feature with OpenAI Integration (2025-08-17)
 - **INTELLIGENT FINANCIAL Q&A WITH OPENAI**: Added comprehensive chat interface for querying financial projections, account balances, transactions, and goals using OpenAI GPT-4o for natural language understanding
+- **CRITICAL DATE DETECTION FIX**: Resolved critical issue where chat was using the last projection date (2025-09-07) instead of the actual current date (2025-08-17) for all financial analysis. **Root Cause**: System was finding "current" balance by taking the last entry in projectedBalances array instead of today's specific entry. **Solution**: Added explicit current date tracking using `new Date().toISOString().split('T')[0]` and find today's balance specifically with `account.projectedBalances.find(day => day.day === today)`. Updated system prompt to inform AI of actual current date. **Impact**: Chat now provides accurate real-time financial insights based on today's data instead of future projections.
 - **IMPLEMENTATION**: 
   1. **OpenAI Integration**: Full integration with OpenAI API using GPT-4o model for intelligent financial question analysis and response generation
   2. **Conversation Memory**: Chat maintains conversation history and context across multiple messages for natural, contextual responses
-  3. **Rich Financial Context**: AI receives complete financial data including account balances, transaction history, goal progress, and spending patterns
+  3. **Rich Financial Context**: AI receives complete financial data including account balances, transaction history, goal progress, and spending patterns with correct current date context
   4. **JSON Response Format**: Structured AI responses with confidence scoring and source attribution for transparency
   5. Created `/api/chat` endpoint with natural language processing to analyze questions about current balances, transaction history, goal progress, spending patterns, and income tracking
   6. Added new "Chat" main tab in Planner interface positioned between Planned and Editor tabs for seamless user experience
   7. Implemented `ChatComponent` with real-time messaging, confidence scoring, source attribution, and quick-start questions
-  8. Enhanced data pipeline to transform projection data into chat-compatible format including account balances, transaction details, and goal progress
+  8. Enhanced data pipeline to transform projection data into chat-compatible format including account balances, transaction details, and goal progress with accurate date handling
 - **OPENAI CONFIGURATION**:
   - **Environment Variables**: `OPENAI_API_KEY` and `OPENAI_MODEL` (defaults to gpt-4o)
   - **Model Used**: GPT-4o (latest recommended model as of August 2025) for optimal financial analysis
   - **Fallback Support**: Graceful fallback to rule-based analysis if OpenAI API is unavailable
-  - **Context Aware**: System prompt includes complete financial context with account balances, transactions, and goals
+  - **Context Aware**: System prompt includes complete financial context with account balances, transactions, and goals, with explicit current date specification
   - **Conversation Limits**: Last 6 messages maintained for context while avoiding token limits
 - **SUPPORTED QUERIES WITH AI**:
   - Current balance questions: "What's my current balance?" / "Balance now"
+  - Date/time questions: "What day is it today?" / "What's today's date?" (now returns correct 2025-08-17)
   - Transaction history: "Show me my recent transactions" / "What transactions did I make this month?"
   - Goal progress: "How are my goals progressing?" / "Show me my savings goals"
   - Spending analysis: "What did I spend this month?" / "Analyze my expenses"
@@ -803,12 +805,13 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
   - **Error Handling**: Comprehensive error handling with graceful fallbacks to rule-based responses
   - **Response Format**: Structured JSON responses with answer, confidence level, and source attribution
   - **Context Management**: Optimized context size to stay within OpenAI token limits while providing rich financial data
+  - **Current Date Handling**: Explicit current date tracking ensures AI uses real-time data, not future projections
 - **FILES ADDED/MODIFIED**:
   - `api/chat/index.ts` - Azure Functions endpoint for chat processing
   - `api/chat/function.json` - Azure Functions v3 binding configuration
   - `api/local.settings.json` - Added OpenAI environment variables for Azure Functions
   - `src/components/chat/ChatComponent.tsx` - Enhanced React chat interface with conversation history
-  - `shared/handlers/chat.ts` - OpenAI integration with financial context and conversation memory
+  - `shared/handlers/chat.ts` - OpenAI integration with financial context and conversation memory, plus critical date detection fix
   - `shared/package.json` - Added OpenAI dependency
   - `local-server/index.ts` - Added OpenAI environment variables for local development
 - **PRODUCTION DEPLOYMENT**: 
@@ -816,4 +819,4 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
   - **Proper Routing**: Configured in `staticwebapp.config.json` for anonymous access
   - **Full Pipeline Support**: Integrated with existing CI/CD process with health verification
   - **Comprehensive Error Handling**: Graceful fallbacks and user-friendly error messages
-  - **Performance Optimized**: Context management to balance rich data with API efficiency
+  - **Performance Optimized**: Context management to balance rich data with API efficiency, with accurate current date handling for real-time insights

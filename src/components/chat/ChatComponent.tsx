@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 interface ChatMessage {
     id: string;
@@ -79,16 +81,11 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
         // Get today's date for current balance lookup
         const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
         
-        console.log('Preparing chat payload for date:', today);
-        console.log('Projection data available:', projectionData);
-        
         // Transform projection data into the format expected by the chat API
         const accountsArray = Object.entries(accounts).map(([accountName, startingBalance]) => {
             // Find today's balance in projection data
             const todayData = projectionData.days?.find((day: any) => day.date === today);
             const currentBalance = todayData?.[accountName] ?? startingBalance;
-            
-            console.log(`Account ${accountName}: today's balance = ${currentBalance}, starting = ${startingBalance}`);
             
             // Get projection data for this account
             const projectedBalances = projectionData.days?.map((day: any) => ({
@@ -152,8 +149,6 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
             };
         });
 
-        console.log('Final accounts array for chat:', accountsArray);
-
         // Transform goals data
         const goalsArray = (goals || []).map((goal: any) => ({
             goalName: goal.name || 'Unnamed Goal',
@@ -213,10 +208,6 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
 
             const data: ChatResponse = await response.json();
             
-            console.log('Frontend received chat response:', data);
-            console.log('Response answer field:', data.answer);
-            console.log('Response type:', typeof data.answer);
-
             // Handle case where answer might be a JSON string instead of parsed object
             let finalAnswer = data.answer;
             if (typeof data.answer === 'string') {
@@ -224,11 +215,9 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
                     const parsedAnswer = JSON.parse(data.answer);
                     if (parsedAnswer.answer) {
                         finalAnswer = parsedAnswer.answer;
-                        console.log('Detected JSON string in answer field, extracted:', finalAnswer);
                     }
                 } catch (e) {
                     // Not JSON, use as-is
-                    console.log('Answer is a regular string, using as-is');
                 }
             }
 
@@ -240,8 +229,6 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
                 confidence: data.confidence,
                 sources: data.sources
             };
-
-            console.log('Bot message being added:', botMessage);
 
             setMessages(prev => [...prev, botMessage]);
         } catch (error) {
@@ -313,7 +300,20 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
                                 }`}
                             >
                                 <div className="whitespace-pre-wrap break-words leading-relaxed text-sm">
-                                    {message.content}
+                                    {message.type === 'bot' ? (
+                                        <div className="prose prose-sm max-w-none prose-gray 
+                                            prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0
+                                            prose-headings:my-1 prose-h1:text-base prose-h2:text-sm
+                                            prose-h3:text-sm prose-code:text-xs prose-pre:text-xs
+                                            prose-pre:bg-gray-200 prose-code:bg-gray-200 
+                                            prose-code:px-1 prose-code:py-0.5 prose-code:rounded">
+                                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                                {message.content}
+                                            </ReactMarkdown>
+                                        </div>
+                                    ) : (
+                                        message.content
+                                    )}
                                 </div>
                                 {message.type === 'bot' && message.confidence && (
                                     <div className="mt-2 text-[11px] opacity-90 flex flex-wrap items-center gap-2">

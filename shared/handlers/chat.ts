@@ -104,14 +104,6 @@ async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload,
             }, 0)
         };
 
-        // Debug logging
-        console.log('=== FINANCIAL CONTEXT DEBUG ===');
-        console.log('Current Date:', today);
-        console.log('Date Range:', financialContext.dateRange);
-        console.log('Current Balances:', JSON.stringify(financialContext.currentBalances, null, 2));
-        console.log('Total Balance:', financialContext.totalBalance);
-        console.log('================================');
-
         const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data. 
 
 IMPORTANT: Today's date is ${today}. Use this as the current date for all analysis and responses.
@@ -160,11 +152,8 @@ ${JSON.stringify(financialContext, null, 2)}`;
 
         const content = response.choices?.[0]?.message?.content;
         if (!content || content.trim().length === 0) {
-            console.warn('Empty or null response from OpenAI, using fallback');
             return analyzeQuestionFallback(question, payload);
         }
-
-        console.log('Raw OpenAI response:', content);
 
         let parsedResponse;
         try {
@@ -172,18 +161,14 @@ ${JSON.stringify(financialContext, null, 2)}`;
             let jsonContent = content.trim();
             if (jsonContent.startsWith('```json') && jsonContent.endsWith('```')) {
                 jsonContent = jsonContent.slice(7, -3).trim(); // Remove ```json and ```
-                console.log('Detected markdown-wrapped JSON, extracted:', jsonContent);
             } else if (jsonContent.startsWith('```') && jsonContent.endsWith('```')) {
                 jsonContent = jsonContent.slice(3, -3).trim(); // Remove generic ``` wrappers
-                console.log('Detected markdown-wrapped content, extracted:', jsonContent);
             }
             
             parsedResponse = JSON.parse(jsonContent);
-            console.log('Parsed OpenAI response:', parsedResponse);
             
             // Ensure we have the required fields
             if (!parsedResponse.answer) {
-                console.warn('OpenAI response missing answer field, using raw content');
                 parsedResponse = {
                     answer: jsonContent,
                     confidence: 'medium',
@@ -192,7 +177,6 @@ ${JSON.stringify(financialContext, null, 2)}`;
             }
         } catch (parseError) {
             console.error('Failed to parse OpenAI JSON response:', parseError);
-            console.log('Failed content was:', content);
             // If JSON parsing fails, create a structured response
             parsedResponse = {
                 answer: content,
@@ -207,7 +191,6 @@ ${JSON.stringify(financialContext, null, 2)}`;
             sources: parsedResponse.sources || ['AI Analysis']
         };
 
-        console.log('Final response being returned:', finalResponse);
         return finalResponse;
 
     } catch (error) {
