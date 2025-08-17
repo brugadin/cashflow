@@ -62,13 +62,19 @@ async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload,
         const client = new OpenAI({ apiKey });
 
         // Create financial context
+        const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
         const financialContext = {
+            currentDate: today,
             dateRange: payload.dateRange,
             currentBalances: payload.accounts.map(account => {
+                // Find today's balance or the most recent available balance
+                const todayBalance = account.projectedBalances.find(day => day.day === today);
                 const latest = account.projectedBalances[account.projectedBalances.length - 1];
+                const currentBalance = todayBalance?.balance || latest?.balance || account.startingBalance;
+                
                 return {
                     account: account.accountName,
-                    balance: latest?.balance || account.startingBalance
+                    balance: currentBalance
                 };
             }),
             recentTransactions: payload.accounts.flatMap(account => 
@@ -90,18 +96,25 @@ async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload,
                 progress: ((goal.goalSavedAmount / goal.goalAmount) * 100).toFixed(1) + '%'
             })),
             totalBalance: payload.accounts.reduce((sum, account) => {
+                // Find today's balance or the most recent available balance
+                const todayBalance = account.projectedBalances.find(day => day.day === today);
                 const latest = account.projectedBalances[account.projectedBalances.length - 1];
-                return sum + (latest?.balance || account.startingBalance);
+                const currentBalance = todayBalance?.balance || latest?.balance || account.startingBalance;
+                return sum + currentBalance;
             }, 0)
         };
 
         // Debug logging
         console.log('=== FINANCIAL CONTEXT DEBUG ===');
+        console.log('Current Date:', today);
+        console.log('Date Range:', financialContext.dateRange);
         console.log('Current Balances:', JSON.stringify(financialContext.currentBalances, null, 2));
         console.log('Total Balance:', financialContext.totalBalance);
         console.log('================================');
 
         const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data. 
+
+IMPORTANT: Today's date is ${today}. Use this as the current date for all analysis and responses.
 
 You have access to the user's financial data including:
 - Account balances and projections
@@ -206,12 +219,17 @@ ${JSON.stringify(financialContext, null, 2)}`;
 
 function analyzeQuestionFallback(question: string, payload: ChatPayload): ChatResponse {
     const lowerQuestion = question.toLowerCase();
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
     
     // Current balance questions
     if (lowerQuestion.includes('current balance') || lowerQuestion.includes('balance now')) {
         const latestBalances = payload.accounts.map(account => {
+            // Find today's balance or the most recent available balance
+            const todayBalance = account.projectedBalances.find(day => day.day === today);
             const latest = account.projectedBalances[account.projectedBalances.length - 1];
-            return `${account.accountName}: ${formatCurrency(latest?.balance || account.startingBalance)}`;
+            const currentBalance = todayBalance?.balance || latest?.balance || account.startingBalance;
+            
+            return `${account.accountName}: ${formatCurrency(currentBalance)}`;
         });
         
         return {
@@ -368,6 +386,15 @@ function analyzeQuestionFallback(question: string, payload: ChatPayload): ChatRe
             answer: `Your income analysis:\nTotal income: ${formatCurrency(totalIncome)}\n\nIncome sources:\n${topIncome}`,
             confidence: 'medium',
             sources: ['Income analysis']
+        };
+    }
+    
+    // Date/time questions
+    if (lowerQuestion.includes('today') || lowerQuestion.includes('date') || lowerQuestion.includes('day is it')) {
+        return {
+            answer: `Today's date is ${today}.`,
+            confidence: 'high',
+            sources: ['Current date']
         };
     }
     
