@@ -2,7 +2,7 @@ export * from './types'
 export * from './database'
 
 // Export all handlers
-export { handleChatRequest } from './handlers/chat-simple'
+export { handleChatRequest } from './handlers/chat'
 export { handleConfigRequest } from './handlers/config'
 export { handleHealthRequest } from './handlers/health' 
 export { handleInvitationRequest } from './handlers/invitations'
