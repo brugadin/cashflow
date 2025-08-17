@@ -22,3 +22,9 @@ body { margin: 0; }
 
 /* Using a material-esque standard curve */
 .animate-fade-out { animation: fadeOutSoft .55s cubic-bezier(.4,0,.2,1) forwards; }
+
+/* Force JSON code blocks inside AI messages to use dark text for readability */
+.chat-bot-message pre code.language-json,
+.chat-bot-message code.language-json { color: #111827 !important; } /* slate-900 */
+.chat-bot-message pre.language-json { color: #111827 !important; }
+.chat-bot-message pre { overflow-x: auto; }
