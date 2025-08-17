@@ -18,7 +18,7 @@ exports.handleUserDataRequest = exports.handleTelemetryRequest = exports.handleS
 __exportStar(require("./types"), exports);
 __exportStar(require("./database"), exports);
 // Export all handlers
-var chat_simple_1 = require("./handlers/chat-simple");
+var chat_simple_1 = require("./handlers/chat");
 Object.defineProperty(exports, "handleChatRequest", { enumerable: true, get: function () { return chat_simple_1.handleChatRequest; } });
 var config_1 = require("./handlers/config");
 Object.defineProperty(exports, "handleConfigRequest", { enumerable: true, get: function () { return config_1.handleConfigRequest; } });
