@@ -1,12 +1,12 @@
 import { ApiRequest, ApiResponse, ApiContext, IDatabase } from '../types'
 import OpenAI from 'openai'
 
-interface ChatMessage {
+export interface ChatMessage {
     role: 'user' | 'assistant';
     content: string;
 }
 
-interface ChatPayload {
+export interface ChatPayload {
     question: string;
     messages?: ChatMessage[];
     dateRange: {
@@ -33,7 +33,7 @@ interface ChatPayload {
     }>;
 }
 
-interface ChatResponse {
+export interface ChatResponse {
     answer: string;
     confidence: 'high' | 'medium' | 'low';
     sources?: string[];
@@ -139,7 +139,7 @@ function stripMarkdown(text: string): string {
     return t.trim();
 }
 
-async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload, messages: ChatMessage[] = []): Promise<ChatResponse> {
+export async function analyzeQuestionWithOpenAI(question: string, payload: ChatPayload, messages: ChatMessage[] = []): Promise<ChatResponse> {
     const apiKey = process.env.OPENAI_API_KEY || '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';
     const model = process.env.OPENAI_MODEL || 'gpt-4o';
     
