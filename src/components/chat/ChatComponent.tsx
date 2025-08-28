@@ -208,68 +208,13 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
 
             const data: ChatResponse = await response.json();
 
-            // Helper to strip code fences
-            const stripFences = (s: string) => {
-                let t = s.trim();
-                if (t.startsWith('```')) {
-                    t = t.replace(/^```(?:json|JSON)?\n?/, '').replace(/```$/,'').trim();
-                }
-                return t;
-            };
-
-            const tryParse = (s: string) => { try { return JSON.parse(s); } catch { return null; } };
-
-            let finalAnswer = data.answer;
-            let effectiveConfidence: ChatMessage['confidence'] = data.confidence;
-            let effectiveSources: string[] | undefined = data.sources;
-
-            // First pass: if answer is fenced JSON containing another full ChatResponse, extract it.
-            const attemptExtraction = (raw: string) => {
-                if (typeof raw !== 'string') return { text: String(raw) };
-                const unfenced = stripFences(raw);
-                const parsed = tryParse(unfenced);
-                if (parsed && typeof parsed === 'object') {
-                    if (typeof parsed.answer === 'string') {
-                        return { text: parsed.answer, confidence: parsed.confidence, sources: parsed.sources };
-                    }
-                }
-                return { text: raw };
-            };
-
-            // Loop a few times to unwrap nested JSON / fences
-            for (let i=0;i<3;i++) {
-                const { text, confidence, sources } = attemptExtraction(finalAnswer);
-                finalAnswer = text;
-                if (confidence && !effectiveConfidence) effectiveConfidence = confidence;
-                if (sources && (!effectiveSources || effectiveSources.length===0)) effectiveSources = sources;
-                // Stop if no more fences or JSON patterns
-                if (typeof finalAnswer !== 'string') break;
-                const trimmed = finalAnswer.trim();
-                if (!(trimmed.startsWith('{') || trimmed.startsWith('```'))) break;
-            }
-
-            // Defensive: remove residual markdown fences inside
-            finalAnswer = stripFences(finalAnswer);
-
-            // If finalAnswer still looks like inline JSON with answer key, try one last parse
-            if (/"answer"\s*:/.test(finalAnswer.trim()) && !/\n/.test(finalAnswer.split('\n')[0]) ) {
-                const maybe = tryParse(finalAnswer.trim());
-                if (maybe && typeof maybe.answer === 'string') {
-                    finalAnswer = maybe.answer;
-                    if (maybe.confidence && !effectiveConfidence) effectiveConfidence = maybe.confidence;
-                    if (maybe.sources && (!effectiveSources || effectiveSources.length===0)) effectiveSources = maybe.sources;
-                }
-            }
-
-            if (typeof finalAnswer !== 'string') finalAnswer = String(finalAnswer);
-
             const botMessage: ChatMessage = {
                 id: (Date.now() + 1).toString(),
                 type: 'bot',
-                content: finalAnswer.trim(),
+                content: data.answer,
                 timestamp: new Date(),
-                confidence: effectiveConfidence || data.confidence,
-                sources: effectiveSources || data.sources
+                confidence: data.confidence,
+                sources: data.sources
             };
 
             setMessages(prev => [...prev, botMessage]);

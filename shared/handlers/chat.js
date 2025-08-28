@@ -1,129 +1,11 @@
-"use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.analyzeQuestionWithOpenAI = analyzeQuestionWithOpenAI;
-exports.handleChatRequest = handleChatRequest;
-const openai_1 = __importDefault(require("openai"));
-// Robust sanitizer to eliminate recurring embedded JSON / code fences inside the answer string
-function cleanAnswer(raw) {
-    if (!raw)
-        return '';
-    let txt = raw.trim();
-    // Remove surrounding markdown code fences ```json / ```
-    if (txt.startsWith('```')) {
-        txt = txt.replace(/^```(?:json|JSON)?[\s\r\n]*/, '');
-        // remove closing fence at end
-        txt = txt.replace(/```\s*$/, '');
-    }
-    // Strip stray wrapping parentheses sometimes appearing after ```json(
-    if (txt.startsWith('(') && txt.includes('"answer"')) {
-        txt = txt.slice(1).trim();
-    }
-    // If it's an entire JSON object try parse & extract answer recursively
-    const tryParse = (s) => { try {
-        return JSON.parse(s);
-    }
-    catch {
-        return undefined;
-    } };
-    const extractFromObject = (obj, depth = 0) => {
-        if (!obj || depth > 4)
-            return undefined;
-        if (typeof obj === 'string')
-            return obj;
-        if (typeof obj === 'object') {
-            if (typeof obj.answer === 'string')
-                return obj.answer;
-            // Sometimes answer itself nested object -> dive
-            if (obj.answer)
-                return extractFromObject(obj.answer, depth + 1);
-        }
-        return undefined;
-    };
-    // Direct JSON parse
-    let parsed = tryParse(txt);
-    if (!parsed && txt.includes('"answer"')) {
-        // Attempt to reconstruct malformed JSON missing braces
-        // If it starts with '"answer"' add braces
-        if (txt.startsWith('"answer"')) {
-            parsed = tryParse('{' + txt + '}');
-        }
-        // If it lacks starting brace but contains answer key
-        if (!parsed && !txt.startsWith('{')) {
-            const braceGuess = '{' + txt.replace(/[,\s]*$/, '') + '}';
-            parsed = tryParse(braceGuess);
-        }
-        // If still not parsed, attempt to isolate the answer value via regex
-        if (!parsed) {
-            const m = txt.match(/"answer"\s*:\s*"([\s\S]*?)"\s*(?:,\s*"confidence"|$)/);
-            if (m) {
-                let val = m[1];
-                // Unescape typical JSON escapes
-                val = val.replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\"/g, '"');
-                return val.trim();
-            }
-        }
-    }
-    const extracted = extractFromObject(parsed);
-    if (extracted)
-        return cleanAnswer(extracted); // recurse to clean nested formatting
-    // If txt itself still looks like JSON snippet containing answer key, strip key names
-    if (txt.includes('"answer"')) {
-        // Remove the key structure keeping value heuristically
-        const inline = txt.replace(/^[{\s]*/, '').replace(/[}\s]*$/, '');
-        const afterKey = inline.split(/"answer"\s*:/i)[1];
-        if (afterKey) {
-            // Remove trailing fields
-            let val = afterKey.replace(/"confidence"[\s\S]*$/, '');
-            // Trim leading quotes / spaces / punctuation
-            val = val.replace(/^\s*[=,:]?\s*/, '').replace(/^"/, '');
-            // Truncate at last unmatched quote if needed
-            const confidenceIdx = val.search(/"\s*,?\s*$/);
-            if (confidenceIdx > 0)
-                val = val.slice(0, confidenceIdx);
-            // Remove trailing quote and commas
-            val = val.replace(/",?\s*$/, '');
-            return val.trim();
-        }
-    }
-    // Finally, return stripped text without leftover leading/trailing braces if they don't balance
-    return txt.replace(/^\{+/, '').replace(/\}+$/, '').trim();
-}
-// Remove markdown formatting/backticks/bullets so frontend gets plain text only
-function stripMarkdown(text) {
-    if (!text)
-        return '';
-    let t = text;
-    // remove code fences
-    t = t.replace(/```[\s\S]*?```/g, m => m.replace(/```[a-zA-Z]*\n?/, '').replace(/```$/, ''));
-    // inline code backticks
-    t = t.replace(/`([^`]+)`/g, '$1');
-    // bold / italic
-    t = t.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/_([^_]+)_/g, '$1');
-    // headings
-    t = t.replace(/^#{1,6}\s+/gm, '');
-    // lists / blockquotes / horizontal rules
-    t = t.replace(/^\s*[-*+]\s+/gm, '').replace(/^>\s?/gm, '');
-    t = t.replace(/^\s*\d+\.\s+/gm, '');
-    // links [text](url) -> text
-    t = t.replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1');
-    // images ![alt](url) -> alt
-    t = t.replace(/!\[([^\]]*)\]\([^\)]+\)/g, '$1');
-    // tables: remove pipes
-    t = t.replace(/\|/g, ' ');
-    // excess whitespace
-    t = t.replace(/\s+$/gm, '').replace(/\n{3,}/g, '\n\n');
-    return t.trim();
-}
-async function analyzeQuestionWithOpenAI(question, payload, messages = []) {
-    const apiKey = process.env.OPENAI_API_KEY || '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';
+import OpenAI from 'openai';
+export async function analyzeQuestionWithOpenAI(question, payload, messages = []) {
+    const apiKey = process.env.OPENAI_API_KEY;
     const model = process.env.OPENAI_MODEL || 'gpt-5';
     if (!apiKey) {
         throw new Error('OPENAI_API_KEY environment variable is not set');
     }
-    const client = new openai_1.default({ apiKey });
+    const client = new OpenAI({ apiKey });
     // Create financial context
     const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
     const financialContext = {
@@ -208,73 +90,37 @@ ${JSON.stringify(financialContext, null, 2)}
     });
     // Add current question
     conversationHistory.push({ role: 'user', content: question });
-    const response = await client.chat.completions.create({
-        model: model,
-        messages: conversationHistory,
-        max_completion_tokens: 800,
-        response_format: { type: 'json_object' }
+    const response = await client.responses.parse({
+        model,
+        input: conversationHistory,
+        max_output_tokens: 800,
+        response_format: {
+            type: 'json_schema',
+            json_schema: {
+                name: 'chat_response',
+                schema: {
+                    type: 'object',
+                    properties: {
+                        answer: { type: 'string' },
+                        confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+                        sources: {
+                            type: 'array',
+                            items: { type: 'string' }
+                        }
+                    },
+                    required: ['answer', 'confidence', 'sources'],
+                    additionalProperties: false
+                }
+            }
+        }
     });
-    const content = response.choices?.[0]?.message?.content;
-    if (!content || content.trim().length === 0) {
-        throw new Error('OpenAI returned empty response');
+    const parsed = response.output_parsed;
+    if (!parsed) {
+        throw new Error('OpenAI returned invalid response');
     }
-    let parsedResponse;
-    try {
-        // Handle markdown-wrapped JSON (```json ... ```)
-        let jsonContent = content.trim();
-        if (jsonContent.startsWith('```json') && jsonContent.endsWith('```')) {
-            jsonContent = jsonContent.slice(7, -3).trim(); // Remove ```json and ```
-        }
-        else if (jsonContent.startsWith('```') && jsonContent.endsWith('```')) {
-            jsonContent = jsonContent.slice(3, -3).trim(); // Remove generic ``` wrappers
-        }
-        parsedResponse = JSON.parse(jsonContent);
-        // Ensure we have the required fields and extract just the answer
-        if (!parsedResponse.answer) {
-            parsedResponse = {
-                answer: jsonContent,
-                confidence: 'medium',
-                sources: ['AI Analysis']
-            };
-        }
-        // Recursively extract answer if it's nested JSON
-        let finalAnswer = parsedResponse.answer;
-        let maxDepth = 3; // Prevent infinite loops
-        while (typeof finalAnswer === 'string' && maxDepth > 0) {
-            try {
-                const nestedJson = JSON.parse(finalAnswer);
-                if (nestedJson.answer && typeof nestedJson.answer === 'string') {
-                    finalAnswer = nestedJson.answer;
-                    maxDepth--;
-                }
-                else {
-                    break; // Not a nested answer structure
-                }
-            }
-            catch (e) {
-                break; // Not JSON, use current value
-            }
-        }
-        parsedResponse.answer = finalAnswer;
-    }
-    catch (parseError) {
-        console.error('Failed to parse OpenAI JSON response:', parseError);
-        // If JSON parsing fails, create a structured response
-        parsedResponse = {
-            answer: content,
-            confidence: 'medium',
-            sources: ['AI Analysis']
-        };
-    }
-    // Ensure answer is always a string, never a JSON object
-    const finalResponse = {
-        answer: stripMarkdown(cleanAnswer(typeof parsedResponse.answer === 'string' ? parsedResponse.answer : JSON.stringify(parsedResponse.answer))),
-        confidence: parsedResponse.confidence || 'medium',
-        sources: parsedResponse.sources || ['AI Analysis']
-    };
-    return finalResponse;
+    return parsed;
 }
-async function handleChatRequest(db, req, context) {
+export async function handleChatRequest(db, req, context) {
     context.log('Chat request received');
     try {
         if (req.method !== 'POST') {

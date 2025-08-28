@@ -814,9 +814,14 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
   - `shared/handlers/chat.ts` - OpenAI integration with financial context and conversation memory, plus critical date detection fix
   - `shared/package.json` - Added OpenAI dependency
   - `local-server/index.ts` - Added OpenAI environment variables for local development
-- **PRODUCTION DEPLOYMENT**: 
+- **PRODUCTION DEPLOYMENT**:
   - **Environment Variables**: `OPENAI_API_KEY` and `OPENAI_MODEL` must be configured in Azure Static Web Apps settings
   - **Proper Routing**: Configured in `staticwebapp.config.json` for anonymous access
   - **Full Pipeline Support**: Integrated with existing CI/CD process with health verification
   - **Comprehensive Error Handling**: Graceful fallbacks and user-friendly error messages
   - **Performance Optimized**: Context management to balance rich data with API efficiency, with accurate current date handling for real-time insights
+
+### v0.50 - Structured Chat Responses (2025-08-17)
+- **STRUCTURED OUTPUT MIGRATION**: Switched OpenAI chat integration to the structured-output API using `responses.parse` with a strict `{answer, confidence, sources}` schema
+- **SIMPLIFIED FRONTEND**: Removed defensive parsing from `ChatComponent`; it now trusts backend responses directly
+- **LEGACY CLEANUP**: Eliminated custom markdown/JSON sanitizers in `shared/handlers/chat.ts`
