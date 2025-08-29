@@ -214,11 +214,33 @@ The application includes comprehensive Azure Application Insights integration fo
 - **Exception tracking**: Unhandled errors and function failures
 - **Performance counters**: CPU, memory, and function execution metrics
 
+### Environment Variables Configuration
+**Frontend (Static Web App)**:
+- Variable: `VITE_APPLICATIONINSIGHTS_CONNECTION_STRING`
+- Purpose: Configures Application Insights monitoring for React frontend
+
+**Backend (Azure Functions)**:
+- Variable: `APPLICATIONINSIGHTS_CONNECTION_STRING`
+- Purpose: Configures OpenTelemetry monitoring for Azure Functions API
+
+**Azure Production Configuration**:
+1. Static Web App: Configuration → Environment variables → Add `VITE_APPLICATIONINSIGHTS_CONNECTION_STRING`
+2. Function App: Configuration → Application settings → Verify `APPLICATIONINSIGHTS_CONNECTION_STRING`
+3. CLI Alternative: `az staticwebapp appsettings set` / `az functionapp config appsettings set`
+
 ### Configuration
 - **Production only**: Monitoring disabled in development to avoid noise
-- **Environment variable**: `APPLICATIONINSIGHTS_CONNECTION_STRING` for configuration
+- **Local settings**: Already configured in `.env` and `api/local.settings.json`
 - **Live metrics enabled**: Real-time monitoring dashboard in Azure portal
 - **Sampling**: 100% sampling initially (can be reduced for high-volume scenarios)
+
+### Verification & Troubleshooting
+- **Local**: Check console for "Application Insights initialized" messages
+- **Production**: Verify Live Metrics Stream in Azure Portal
+- **Common Issues**: 
+  - Frontend not working: Check `VITE_APPLICATIONINSIGHTS_CONNECTION_STRING` in SWA config
+  - Backend not working: Check `APPLICATIONINSIGHTS_CONNECTION_STRING` in Functions settings
+  - No data: Verify connection string format and instrumentation key validity
 
 ### Key Features
 1. **End-to-end dependency tracking**: Complete request flow from frontend through backend to Cosmos DB
@@ -389,7 +411,203 @@ curl -s https://cashflow.brugadin.com/api/health | jq .
 - **Storage**: Local file system storage has size limitations
 - **Migration Path**: Consider Azure Cosmos DB or Table Storage for production scale
 
+## Troubleshooting & Common Issues
+
+### API Endpoint 405 Method Not Allowed Errors
+**Problem**: API endpoints returning `405 Method Not Allowed` errors instead of processing PUT/POST requests.
+
+**Root Cause**: Azure Static Web Apps routing configuration missing explicit API route definitions. The catch-all route was intercepting API calls before they could reach Azure Functions.
+
+**Solution**: Add explicit API route definitions to `public/staticwebapp.config.json` **before** the catch-all route:
+
+```json
+{
+  "routes": [
+    { "route": "/api/health", "allowedRoles": ["anonymous"], "statusCode": 200 },
+    { "route": "/api/config/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
+    { "route": "/api/telemetry", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/invites/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/userdata/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
+    { "route": "/api/optimizer/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/suggestions/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/debug-auth", "allowedRoles": ["anonymous"], "methods": ["GET"] },
+    // ... other routes
+    { "route": "/*", "rewrite": "/index.html", "allowedRoles": ["authenticated", "anonymous"] }
+  ]
+}
+```
+
+**Key Points**: 
+- Route order matters: API routes must be defined before catch-all route
+- Specify allowed HTTP methods in the `methods` array for each endpoint
+- Use `/*` for endpoints with dynamic parameters
+
+**Testing Commands**:
+```bash
+curl -X PUT -H "Content-Type: application/json" -d '{"value": {"test": true}}' https://cashflow.brugadin.com/api/config/test_key
+curl -X POST -H "Content-Type: application/json" -d '{"event": "test", "payload": {}}' https://cashflow.brugadin.com/api/telemetry
+curl -s https://cashflow.brugadin.com/api/health
+```
+
+**Important Note**: For config endpoints, request body must wrap data in a `value` property:
+```json
+// Correct format
+{ "value": { "setting1": "value1", "setting2": "value2" } }
+```
+
+### Production Deployment Validation
+**Status**: ✅ **SUCCESSFULLY DEPLOYED**  
+**Production URL**: https://cashflow.brugadin.com/  
+
+**Validation Tests**:
+- Main site: Redirects to Azure AD for authentication ✅
+- Invite page: Publicly accessible at `/invite` ✅
+- Admin interface: Protected behind authentication ✅
+- Custom domain: SSL working correctly ✅
+- Build pipeline: GitHub Actions successful ✅
+
+**Technical Configuration**:
+- **Subscription**: `1d916945-7fa6-427f-bef7-a3624b769cd8`
+- **Tenant**: `dac595c6-a830-403d-a2a6-94702142e300`
+- **Resource Group**: `mealplan`
+- **Static Web App**: `cashflow-swa`
+- **Custom Domain**: `cashflow.brugadin.com`
+
+### Role Invitation System
+**Status**: ✅ Fully operational end-to-end
+
+**Components**:
+- **Invite Page**: Publicly accessible at `/invite` with base64url decoding
+- **Admin Interface**: Protected invitation management panel
+- **Share Link Generation**: Automatic encoding in admin interface
+- **Role Assignment**: Azure ARM API integration
+
+**Usage**:
+- **Admin**: Access `/admin` → Role Invitations panel → Create invitation → Share generated link
+- **User**: Receive invitation link → Review details → Accept → Complete Azure AD sign-in
+
+### Simulation Logic Extraction
+**Purpose**: Standalone functional modules for reusable chart data generation
+
+**Files Created**:
+- `src/planner/simulation-extractor.ts`: Core extraction logic with pure functions
+- `src/planner/simulation-example.ts`: Usage examples and convenience functions
+
+**Key Features**:
+- **Functional Architecture**: Pure functions with no UI dependencies
+- **Structured Output**: `SimulationSummary` format with daily summaries, goals, budgets
+- **Data Processing**: Account categorization, transaction aggregation, goal tracking
+- **Reusability**: Enables backend chart generation and external integrations
+
+**Usage Example**:
+```typescript
+import { extractSimulationData } from './planner/simulation-extractor'
+
+const simulationData = extractSimulationData(
+  userAccounts, userPlanned, userOneOffs,
+  '2025-08-01', '2025-08-31',
+  { goals: userGoals, budgetActuals: userBudgetActuals }
+)
+```
+
 ## Next agent: how to proceed
+
+### API Endpoint 405 Method Not Allowed Errors
+**Problem**: API endpoints returning `405 Method Not Allowed` errors instead of processing PUT/POST requests.
+
+**Root Cause**: Azure Static Web Apps routing configuration missing explicit API route definitions. The catch-all route was intercepting API calls before they could reach Azure Functions.
+
+**Solution**: Add explicit API route definitions to `public/staticwebapp.config.json` **before** the catch-all route:
+
+```json
+{
+  "routes": [
+    { "route": "/api/health", "allowedRoles": ["anonymous"], "statusCode": 200 },
+    { "route": "/api/config/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
+    { "route": "/api/telemetry", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/invites/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/userdata/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
+    { "route": "/api/optimizer/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/suggestions/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
+    { "route": "/api/debug-auth", "allowedRoles": ["anonymous"], "methods": ["GET"] },
+    // ... other routes
+    { "route": "/*", "rewrite": "/index.html", "allowedRoles": ["authenticated", "anonymous"] }
+  ]
+}
+```
+
+**Key Points**: 
+- Route order matters: API routes must be defined before catch-all route
+- Specify allowed HTTP methods in the `methods` array for each endpoint
+- Use `/*` for endpoints with dynamic parameters
+
+**Testing Commands**:
+```bash
+curl -X PUT -H "Content-Type: application/json" -d '{"value": {"test": true}}' https://cashflow.brugadin.com/api/config/test_key
+curl -X POST -H "Content-Type: application/json" -d '{"event": "test", "payload": {}}' https://cashflow.brugadin.com/api/telemetry
+curl -s https://cashflow.brugadin.com/api/health
+```
+
+**Important Note**: For config endpoints, request body must wrap data in a `value` property:
+```json
+// Correct format
+{ "value": { "setting1": "value1", "setting2": "value2" } }
+```
+
+### Production Deployment Validation
+**Status**: ✅ **SUCCESSFULLY DEPLOYED**  
+**Production URL**: https://cashflow.brugadin.com/  
+
+**Validation Tests**:
+- Main site: Redirects to Azure AD for authentication ✅
+- Invite page: Publicly accessible at `/invite` ✅
+- Admin interface: Protected behind authentication ✅
+- Custom domain: SSL working correctly ✅
+- Build pipeline: GitHub Actions successful ✅
+
+**Technical Configuration**:
+- **Subscription**: `1d916945-7fa6-427f-bef7-a3624b769cd8`
+- **Tenant**: `dac595c6-a830-403d-a2a6-94702142e300`
+- **Resource Group**: `mealplan`
+- **Static Web App**: `cashflow-swa`
+- **Custom Domain**: `cashflow.brugadin.com`
+
+### Role Invitation System
+**Status**: ✅ Fully operational end-to-end
+
+**Components**:
+- **Invite Page**: Publicly accessible at `/invite` with base64url decoding
+- **Admin Interface**: Protected invitation management panel
+- **Share Link Generation**: Automatic encoding in admin interface
+- **Role Assignment**: Azure ARM API integration
+
+**Usage**:
+- **Admin**: Access `/admin` → Role Invitations panel → Create invitation → Share generated link
+- **User**: Receive invitation link → Review details → Accept → Complete Azure AD sign-in
+
+### Simulation Logic Extraction
+**Purpose**: Standalone functional modules for reusable chart data generation
+
+**Files Created**:
+- `src/planner/simulation-extractor.ts`: Core extraction logic with pure functions
+- `src/planner/simulation-example.ts`: Usage examples and convenience functions
+
+**Key Features**:
+- **Functional Architecture**: Pure functions with no UI dependencies
+- **Structured Output**: `SimulationSummary` format with daily summaries, goals, budgets
+- **Data Processing**: Account categorization, transaction aggregation, goal tracking
+- **Reusability**: Enables backend chart generation and external integrations
+
+**Usage Example**:
+```typescript
+import { extractSimulationData } from './planner/simulation-extractor'
+
+const simulationData = extractSimulationData(
+  userAccounts, userPlanned, userOneOffs,
+  '2025-08-01', '2025-08-31',
+  { goals: userGoals, budgetActuals: userBudgetActuals }
+)
+```
 - Review Planner.tsx UI flows: toggles, overlays, export, settings interactions.
 - Focus improvements on clarity & reducing clicks (date presets, risk visibility, planned item editing UX).
 - Maintain telemetry event names/shape for continuity.
@@ -487,6 +705,8 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
  - [2025-08-16] **ASSET MIME & ROUTING FIX**: Added explicit `/assets/*` route + `/admin` rewrite + SPA fallback; resolved CSS/JS served as `text/html` causing MIME console errors on direct deep links. — v0.45
  - [2025-08-16] **APP INSIGHTS DOC CONSOLIDATION**: Merged separate Application Insights setup into main README + this guide (removed external file). — v0.46
  - [2025-08-16] **405 METHOD NOT ALLOWED FIX**: Resolved critical production issue where API endpoints returned 405 errors instead of processing PUT/POST requests. **Root Cause**: Azure Static Web Apps routing configuration missing explicit API routes, causing catch-all `/*` rule to intercept API calls and serve HTML instead of routing to Azure Functions. **Solution**: Added comprehensive API route definitions to `staticwebapp.config.json` with specific HTTP methods for each endpoint (`/api/config/*`, `/api/telemetry`, `/api/invites/*`, `/api/userdata/*`, `/api/optimizer/*`, `/api/suggestions/*`, `/api/debug-auth`). **Technical Details**: Routes must be defined before catch-all route to ensure proper matching order. Added `methods` arrays specifying allowed HTTP verbs (GET, PUT, POST) for each endpoint. **Testing**: Verified all endpoints now return proper responses: config GET/PUT working, telemetry POST functional, userdata CRUD operational. **Impact**: All API functionality restored, application fully operational in production. **Files Modified**: `public/staticwebapp.config.json`. **Cosmos DB Integration**: Confirmed database persistence working correctly with proper request format (data must be wrapped in `value` property for config endpoints). — v0.48
+- [2025-08-28] **FUNCTIONAL SIMULATION EXTRACTOR**: Extracted core simulation/projection logic into standalone functional modules for reusable chart data generation. **Key Features**: 1) Created `src/planner/simulation-extractor.ts` with pure functional interface - no dependency on React state or UI components, 2) Implemented standardized output format matching requested specification with overallSummary, dailySummaries, goals, budgets, and summary sections, 3) Added comprehensive data transformation including account categorization (spending/investment/savings), goal progress calculation with contribution tracking, budget analysis with actual vs planned comparison, and daily transaction aggregation, 4) Created `src/planner/simulation-example.ts` with usage examples and convenience functions, 5) Maintained full compatibility with existing simulation engine (`sim.ts`) while providing clean extraction layer. **Output Format**: Returns structured `SimulationSummary` with daily account balances, transaction details, goal progress, budget status, and comprehensive financial overview. **Usage**: `extractSimulationData(accounts, planned, oneOffs, startDate, endDate, options)` provides all chart data without UI dependencies. **Architecture**: Follows functional programming principles - pure functions with no side effects, predictable inputs/outputs, and full testability. **Files Created**: `simulation-extractor.ts`, `simulation-example.ts`. **Documentation**: Updated README-AGENTS.md with new module descriptions and architecture details. **Future Use**: Enables chart data generation in backend services, testing environments, or external integrations without requiring full React application context. — v0.49
+- [2025-08-29] **DOCUMENTATION CONSOLIDATION & BUILD CLEANUP**: Consolidated all markdown documentation into README-AGENTS.md to preserve information while removing redundant files. **Consolidation**: Integrated Application Insights setup, troubleshooting guides, deployment validation, role invitation documentation, and simulation extraction details into the main agent guide. **Cleanup**: Removed duplicate/obsolete markdown files: `APPLICATION_INSIGHTS_SETUP.md`, `TROUBLESHOOTING-405-ERRORS.md`, `PRODUCTION_DEPLOYMENT_VALIDATION.md`, `ROLE_INVITATIONS_SETUP.md`, `ROLE_INVITATIONS_COMPLETE.md`, `ROLE_INVITATIONS_UPDATED.md`, `SIMULATION-EXTRACTION-SUMMARY.md`, `CHAT-DATE-FIX-SUMMARY.md`. **Build Output**: Verified dist/ directory is already in .gitignore and will not be committed. **Files Preserved**: README.md (for users), README-AGENTS.md (consolidated agent guide). **Structure**: Maintained all critical technical information, troubleshooting guides, and production configuration details in organized sections within the consolidated guide. — v0.50
 
 ### Critical Risk Detection Fix (v0.27)
 - [2025-08-14] **DIP DETECTION LOGIC FIX**: Resolved critical issue where "Next dip" risk indicator showed incorrect dates (December instead of September) and minimum balance dates instead of first dip occurrence. **Problem**: Risk detection algorithm was using `minPersonal < guardrailFloor ? minDate : null` which finds the worst-case scenario date rather than the first warning date. **Solution**: Changed to `firstDipDay = kpiProjection.days.find(d => d.personal < settings.guardrailFloor)` to find the first occurrence of account balance going below guardrail threshold. **Impact**: Users now receive early warning of cashflow risks (e.g., September 1st) instead of only being alerted at the absolute minimum balance date (e.g., December 21st). **Verification**: Created comprehensive debug scripts proving the logic fix works correctly for all edge cases. **Files Changed**: `src/planner/Planner.tsx` (lines 539-543). **User Experience**: Risk warnings now align with graph visualization and provide actionable early alerts for financial planning. — v0.27
