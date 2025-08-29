@@ -93,6 +93,8 @@ curl https://cashflow.brugadin.com/api/config/planner_settings
   - src/planner/Planner.tsx — main planner logic + charts + telemetry hooks.
   - src/planner/model.ts — canonical types, defaults, date/formatting helpers, CSV, sanitizers, recurrenceSummary.
   - src/planner/sim.ts — pure simulation pipeline: expandPlanned, simulate, computeProfitSeries.
+  - src/planner/simulation-extractor.ts — **NEW**: extracted functional simulation logic for chart data generation.
+  - src/planner/simulation-example.ts — **NEW**: usage examples for the extracted simulation logic.
   - src/planner/telemetry.ts — sendTelemetry helper and TelemetryEvent union (centralized event names).
   - src/pages/Admin.tsx — admin panels for telemetry, suggestions (autopilot features removed).
   - src/components/ui/* — small UI primitives (Button, Input, Select, etc.).
@@ -820,3 +822,6 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
   - **Full Pipeline Support**: Integrated with existing CI/CD process with health verification
   - **Comprehensive Error Handling**: Graceful fallbacks and user-friendly error messages
   - **Performance Optimized**: Context management to balance rich data with API efficiency, with accurate current date handling for real-time insights
+
+### Simulation Logic Extraction (v0.49)
+- [2025-08-28] **FUNCTIONAL SIMULATION EXTRACTOR**: Extracted core simulation/projection logic into standalone functional modules for reusable chart data generation. **Key Features**: 1) Created `src/planner/simulation-extractor.ts` with pure functional interface - no dependency on React state or UI components, 2) Implemented standardized output format matching requested specification with overallSummary, dailySummaries, goals, budgets, and summary sections, 3) Added comprehensive data transformation including account categorization (spending/investment/savings), goal progress calculation with contribution tracking, budget analysis with actual vs planned comparison, and daily transaction aggregation, 4) Created `src/planner/simulation-example.ts` with usage examples and convenience functions, 5) Maintained full compatibility with existing simulation engine (`sim.ts`) while providing clean extraction layer. **Output Format**: Returns structured `SimulationSummary` with daily account balances, transaction details, goal progress, budget status, and comprehensive financial overview. **Usage**: `extractSimulationData(accounts, planned, oneOffs, startDate, endDate, options)` provides all chart data without UI dependencies. **Architecture**: Follows functional programming principles - pure functions with no side effects, predictable inputs/outputs, and full testability. **Files Created**: `simulation-extractor.ts`, `simulation-example.ts`. **Documentation**: Updated README-AGENTS.md with new module descriptions and architecture details. **Future Use**: Enables chart data generation in backend services, testing environments, or external integrations without requiring full React application context. — v0.49

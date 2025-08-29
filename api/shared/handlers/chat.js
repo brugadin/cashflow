@@ -124,58 +124,68 @@ async function analyzeQuestionWithOpenAI(question, payload, messages = []) {
         throw new Error('OPENAI_API_KEY environment variable is not set');
     }
     const client = new openai_1.default({ apiKey });
-    // Create financial context
-    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
-    const financialContext = {
-        currentDate: today,
-        dateRange: payload.dateRange,
-        currentBalances: payload.accounts.map(account => {
-            // Find today's balance or the most recent available balance
-            const todayBalance = account.projectedBalances.find(day => day.day === today);
-            const latest = account.projectedBalances[account.projectedBalances.length - 1];
-            const currentBalance = todayBalance?.balance || latest?.balance || account.startingBalance;
-            return {
-                account: account.accountName,
-                balance: currentBalance
-            };
-        }),
-        recentTransactions: payload.accounts.flatMap(account => account.projectedBalances
-            .slice(-7) // Last 7 days
-            .flatMap(day => day.transactions.map(tx => ({
-            date: day.day,
-            account: account.accountName,
-            amount: tx.amount,
-            description: tx.description
-        })))),
-        goals: payload.goals.map(goal => ({
-            name: goal.goalName,
-            target: goal.goalAmount,
-            saved: goal.goalSavedAmount,
-            progress: ((goal.goalSavedAmount / goal.goalAmount) * 100).toFixed(1) + '%'
-        })),
-        totalBalance: payload.accounts.reduce((sum, account) => {
-            // Find today's balance or the most recent available balance
-            const todayBalance = account.projectedBalances.find(day => day.day === today);
-            const latest = account.projectedBalances[account.projectedBalances.length - 1];
-            const currentBalance = todayBalance?.balance || latest?.balance || account.startingBalance;
-            return sum + currentBalance;
-        }, 0)
-    };
-    const systemPrompt = `You are a knowledgeable financial advisor helping users understand their cashflow data.
+    // Use the current date from the payload
+    const today = payload.currentDate;
+    const systemPrompt = `You are a knowledgeable financial advisor helping users understand their comprehensive cashflow data.
 
-IMPORTANT: Today's date is ${today}. Use this as the current date for all analysis and responses.
+CRITICAL INSTRUCTIONS ABOUT DATES:
+- TODAY'S ACTUAL DATE (current date): ${today}
+- This is the real current date - use this when users ask "what is today" or "current date"
+- The simulation data covers a different time period for financial projections
 
-You have access to the user's financial data including:
-- Account balances and projections
-- Recent transactions
-- Savings goals
-- Date ranges for analysis
+SIMULATION DATA TIME PERIOD:
+- Data report period: ${payload.simulationData.overallSummary.reportStartDate} to ${payload.simulationData.overallSummary.reportEndDate}
+- This is the time range covered by the financial projections and analysis
+- Total days analyzed: ${payload.simulationData.overallSummary.totalDays}
 
-Provide helpful, accurate responses about their financial situation. Use actual numbers from their data when relevant. Be concise, direct, and professional.
+When users ask about "today" or "current date", always refer to ${today}.
+When users ask about the data period or simulation timeframe, refer to ${payload.simulationData.overallSummary.reportStartDate} to ${payload.simulationData.overallSummary.reportEndDate}.
+
+You have access to the user's complete financial simulation data including:
+
+OVERALL FINANCIAL SUMMARY:
+- Net cash flow over projection period: €${payload.simulationData.overallSummary.netCashFlow.toFixed(2)}
+- Initial total balance: €${payload.simulationData.overallSummary.initialTotalBalance.toFixed(2)}
+- Final total balance: €${payload.simulationData.overallSummary.finalTotalBalance.toFixed(2)}
+
+ACCOUNT DETAILS:
+${payload.simulationData.overallSummary.accounts.map(acc => `- ${acc.name} (${acc.type}): €${acc.startingBalance.toFixed(2)} → €${acc.endingBalance.toFixed(2)} (change: €${acc.netChange.toFixed(2)})`).join('\n')}
+
+GOALS PROGRESS:
+${payload.simulationData.goals.map(goal => `- ${goal.name}: ${goal.progress}% complete (€${goal.targetAmount.toFixed(2)} target)${goal.monthlyContribution ? ` - Monthly contribution: €${goal.monthlyContribution.toFixed(2)}` : ''}${goal.daysToTarget ? ` - Estimated completion: ${goal.daysToTarget} days` : ''}`).join('\n')}
+
+BUDGET ANALYSIS:
+${payload.simulationData.budgets.map(budget => `- ${budget.category}: €${budget.actualSpent.toFixed(2)} of €${budget.budgetedAmount.toFixed(2)} (${budget.progress}%)${budget.isOverBudget ? ' - OVER BUDGET' : ''} - Remaining: €${budget.remaining.toFixed(2)}`).join('\n')}
+
+INCOME & EXPENSE SUMMARY:
+- Total Income: €${payload.simulationData.summary.totalIncome.toFixed(2)}
+- Total Expenses: €${payload.simulationData.summary.totalExpenses.toFixed(2)}
+- Net Position: €${(payload.simulationData.summary.totalIncome - payload.simulationData.summary.totalExpenses).toFixed(2)}
+
+DAILY TRANSACTION DATA:
+You have access to ${payload.simulationData.dailySummaries.length} days of detailed transaction data, including daily account balances, individual transactions with descriptions, amounts, and categories.
+
+TRANSACTION CATEGORIES AVAILABLE:
+You can analyze transactions by:
+- Transaction type: income, expense, transfer  
+- Spend class: conscious spending categories
+- Budget category: budget tracking categories
+- Account: which account was used
+- Date patterns: daily, weekly, monthly trends
+
+Provide helpful, accurate responses about their financial situation. Use actual numbers from their comprehensive data when relevant. You can analyze trends, make projections, compare budgets to actuals, track goal progress, and provide strategic financial advice.
 
 Currency format: use EUR like €1,234.56.
 
-You can answer ANY question about their finances including balances, transactions, goals, spending patterns, income, date queries, and suggestions.
+You can answer ANY question about their finances including:
+- Current and projected balances for any account
+- Transaction history and spending patterns  
+- Budget performance and recommendations
+- Goal progress and timeline projections
+- Income vs expense analysis
+- Cash flow trends and forecasts
+- Account allocation strategies
+- Spending optimization suggestions
 
 STRICT OUTPUT CONTRACT:
 Return ONLY valid JSON matching EXACTLY this shape:
@@ -195,8 +205,7 @@ If user asks for a list/table, summarize in plain sentences separated by semicol
 
 If unsure, state uncertainty briefly.
 
-Current financial context (do not copy verbatim; extract only needed numbers):
-${JSON.stringify(financialContext, null, 2)}
+Complete simulation data is available in the payload for detailed analysis.
 `;
     // Build conversation history
     const conversationHistory = [

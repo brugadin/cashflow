@@ -30,6 +30,7 @@ import {
   ensureCoreAccounts,
 } from '@/planner/model'
 import { simulate, computeProfitSeries } from '@/planner/sim'
+import { extractSimulationData } from '@/planner/simulation-extractor'
 import { sendTelemetry } from '@/planner/telemetry'
 import ChatComponent from '@/components/chat/ChatComponent'
 
@@ -464,56 +465,40 @@ export default function Planner(){
     return result
   }, [budgetActuals, planned])
 
-  const projection = useMemo(() => {
-    // Ensure simulation starts early enough to capture all transactions in the view window
-    const viewStartDate = new Date(start);
-    const balancesStartDate = new Date(balancesStart);
-    
-    // Ensure accounts include all accounts needed for goals and planned items
-    const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
-    
-    // Find the earliest planned transaction that might affect the view window
-    const earliestRelevantDate = planned.reduce((earliest, p) => {
-      if (!p.active) return earliest;
-      const pStart = new Date(p.start);
-      
-      // For recurring transactions, we need to check if they could generate events in the view window
-      if (p.recurrence && p.recurrence.kind !== 'none') {
-        // For weekly/monthly recurring, they might have started before the view but generate events within it
-        // Use the earlier of the planned start or one period before the view start
-        if (p.recurrence.kind === 'weekly') {
-          const weekBefore = new Date(viewStartDate);
-          weekBefore.setDate(weekBefore.getDate() - 7);
-          return new Date(Math.min(earliest.getTime(), pStart.getTime(), weekBefore.getTime()));
-        } else if (p.recurrence.kind.startsWith('monthly')) {
-          const monthBefore = new Date(viewStartDate);
-          monthBefore.setMonth(monthBefore.getMonth() - 1);
-          return new Date(Math.min(earliest.getTime(), pStart.getTime(), monthBefore.getTime()));
-        }
-      }
-      
-      // For one-time transactions, just use their start date
-      return new Date(Math.min(earliest.getTime(), pStart.getTime()));
-    }, balancesStartDate);
-    
-    // Use the earliest of: balancesStart, view start, or earliest relevant transaction
-    const effectiveStart = new Date(Math.min(balancesStartDate.getTime(), viewStartDate.getTime(), earliestRelevantDate.getTime()));
-    
-    // Pass budget actuals to simulation for integrated budget handling
-    // Also include any overspend one-offs from budget actuals
-    const mergedOneOffs = [...oneOffs, ...budgetActualOneOffs]
-    return simulate(safeAccounts, planned, mergedOneOffs, effectiveStart, new Date(end), settings, budgetActuals);
-  }, [accounts, planned, oneOffs, balancesStart, start, end, settings, goals, budgetActuals, budgetActualOneOffs])
-  
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
   const kpiProjection = useMemo(()=> {
-    // Ensure accounts include all accounts needed for goals and planned items
-    const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
-    // Pass budget actuals to KPI simulation for consistent budget handling
-    const kpiMergedOneOffs = [...oneOffs, ...budgetActualOneOffs]
-    return simulate(safeAccounts, planned, kpiMergedOneOffs, new Date(balancesStart), kpiEndDate, settings, budgetActuals)
-  }, [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings, goals, budgetActuals, budgetActualOneOffs])
+    if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
+    const safeSettings = ensureSettings(settings);
+    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(balancesStart), new Date(kpiEndDate), safeSettings, budgetActuals);
+  }, [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings, budgetActuals, budgetActualOneOffs])
+
+  // Extended end date for wider simulation window (charts and analysis)
+  const endDateExtended = useMemo(() => addMonths(new Date(end), 6), [end]);
+
+  // Main projection: larger simulation window for charts and analysis
+  const projection = useMemo(()=> {
+    if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
+    const safeSettings = ensureSettings(settings);
+    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(balancesStart), endDateExtended, safeSettings, budgetActuals);
+  }, [accounts, planned, oneOffs, balancesStart, endDateExtended, settings, budgetActuals, budgetActualOneOffs])
+
+  // Extracted simulation data for structured access
+  const extractedSimulation = useMemo(() => {
+    if (!accounts || !planned) return null;
+    return extractSimulationData(
+      accounts,
+      planned,
+      [...oneOffs, ...budgetActualOneOffs],
+      balancesStart,
+      iso(endDateExtended),
+      {
+        goals: goals || [],
+        budgetActuals,
+        settings
+      }
+    );
+  }, [accounts, planned, oneOffs, balancesStart, endDateExtended, settings, goals, budgetActuals, budgetActualOneOffs])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
@@ -1184,10 +1169,8 @@ export default function Planner(){
                   <div className="text-[11px] text-gray-500 tracking-wide uppercase">Ask questions about your finances</div>
                 </div>
                 <ChatComponent 
-                  projectionData={projection}
+                  simulationData={extractedSimulation}
                   dateRange={{ from: start, to: end }}
-                  accounts={safeAccounts}
-                  goals={goals || []}
                 />
               </div>
             )}

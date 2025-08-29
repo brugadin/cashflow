@@ -1,0 +1,231 @@
+{
+  "overallSummary": {
+    "reportStartDate": "2025-08-01",
+    "reportEndDate": "2025-08-31",
+    "totalDays": 31,
+    "netCashFlow": 1720,
+    "initialTotalBalance": 29000,
+    "finalTotalBalance": 30720,
+    "accounts": [
+      {
+        "accountId": "personal",
+        "name": "personal",
+        "startingBalance": 5000,
+        "endingBalance": 6720,
+        "netChange": 1720,
+        "type": "spending"
+      },
+      {
+        "accountId": "shared",
+        "name": "shared", 
+        "startingBalance": 2000,
+        "endingBalance": 2000,
+        "netChange": 0,
+        "type": "spending"
+      },
+      {
+        "accountId": "invest",
+        "name": "invest",
+        "startingBalance": 15000,
+        "endingBalance": 15500,
+        "netChange": 500,
+        "type": "investment"
+      },
+      {
+        "accountId": "dr_flights",
+        "name": "Flight Fund",
+        "startingBalance": 500,
+        "endingBalance": 500,
+        "netChange": 0,
+        "type": "savings"
+      },
+      {
+        "accountId": "ski_fund",
+        "name": "Ski Fund",
+        "startingBalance": 1200,
+        "endingBalance": 1200,
+        "netChange": 0,
+        "type": "savings"
+      },
+      {
+        "accountId": "vacation_fund",
+        "name": "Vacation Fund",
+        "startingBalance": 800,
+        "endingBalance": 800,
+        "netChange": 0,
+        "type": "savings"
+      }
+    ]
+  },
+  "dailySummaries": [
+    {
+      "date": "2025-08-01",
+      "startAmount": 29000,
+      "endAmount": 33500,
+      "netChange": 4500,
+      "transactions": [
+        {
+          "id": "salary-1-2025-08-01",
+          "description": "Monthly Salary",
+          "amount": 4500,
+          "type": "income",
+          "account": "personal"
+        }
+      ],
+      "accountBalances": {
+        "personal": 9500,
+        "shared": 2000,
+        "invest": 15000,
+        "dr_flights": 500,
+        "ski_fund": 1200,
+        "vacation_fund": 800
+      }
+    },
+    {
+      "date": "2025-08-05",
+      "startAmount": 33320,
+      "endAmount": 33320,
+      "netChange": 0,
+      "transactions": [
+        {
+          "id": "groceries-1-2025-08-05",
+          "description": "Groceries",
+          "amount": 175,
+          "type": "expense",
+          "account": "personal",
+          "spendClass": "fixed",
+          "budgetCategory": "groceries"
+        },
+        {
+          "id": "budgetactual-grocery-actual-1",
+          "description": "Supermarket groceries", 
+          "amount": 180,
+          "type": "expense",
+          "account": "personal",
+          "spendClass": "fixed",
+          "budgetCategory": "groceries"
+        }
+      ],
+      "accountBalances": {
+        "personal": 9145,
+        "shared": 2000,
+        "invest": 15000,
+        "dr_flights": 500,
+        "ski_fund": 1200,
+        "vacation_fund": 800
+      }
+    },
+    {
+      "date": "2025-08-12",
+      "startAmount": 32965,
+      "endAmount": 32790,
+      "netChange": -175,
+      "transactions": [
+        {
+          "id": "groceries-1-2025-08-12",
+          "description": "Groceries",
+          "amount": 175,
+          "type": "expense", 
+          "account": "personal",
+          "spendClass": "fixed",
+          "budgetCategory": "groceries"
+        }
+      ],
+      "accountBalances": {
+        "personal": 8970,
+        "shared": 2000,
+        "invest": 15000,
+        "dr_flights": 500,
+        "ski_fund": 1200,
+        "vacation_fund": 800
+      }
+    },
+    {
+      "date": "2025-08-15",
+      "startAmount": 32790,
+      "endAmount": 34790,
+      "netChange": 2000,
+      "transactions": [
+        {
+          "id": "bonus-1",
+          "description": "Performance Bonus",
+          "amount": 2000,
+          "type": "income",
+          "account": "personal"
+        }
+      ],
+      "accountBalances": {
+        "personal": 10970,
+        "shared": 2000,
+        "invest": 15000,
+        "dr_flights": 500,
+        "ski_fund": 1200,
+        "vacation_fund": 800
+      }
+    },
+    {
+      "date": "2025-08-27",
+      "startAmount": 34265,
+      "endAmount": 33765,
+      "netChange": -500,
+      "transactions": [
+        {
+          "id": "invest-transfer-1-2025-08-27",
+          "description": "Investment Transfer",
+          "amount": 500,
+          "type": "transfer",
+          "from": "personal",
+          "to": "invest",
+          "spendClass": "investments"
+        }
+      ],
+      "accountBalances": {
+        "personal": 9970,
+        "shared": 2000,
+        "invest": 15500,
+        "dr_flights": 500,
+        "ski_fund": 1200,
+        "vacation_fund": 800
+      }
+    }
+  ],
+  "goals": [
+    {
+      "goalId": "vacation-fund-goal",
+      "accountId": "vacation_fund",
+      "name": "Dream Vacation Fund",
+      "targetAmount": 5000,
+      "progress": 16,
+      "isComplete": false,
+      "daysToTarget": 0,
+      "monthlyContribution": 0
+    },
+    {
+      "goalId": "emergency-fund-goal",
+      "accountId": "personal", 
+      "name": "Emergency Fund",
+      "targetAmount": 10000,
+      "progress": 100,
+      "isComplete": true
+    }
+  ],
+  "budgets": [
+    {
+      "category": "groceries",
+      "budgetedAmount": 700,
+      "monthlyAmount": 700,
+      "actualSpent": 180,
+      "remaining": 520,
+      "progress": 26,
+      "isOverBudget": false,
+      "recurrenceReset": "weekly",
+      "spendClass": "fixed"
+    }
+  ],
+  "summary": {
+    "initialTotalBalance": 29000,
+    "finalTotalBalance": 30720,
+    "totalIncome": 6500,
+    "totalExpenses": 355
+  }
+}

@@ -24,24 +24,8 @@ interface ChatPayload {
         start: string;
         end: string;
     };
-    accounts: Array<{
-        accountName: string;
-        startingBalance: number;
-        projectedBalances: Array<{
-            day: string;
-            balance: number;
-            idealBalance: number;
-            transactions: Array<{
-                amount: number;
-                description: string;
-            }>;
-        }>;
-    }>;
-    goals: Array<{
-        goalName: string;
-        goalAmount: number;
-        goalSavedAmount: number;
-    }>;
+    currentDate: string; // The current date (today) in YYYY-MM-DD format
+    simulationData: any; // The complete extracted simulation data structure
 }
 
 interface ChatResponse {
@@ -51,18 +35,16 @@ interface ChatResponse {
 }
 
 interface ChatComponentProps {
-    projectionData: any; // This will be the projection data from Planner.tsx
+    simulationData: any; // The extracted simulation data from simulation-extractor.ts
     dateRange: { from: string; to: string };
-    accounts: Record<string, number>;
-    goals: any[];
 }
 
-export default function ChatComponent({ projectionData, dateRange, accounts, goals }: ChatComponentProps) {
+export default function ChatComponent({ simulationData, dateRange }: ChatComponentProps) {
     const [messages, setMessages] = useState<ChatMessage[]>([
         {
             id: 'welcome',
             type: 'bot',
-            content: "Hi! I can help you understand your financial projections. Ask me about your current balances, recent transactions, goal progress, or spending patterns.",
+            content: "Hi! I can help you understand your comprehensive financial data. I have access to your complete financial overview including account balances, daily transaction summaries, goal progress, budget analysis, and spending patterns. Ask me anything about your finances!",
             timestamp: new Date(),
             confidence: 'high'
         }
@@ -78,84 +60,6 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
     useEffect(scrollToBottom, [messages]);
 
     const preparePayload = (question: string): ChatPayload => {
-        // Get today's date for current balance lookup
-        const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
-        
-        // Transform projection data into the format expected by the chat API
-        const accountsArray = Object.entries(accounts).map(([accountName, startingBalance]) => {
-            // Find today's balance in projection data
-            const todayData = projectionData.days?.find((day: any) => day.date === today);
-            const currentBalance = todayData?.[accountName] ?? startingBalance;
-            
-            // Get projection data for this account
-            const projectedBalances = projectionData.days?.map((day: any) => ({
-                day: day.date,
-                balance: day[accountName] || startingBalance,
-                idealBalance: day[accountName] || startingBalance, // TODO: Calculate ideal balance if available
-                transactions: [] // Will be populated from transaction data
-            })) || [];
-
-            // For chat purposes, we want the current balance, so let's override the last entry
-            // to reflect today's actual balance
-            if (projectedBalances.length > 0) {
-                // Find today's entry or use the closest one
-                const todayIndex = projectedBalances.findIndex((pb: any) => pb.day === today);
-                if (todayIndex >= 0) {
-                    projectedBalances[todayIndex].balance = currentBalance;
-                } else {
-                    // Add today's balance as the latest entry
-                    projectedBalances.push({
-                        day: today,
-                        balance: currentBalance,
-                        idealBalance: currentBalance,
-                        transactions: []
-                    });
-                }
-            }
-
-            // Add transactions to each day
-            if (projectionData.txs) {
-                projectionData.txs.forEach((tx: any) => {
-                    const dayIndex = projectedBalances.findIndex((pb: any) => pb.day === tx.date);
-                    if (dayIndex >= 0) {
-                        // Determine the transaction impact on this account
-                        let amount = 0;
-                        let description = tx.label;
-
-                        if (tx.account === accountName) {
-                            amount = tx.type === 'expense' ? -tx.amount : tx.amount;
-                        } else if (tx.from === accountName) {
-                            amount = -tx.amount;
-                            description = `Transfer to ${tx.to}: ${tx.label}`;
-                        } else if (tx.to === accountName) {
-                            amount = tx.amount;
-                            description = `Transfer from ${tx.from}: ${tx.label}`;
-                        }
-
-                        if (amount !== 0) {
-                            projectedBalances[dayIndex].transactions.push({
-                                amount,
-                                description
-                            });
-                        }
-                    }
-                });
-            }
-
-            return {
-                accountName: accountName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-                startingBalance,
-                projectedBalances
-            };
-        });
-
-        // Transform goals data
-        const goalsArray = (goals || []).map((goal: any) => ({
-            goalName: goal.name || 'Unnamed Goal',
-            goalAmount: goal.targetAmount || 0,
-            goalSavedAmount: goal.startingBalance || 0 // This should be calculated from current progress
-        }));
-
         // Include conversation history (excluding the welcome message)
         const conversationHistory = messages
             .filter(msg => msg.id !== 'welcome' && msg.type !== 'user') // Exclude welcome and current user message
@@ -172,8 +76,8 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
                 start: dateRange.from,
                 end: dateRange.to
             },
-            accounts: accountsArray,
-            goals: goalsArray
+            currentDate: new Date().toISOString().split('T')[0], // Today's date in YYYY-MM-DD format
+            simulationData: simulationData || null
         };
     };
 
@@ -192,6 +96,10 @@ export default function ChatComponent({ projectionData, dateRange, accounts, goa
         setIsLoading(true);
 
         try {
+            if (!simulationData) {
+                throw new Error('Financial data is still loading. Please wait a moment and try again.');
+            }
+            
             const payload = preparePayload(input);
             
             const response = await fetch('/api/chat', {
