@@ -2137,7 +2137,8 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
                         {hasTransactions && (
                           <button
                             onClick={() => toggleAccountExpansion(r.id)}
-                            className={`group shrink-0 h-6 w-6 inline-flex items-center justify-center rounded-md transition text-gray-600 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-1 ${isExpanded ? 'rotate-90' : ''}`}
+                            className={`group shrink-0 h-6 w-6 inline-flex items-center justify-center rounded-md transition bg-transparent border-0 text-gray-600 hover:text-black hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-1 ${isExpanded ? 'rotate-90' : ''}`}
+                            style={{ color: 'rgb(75 85 99)', backgroundColor: 'transparent' }}
                             aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${r.id} transactions`}
                           >
                             <span className="transition-transform" aria-hidden>▶</span>
