@@ -24,6 +24,8 @@ export type TelemetryEvent =
   | { event: 'plan_backup_restored'; planned: number; oneOffs: number }
   | { event: 'budget_actual_added'; category: string; amount: number }
   | { event: 'budget_actual_removed'; category: string; amount: number }
+  | { event: 'planned_subtab_changed'; subtab: string }
+  | { event: 'flow_account_filter_changed'; account: string }
 
 export async function sendTelemetry(payload: TelemetryEvent) {
   try {

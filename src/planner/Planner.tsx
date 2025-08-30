@@ -342,6 +342,8 @@ export default function Planner(){
     // Default now Budgets if no stored preference
     return t==='editor' ? 'editor' : t==='planned' ? 'planned' : t==='goals' ? 'goals' : t==='chat' ? 'chat' : 'budgets'
   })
+  // Planned subtabs: Flow (analysis) & Edit (existing management UI)
+  const [plannedSubTab, setPlannedSubTab] = useState<'flow'|'edit'>('flow')
   const [budgetMonth, setBudgetMonth] = useState<string>(()=>{
     const d = new Date(); return d.toISOString().slice(0,7)
   })
@@ -1095,68 +1097,94 @@ export default function Planner(){
 
             {/* PLANNED TAB */}
             {mainTab==='planned' && (
-              <div className="flex flex-col gap-2">
-                <div className="sticky top-0 z-10 bg-white/90 backdrop-blur-sm -mx-4 px-4 pt-1 pb-2 border-b">
-                  <div className="flex flex-wrap items-center gap-2 w-full">
-                    <Input className="flex-1 min-w-[160px] w-full sm:w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
-                    <label className="text-xs sm:text-sm flex items-center gap-1 w-auto"><input type="checkbox" className="scale-90" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
-                    <Button size="sm" onClick={()=> setShowAddPlannedInline(s=>!s)} variant={showAddPlannedInline? 'secondary':'outline'} className="ml-auto order-3 sm:order-none">{showAddPlannedInline? 'Close form':'Add planned'}</Button>
-                  </div>
-                  {showAddPlannedInline && (
-                    <div className="mt-2 border rounded p-3 bg-white/70 overflow-x-auto">
-                      <AddPlannedForm onAdd={(p)=> { addPlanned(p); setShowAddPlannedInline(false) }} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} />
-                    </div>
-                  )}
-                </div>
-                <div className="text-xs border rounded divide-y max-h-[420px] sm:max-h-[560px] overflow-auto">
-                  {planned
-                    .filter(p=> !plannedActiveOnly || p.active)
-                    .filter(p=>{
-                      const q = plannedQuery.trim().toLowerCase()
-                      if (!q) return true
-                      const dest = p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')
-                      return [p.label, p.type, String(p.amount), dest, recurrenceSummary(p)].some(x=> String(x).toLowerCase().includes(q))
-                    })
-                    .map((p)=> (
-                    <div key={p.id} className="p-2 flex flex-col gap-1 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
-                      <div className="font-medium truncate sm:col-span-3" title={p.label}>{p.label}</div>
-                      <div className="text-gray-700 text-sm sm:col-span-2">{p.type} · €{p.amount}</div>
-                      <div className="text-gray-600 text-xs sm:text-sm sm:col-span-3 lg:col-span-2 xl:col-span-3">{recurrenceSummary(p)}</div>
-                      <div className="text-gray-600 truncate text-xs sm:text-sm sm:col-span-2" title={p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}>
-                        {p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}
-                        {p.spendClass && <span className="ml-1 text-[10px] uppercase text-gray-400">({p.spendClass[0]})</span>}
-                      </div>
-                      <div className="flex flex-nowrap gap-2 pt-1 sm:pt-0 sm:col-span-2 lg:col-span-3 xl:col-span-2 sm:justify-end">
-                        <Button size="sm" variant="outline" className="min-w-[64px]" onClick={()=> setEditPlanned(p)}>Edit</Button>
-                        <Button size="sm" variant={p.active?'secondary':'outline'} className="min-w-[64px]" onClick={()=> setPlanned(curr=> curr.map(x=> x.id===p.id ? { ...x, active: !x.active } : x))}>{p.active?'Active':'Off'}</Button>
-                        <Button size="sm" variant="outline" className="min-w-[64px]" onClick={()=> removePlanned(p.id)}>Remove</Button>
-                      </div>
-                    </div>
+              <div className="flex flex-col gap-4">
+                {/* Subtab switcher */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {(['flow','edit'] as const).map(st => (
+                    <Button
+                      key={st}
+                      size="sm"
+                      variant={plannedSubTab===st? 'secondary':'outline'}
+                      onClick={()=>{ setPlannedSubTab(st); sendTelemetry({ event:'planned_subtab_changed', subtab: st }) }}
+                    >
+                      {st==='flow' ? 'Flow' : 'Edit'}
+                    </Button>
                   ))}
-                  {planned.length===0 && <div className="p-2 text-gray-500">No planned items yet.</div>}
                 </div>
-                {editPlanned && (
-                  <EditPlannedDialog
-                    item={editPlanned}
-                    onClose={()=> setEditPlanned(null)}
-                    onDelete={()=>{ removePlanned(editPlanned.id); setEditPlanned(null) }}
-                    onDuplicate={()=>{
-                      const base = editPlanned
-                      const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
-                      const copy: Planned = { ...base, id, label: base.label + ' (copy)' }
-                      setPlanned(curr=> [...sanitizePlanned(curr), copy])
-                      sendTelemetry({ event:'planned_duplicated', id: base.id })
-                      setEditPlanned(null)
-                    }}
-                    onSave={(updated)=>{
-                      setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===updated.id ? sanitizePlanned([updated])[0] : x))
-                      sendTelemetry({ event:'planned_edited', id: updated.id })
-                      setEditPlanned(null)
-                    }}
-                    goals={goals || []}
-                    accounts={safeAccounts}
+                {plannedSubTab==='flow' && (
+                  <FlowAnalysisPanel
+                    start={start}
+                    end={end}
+                    projection={projection}
                     dynamicAccounts={dynamicAccounts}
+                    accounts={safeAccounts}
                   />
+                )}
+                {plannedSubTab==='edit' && (
+                  <div className="flex flex-col gap-2">
+                    <div className="sticky top-0 z-10 bg-white/90 backdrop-blur-sm -mx-4 px-4 pt-1 pb-2 border-b">
+                      <div className="flex flex-wrap items-center gap-2 w-full">
+                        <Input className="flex-1 min-w-[160px] w-full sm:w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
+                        <label className="text-xs sm:text-sm flex items-center gap-1 w-auto"><input type="checkbox" className="scale-90" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
+                        <Button size="sm" onClick={()=> setShowAddPlannedInline(s=>!s)} variant={showAddPlannedInline? 'secondary':'outline'} className="ml-auto order-3 sm:order-none">{showAddPlannedInline? 'Close form':'Add planned'}</Button>
+                      </div>
+                      {showAddPlannedInline && (
+                        <div className="mt-2 border rounded p-3 bg-white/70 overflow-x-auto">
+                          <AddPlannedForm onAdd={(p)=> { addPlanned(p); setShowAddPlannedInline(false) }} goals={goals || []} accounts={safeAccounts} dynamicAccounts={dynamicAccounts} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-xs border rounded divide-y max-h-[420px] sm:max-h-[560px] overflow-auto">
+                      {planned
+                        .filter(p=> !plannedActiveOnly || p.active)
+                        .filter(p=>{
+                          const q = plannedQuery.trim().toLowerCase()
+                          if (!q) return true
+                          const dest = p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')
+                          return [p.label, p.type, String(p.amount), dest, recurrenceSummary(p)].some(x=> String(x).toLowerCase().includes(q))
+                        })
+                        .map((p)=> (
+                        <div key={p.id} className="p-2 flex flex-col gap-1 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
+                          <div className="font-medium truncate sm:col-span-3" title={p.label}>{p.label}</div>
+                          <div className="text-gray-700 text-sm sm:col-span-2">{p.type} · €{p.amount}</div>
+                          <div className="text-gray-600 text-xs sm:text-sm sm:col-span-3 lg:col-span-2 xl:col-span-3">{recurrenceSummary(p)}</div>
+                          <div className="text-gray-600 truncate text-xs sm:text-sm sm:col-span-2" title={p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}>
+                            {p.account || (p.from && p.to ? `${p.from}→${p.to}` : '')}
+                            {p.spendClass && <span className="ml-1 text-[10px] uppercase text-gray-400">({p.spendClass[0]})</span>}
+                          </div>
+                          <div className="flex flex-nowrap gap-2 pt-1 sm:pt-0 sm:col-span-2 lg:col-span-3 xl:col-span-2 sm:justify-end">
+                            <Button size="sm" variant="outline" className="min-w-[64px]" onClick={()=> setEditPlanned(p)}>Edit</Button>
+                            <Button size="sm" variant={p.active?'secondary':'outline'} className="min-w-[64px]" onClick={()=> setPlanned(curr=> curr.map(x=> x.id===p.id ? { ...x, active: !x.active } : x))}>{p.active?'Active':'Off'}</Button>
+                            <Button size="sm" variant="outline" className="min-w-[64px]" onClick={()=> removePlanned(p.id)}>Remove</Button>
+                          </div>
+                        </div>
+                      ))}
+                      {planned.length===0 && <div className="p-2 text-gray-500">No planned items yet.</div>}
+                    </div>
+                    {editPlanned && (
+                      <EditPlannedDialog
+                        item={editPlanned}
+                        onClose={()=> setEditPlanned(null)}
+                        onDelete={()=>{ removePlanned(editPlanned.id); setEditPlanned(null) }}
+                        onDuplicate={()=>{
+                          const base = editPlanned
+                          const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
+                          const copy: Planned = { ...base, id, label: base.label + ' (copy)' }
+                          setPlanned(curr=> [...sanitizePlanned(curr), copy])
+                          sendTelemetry({ event:'planned_duplicated', id: base.id })
+                          setEditPlanned(null)
+                        }}
+                        onSave={(updated)=>{
+                          setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===updated.id ? sanitizePlanned([updated])[0] : x))
+                          sendTelemetry({ event:'planned_edited', id: updated.id })
+                          setEditPlanned(null)
+                        }}
+                        goals={goals || []}
+                        accounts={safeAccounts}
+                        dynamicAccounts={dynamicAccounts}
+                      />
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -1989,6 +2017,223 @@ function BalancesManagementPanel({
         })}
       </div>
       <div className="text-[11px] text-gray-500 pt-1">Edit balances inline; required accounts cannot be removed. Totals update instantly.</div>
+    </div>
+  )
+}
+
+// --- Flow Analysis Panel (In / Out breakdown for filtered period) ---
+function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }:{ start:string; end:string; projection:any; dynamicAccounts:string[]; accounts:Record<string,number> }){
+  const [selectedAccount, setSelectedAccount] = useState<string>('all')
+  const [expandedAccounts, setExpandedAccounts] = useState<Set<string>>(new Set())
+
+  // Filter transactions within the window
+  const windowTxs = useMemo(()=> (projection.txs||[]).filter((t:any)=> t.date>=start && t.date<=end), [projection.txs, start, end])
+
+  // Get transactions for a specific account
+  const getTransactionsForAccount = useCallback((accountId: string) => {
+    return windowTxs.filter((tx: any) => {
+      if (tx.type === 'income' || tx.type === 'expense') {
+        return (tx.account || 'personal') === accountId
+      } else if (tx.type === 'transfer') {
+        return tx.from === accountId || tx.to === accountId
+      }
+      return false
+    }).sort((a: any, b: any) => b.date.localeCompare(a.date))
+  }, [windowTxs])
+
+  // Aggregate per account inflows/outflows & net
+  const perAccount = useMemo(()=>{
+    const acc: Record<string, { in:number; out:number }> = {}
+    const ensure = (id:string)=>{ if(!acc[id]) acc[id]={ in:0, out:0 } }
+    for (const id of dynamicAccounts) ensure(id)
+    for (const tx of windowTxs){
+      if (tx.type==='income'){
+        const a = tx.account || 'personal'; ensure(a); acc[a].in += tx.amount
+      } else if (tx.type==='expense'){
+        const a = tx.account || 'personal'; ensure(a); acc[a].out += tx.amount
+      } else if (tx.type==='transfer'){
+        if (tx.from){ ensure(tx.from); acc[tx.from].out += tx.amount }
+        if (tx.to){ ensure(tx.to); acc[tx.to].in += tx.amount }
+      }
+    }
+    const rows = Object.entries(acc).map(([id,v])=> ({ id, in: v.in, out: v.out, net: v.in - v.out }))
+    rows.sort((a,b)=> Math.abs(b.net) - Math.abs(a.net))
+    return rows
+  }, [windowTxs, dynamicAccounts])
+
+  // Filter accounts based on selection
+  const filteredAccounts = useMemo(() => {
+    if (selectedAccount === 'all') return perAccount
+    return perAccount.filter(acc => acc.id === selectedAccount)
+  }, [perAccount, selectedAccount])
+
+  const toggleAccountExpansion = (accountId: string) => {
+    setExpandedAccounts(prev => {
+      const next = new Set(prev)
+      if (next.has(accountId)) {
+        next.delete(accountId)
+      } else {
+        next.add(accountId)
+      }
+      return next
+    })
+  }
+
+  const totalIn = filteredAccounts.reduce((a,b)=> a+b.in, 0)
+  const totalOut = filteredAccounts.reduce((a,b)=> a+b.out, 0)
+  const net = totalIn - totalOut
+
+  return (
+    <div className="space-y-5">
+      {/* KPI strip & filter (mobile-first stacking) */}
+      <div className="flex flex-col lg:flex-row gap-4 lg:items-end">
+        <div className="flex-1 grid grid-cols-3 gap-2 sm:gap-3 text-center">
+          <FlowStat label="In" value={totalIn} tone="in" />
+          <FlowStat label="Out" value={totalOut} tone="out" />
+          <FlowStat label="Net" value={net} tone={net>=0?'net':'risk'} />
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="min-w-[160px]">
+            <label className="block text-[10px] font-medium tracking-wide uppercase opacity-60 mb-1">Account</label>
+            <Select value={selectedAccount} onValueChange={(value) => {
+              setSelectedAccount(value)
+              sendTelemetry({ event: 'flow_account_filter_changed', account: value })
+            }} className="w-full">
+              <SelectItem value="all">All accounts</SelectItem>
+              {dynamicAccounts.map(accountId => (
+                <SelectItem key={accountId} value={accountId}>
+                  {accountId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                </SelectItem>
+              ))}
+            </Select>
+          </div>
+          <div className="text-[11px] text-gray-500 max-w-xs leading-snug sm:mt-0">Planned + one‑offs over range. Transfers: Out → source, In ← destination.</div>
+        </div>
+      </div>
+      {/* Table / card hybrid for responsiveness */}
+      <div className="border rounded-lg overflow-hidden">
+        <table className="w-full text-[11px] sm:text-xs md:text-sm">
+          <thead className="bg-gray-50 text-gray-600 sticky top-0 z-10">
+            <tr>
+              <th className="text-left font-medium px-3 py-2 w-[46%] sm:w-auto">Account</th>
+              <th className="text-right font-medium px-3 py-2">In</th>
+              <th className="text-right font-medium px-3 py-2">Out</th>
+              <th className="text-right font-medium px-3 py-2">Net</th>
+              <th className="text-right font-medium px-3 py-2 hidden md:table-cell">Start Bal</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y relative">
+            {filteredAccounts.map(r=>{
+              const netTone = r.net>0 ? 'text-emerald-600' : r.net<0 ? 'text-red-600' : 'text-gray-600'
+              const isExpanded = expandedAccounts.has(r.id)
+              const accountTxs = getTransactionsForAccount(r.id)
+              const hasTransactions = accountTxs.length > 0
+              
+              return (
+                <React.Fragment key={r.id}>
+                  <tr className="hover:bg-gray-50/60">
+                    <td className="px-2 sm:px-3 py-2 font-medium capitalize">
+                      <div className="flex items-start sm:items-center gap-2">
+                        {hasTransactions && (
+                          <button
+                            onClick={() => toggleAccountExpansion(r.id)}
+                            className={`group shrink-0 h-6 w-6 inline-flex items-center justify-center rounded-md transition text-gray-600 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-1 ${isExpanded ? 'rotate-90' : ''}`}
+                            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${r.id} transactions`}
+                          >
+                            <span className="transition-transform" aria-hidden>▶</span>
+                          </button>
+                        )}
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0 flex-1">
+                          <span className="truncate" title={r.id.replace(/_/g,' ')}>{r.id.replace(/_/g,' ')}</span>
+                          {hasTransactions && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 mt-0.5 sm:mt-0">{accountTxs.length}</span>
+                          )}
+                          {/* Removed mobile start balance per UI direction */}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-2 sm:px-3 py-2 text-right tabular-nums text-emerald-600">{fmtEUR(r.in)}</td>
+                    <td className="px-2 sm:px-3 py-2 text-right tabular-nums text-red-600">{fmtEUR(r.out)}</td>
+                    <td className={`px-2 sm:px-3 py-2 text-right tabular-nums font-semibold ${netTone}`}>{fmtEUR(r.net)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-500 hidden md:table-cell">{fmtEUR(accounts[r.id]||0)}</td>
+                  </tr>
+                  {isExpanded && hasTransactions && (
+                    <tr>
+                      <td colSpan={5} className="px-0 py-0 bg-gray-50/40">
+                        <div className="mx-1 sm:mx-3 mb-2 border-l-2 border-gray-200 bg-gray-50/70 rounded-r-md">
+                          <div className="max-h-56 overflow-y-auto overscroll-contain scroll-smooth">
+                            <div className="divide-y divide-gray-200">
+                              {accountTxs.map((tx: any, idx: number) => {
+                                const isInflow = (tx.type === 'income') || 
+                                                (tx.type === 'transfer' && tx.to === r.id)
+                                const isOutflow = (tx.type === 'expense') || 
+                                                 (tx.type === 'transfer' && tx.from === r.id)
+                                const flowType = isInflow ? 'in' : isOutflow ? 'out' : 'neutral'
+                                const flowSymbol = isInflow ? '+' : isOutflow ? '−' : '='
+                                const flowColor = isInflow ? 'text-emerald-600' : isOutflow ? 'text-red-600' : 'text-gray-500'
+                                
+                                let description = tx.label || 'Transaction'
+                                if (tx.type === 'transfer') {
+                                  if (tx.from === r.id) {
+                                    description = `${description} → ${tx.to?.replace(/_/g, ' ')}`
+                                  } else {
+                                    description = `${description} ← ${tx.from?.replace(/_/g, ' ')}`
+                                  }
+                                }
+                                
+                                return (
+                                  <div key={idx} className="px-3 sm:px-4 py-1.5 flex items-center justify-between text-[11px] sm:text-xs hover:bg-white/70 transition-colors">
+                                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                                      <span className="opacity-60 text-[10px] tabular-nums font-mono w-11 flex-shrink-0">{tx.date.slice(5).replace('-', '/')}</span>
+                                      <span className="truncate" title={description}>{description}</span>
+                                      <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${
+                                        tx.type === 'income' ? 'bg-emerald-100 text-emerald-700' :
+                                        tx.type === 'expense' ? 'bg-red-100 text-red-700' :
+                                        'bg-gray-200 text-gray-700'
+                                      }`}>{tx.type}</span>
+                                    </div>
+                                    <div className={`font-semibold tabular-nums flex items-center gap-1 ${flowColor}`}>
+                                      <span className="text-[10px]">{flowSymbol}</span>
+                                      <span>{fmtEUR(tx.amount)}</span>
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              )
+            })}
+            {filteredAccounts.length===0 && (
+              <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500">No activity in this range.</td></tr>
+            )}
+          </tbody>
+          <tfoot>
+            <tr className="bg-gray-50 font-medium">
+              <td className="px-3 py-2 text-right">Totals</td>
+              <td className="px-3 py-2 text-right tabular-nums text-emerald-600">{fmtEUR(totalIn)}</td>
+              <td className="px-3 py-2 text-right tabular-nums text-red-600">{fmtEUR(totalOut)}</td>
+              <td className={`px-3 py-2 text-right tabular-nums font-semibold ${net>=0?'text-emerald-600':'text-red-600'}`}>{fmtEUR(net)}</td>
+              <td className="px-3 py-2 hidden md:table-cell" />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+  {/* Sparkline removed per UI refinement request */}
+    </div>
+  )
+}
+
+function FlowStat({ label, value, tone }:{ label:string; value:number; tone:'in'|'out'|'net'|'risk' }){
+  const toneCls = tone==='in' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : tone==='out' ? 'bg-red-50 text-red-700 border-red-200' : tone==='risk' ? 'bg-red-100 text-red-700 border-red-300' : value>=0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-gray-100 text-gray-700 border-gray-300'
+  return (
+    <div className={`rounded-lg border px-3 py-2 flex flex-col items-center justify-center shadow-sm ${toneCls}`}>
+      <div className="text-[10px] tracking-wide uppercase font-medium opacity-70">{label}</div>
+      <div className="text-sm sm:text-base font-semibold tabular-nums">{fmtEUR(value)}</div>
     </div>
   )
 }
