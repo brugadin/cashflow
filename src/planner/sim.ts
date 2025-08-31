@@ -35,56 +35,164 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
   const until = rec.until ? new Date(rec.until) : end
   const startOfWindow = new Date(start)
   startOfWindow.setHours(0, 0, 0, 0)
+  
+  // Current date for budget override logic
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
 
-  // Helper function to get budget actuals for a specific month/year and category
-  const getBudgetActualsForMonth = (date: Date, category: string) => {
+  // Helper function to get budget actuals for a specific occurrence and category
+  const getBudgetActualsForOccurrence = (occurrenceDate: Date, category: string) => {
     if (!budgetActuals || !category) return []
-    const year = date.getFullYear()
-    const month = date.getMonth() + 1
-    const monthKey = `${year}-${month.toString().padStart(2, '0')}`
     
-    return budgetActuals.filter(actual => 
-      actual.category === category && 
-      actual.date.startsWith(monthKey)
-    )
-  }
-
-  // Helper function to calculate remaining budget amount for the month
-  const getRemainingBudgetAmount = (date: Date, originalAmount: number) => {
-    if (!p.budgetCategory) return originalAmount
+    // Generate all occurrences to find the correct period for this occurrence
+    const allOccurrences = generateAllOccurrences()
+    const currentOccurrenceIndex = allOccurrences.findIndex(occ => occ.getTime() === occurrenceDate.getTime())
     
-    const actuals = getBudgetActualsForMonth(date, p.budgetCategory)
-    const totalActuals = actuals.reduce((sum, actual) => sum + actual.amount, 0)
+    if (currentOccurrenceIndex === -1) return []
     
-    // For recurring expenses, reduce the planned amount by actual expenses
-    // This ensures that when users enter actual expenses, the recurring amount decreases
-    let adjustedAmount = originalAmount - totalActuals
+    // Define the period for this specific occurrence based on recurrence type
+    let periodStart: Date
+    let periodEnd: Date
     
-    // For monthly recurring expenses, we need to consider the full month's budget
-    if (rec.kind === 'monthly_fixed' || rec.kind === 'monthly_eom' || rec.kind === 'monthly_lbd') {
-      // The adjustment should be the total actuals for the month
-      adjustedAmount = Math.max(0, originalAmount - totalActuals)
-    } else if (rec.kind === 'weekly') {
-      // For weekly expenses, distribute the adjustment across all weeks in the month
-      const year = date.getFullYear()
-      const month = date.getMonth() + 1
-      const daysInMonth = new Date(year, month, 0).getDate()
-      const weeksInMonth = Math.ceil(daysInMonth / 7)
-      const weeklyAdjustment = totalActuals / weeksInMonth
-      adjustedAmount = Math.max(0, originalAmount - weeklyAdjustment)
+    if (rec.kind === 'weekly') {
+      // For weekly: match actuals from the previous occurrence (or start) up to this occurrence
+      if (currentOccurrenceIndex === 0) {
+        // First occurrence: use 7 days before as period start
+        periodStart = new Date(occurrenceDate)
+        periodStart.setDate(periodStart.getDate() - 7)
+      } else {
+        // Use previous occurrence as period start
+        periodStart = new Date(allOccurrences[currentOccurrenceIndex - 1])
+        periodStart.setDate(periodStart.getDate() + 1) // Day after previous occurrence
+      }
+      periodEnd = new Date(occurrenceDate)
+    } else if (rec.kind === 'monthly_fixed' || rec.kind === 'monthly_eom' || rec.kind === 'monthly_lbd') {
+      // For monthly: match actuals from the entire month
+      periodStart = new Date(occurrenceDate.getFullYear(), occurrenceDate.getMonth(), 1)
+      periodEnd = new Date(occurrenceDate.getFullYear(), occurrenceDate.getMonth() + 1, 0)
+    } else {
+      // For one-time occurrences, use the exact date
+      periodStart = new Date(occurrenceDate)
+      periodEnd = new Date(occurrenceDate)
     }
     
-    return Math.max(0, adjustedAmount)
+    // Filter budget actuals that fall within this occurrence's period
+    return budgetActuals.filter(actual => {
+      if (actual.category !== category) return false
+      
+      const actualDate = new Date(actual.date)
+      return actualDate >= periodStart && actualDate <= periodEnd
+    })
+  }
+
+  // Helper function to generate all occurrences for period calculation
+  const generateAllOccurrences = () => {
+    const occurrences: Date[] = []
+    
+    switch (rec.kind) {
+      case 'weekly': {
+        let d = new Date(p.start)
+        const wantDow = rec.dayOfWeek ?? 0
+        while (d.getDay() !== wantDow) d = addDays(d, 1)
+        
+        while (d <= until) {
+          occurrences.push(new Date(d))
+          d = addDays(d, 7)
+        }
+        break
+      }
+      case 'monthly_fixed': {
+        const planStart = new Date(p.start)
+        let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
+        
+        while (iter <= until) {
+          const yearStr = iter.getFullYear().toString()
+          const monthStr = (iter.getMonth() + 1).toString().padStart(2, '0')
+          const dayStr = (rec.day || 1).toString().padStart(2, '0')
+          const dateStr = `${yearStr}-${monthStr}-${dayStr}`
+          const d = new Date(dateStr)
+          
+          if (d >= planStart) {
+            occurrences.push(applyStaggerDate(d, p, settings))
+          }
+          iter.setMonth(iter.getMonth() + 1, 1)
+        }
+        break
+      }
+      case 'monthly_eom': {
+        const planStart = new Date(p.start)
+        let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
+        
+        while (iter <= until) {
+          const d = endOfMonth(iter)
+          if (d >= planStart) {
+            occurrences.push(new Date(d))
+          }
+          iter.setMonth(iter.getMonth() + 1, 1)
+        }
+        break
+      }
+      case 'monthly_lbd': {
+        const planStart = new Date(p.start)
+        let iter = new Date(planStart.getFullYear(), planStart.getMonth(), 1)
+        
+        while (iter <= until) {
+          const d = lastBusinessDay(iter)
+          if (d >= planStart) {
+            occurrences.push(new Date(d))
+          }
+          iter.setMonth(iter.getMonth() + 1, 1)
+        }
+        break
+      }
+    }
+    
+    return occurrences.sort((a, b) => a.getTime() - b.getTime())
+  }
+
+  // Helper function to calculate remaining budget amount for a specific occurrence
+  const getRemainingBudgetAmount = (occurrenceDate: Date, originalAmount: number) => {
+    if (!p.budgetCategory) return originalAmount
+    
+    const actuals = getBudgetActualsForOccurrence(occurrenceDate, p.budgetCategory)
+    const totalActuals = actuals.reduce((sum, actual) => sum + Math.abs(actual.amount), 0)
+    
+    // Reduce the planned amount by actual expenses for this specific occurrence
+    const adjustedAmount = Math.max(0, Math.abs(originalAmount) - totalActuals)
+    
+    return originalAmount < 0 ? -adjustedAmount : adjustedAmount
+  }
+
+  // Helper function to check if budget actuals should override this specific recurring transaction
+  const shouldSkipDueToBudgetOverride = (occurrenceDate: Date) => {
+    // Only apply budget override logic for recurring transactions with budget categories
+    if (!p.budgetCategory || rec.kind === 'none') return false
+    
+    // Only override if today >= occurrence date (date has passed or is today)
+    if (today < occurrenceDate) return false
+    
+    // Check if there are any budget actuals for this specific occurrence period
+    const actuals = getBudgetActualsForOccurrence(occurrenceDate, p.budgetCategory)
+    const totalActuals = actuals.reduce((sum, actual) => sum + Math.abs(actual.amount), 0)
+    
+    // If any budget was used (even €0.01), skip the recurring transaction
+    return totalActuals > 0
   }
 
   const push = (d: Date, customAmount?: number) => {
     if (d < start || d > end) return
     
-    // Use custom amount if provided, otherwise calculate remaining budget amount
-    const finalAmount = customAmount !== undefined ? customAmount : getRemainingBudgetAmount(d, p.amount)
+    // Check if this specific occurrence should be skipped due to budget override
+    if (shouldSkipDueToBudgetOverride(d)) {
+      return // Skip this recurring transaction entirely
+    }
+    
+    // Use custom amount if provided, otherwise calculate remaining budget amount for future dates
+    const finalAmount = customAmount !== undefined ? customAmount : 
+      (today < d ? getRemainingBudgetAmount(d, p.amount) : p.amount)
     
     // Only add the transaction if there's a remaining amount
-    if (finalAmount > 0.01) {
+    if (Math.abs(finalAmount) > 0.01) {
       out.push({
         id: `${p.id}-${iso(d)}`,
         date: iso(d),
@@ -96,6 +204,8 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
         label: p.label,
         // propagate conscious spending classification if present
         spendClass: (p as any).spendClass,
+        // propagate budget category for conscious spending calculation
+        budgetCategory: p.budgetCategory,
       })
     }
   }

@@ -536,124 +536,33 @@ export default function Planner(){
   const consciousSpending = useMemo(()=>{
     const sums: Record<'fixed'|'investments'|'savings'|'wants', number> = { fixed:0, investments:0, savings:0, wants:0 }
     
-    // Helper to get full planned budget for category for a month (ignoring budget reductions)
-    function getFullPlannedFor(cat: string, year: number, month: number) {
-      let total = 0
-      for (const p of planned) {
-        if (!p.active || p.type !== 'expense' || p.budgetCategory !== cat) continue
-        if (p.recurrence?.kind === 'weekly') {
-          const daysInMonth = new Date(year, month, 0).getDate()
-          const weeksInMonth = Math.round(daysInMonth / 7)
-          total += p.amount * weeksInMonth
-        } else {
-          total += p.amount
-        }
-      }
-      return total
-    }
-    
-    // Helper to determine if a transaction belongs to a budget category
-    function getBudgetCategoryForTransaction(transaction: any) {
-      // Check if the transaction ID matches a planned item with a budget category
-      for (const p of planned) {
-        if (p.budgetCategory && transaction.id?.startsWith(p.id + '-')) {
-          return p.budgetCategory
-        }
-      }
-      return null
-    }
-    
-    // First pass: collect all budget actuals to calculate overspend
-    const monthlyBudgetActuals: Record<string, Record<string, number>> = {}
-    for (const a of budgetActuals) {
-      const aDate = new Date(a.date)
-      if (aDate < new Date(start) || aDate > new Date(end)) continue
-      
-      const ym = a.date.slice(0, 7)
-      monthlyBudgetActuals[ym] = monthlyBudgetActuals[ym] || {}
-      monthlyBudgetActuals[ym][a.category] = (monthlyBudgetActuals[ym][a.category] || 0) + a.amount
-    }
-
-    // First, identify all budget categories in the date range and process them once
-    const budgetCategoriesInRange = new Set<string>()
-    for (const t of projection.txs) {
-      if (t.date < start || t.date > end) continue
-      if ((t as any).budgetCategory) {
-        budgetCategoriesInRange.add((t as any).budgetCategory)
-      }
-    }
-    
-    // Process each budget category exactly once to add full planned amount + overspend
-    const processedBudgetCategories = new Set<string>()
-    for (const category of budgetCategoriesInRange) {
-      // Skip if we've already processed this category in this calculation
-      if (processedBudgetCategories.has(category)) {
-        continue
-      }
-      processedBudgetCategories.add(category)
-      
-      // Find a transaction with this budget category to get the spendClass
-      const sampleTransaction = projection.txs.find(t => 
-        t.date >= start && t.date <= end && (t as any).budgetCategory === category
-      )
-      
-      if (!sampleTransaction) continue
-      
-      const cls = (sampleTransaction as any).spendClass as keyof typeof sums | undefined
-      if (!cls || sums[cls] == null) continue
-      
-      // Get the date for this category (use first transaction's date)
-      const tDate = new Date(sampleTransaction.date)
-      const fullPlanned = getFullPlannedFor(category, tDate.getFullYear(), tDate.getMonth() + 1)
-      
-      // Calculate overspend
-      const ym = `${tDate.getFullYear()}-${(tDate.getMonth() + 1).toString().padStart(2, '0')}`
-      const actualAmount = monthlyBudgetActuals[ym]?.[category] || 0
-      const overspend = Math.max(0, actualAmount - fullPlanned)
-      
-      // Add the full planned amount
-      sums[cls] += fullPlanned
-      
-      // Check for overspend and add that too
-      if (overspend > 0) {
-        sums[cls] += overspend
-      }
-    }
-
-    // Process all other transactions (skip budget-related ones since we handled them above)
+    // Process all transactions from the simulation (which already includes budget logic)
     for (const t of projection.txs){
       if (t.date < start || t.date > end) continue
+      if (t.type !== 'expense' && t.type !== 'transfer') continue // Only count outflows
       
-      // Skip all transactions with budget categories (we processed them above)
-      if ((t as any).budgetCategory) {
-        continue
-      }
-      
-      // Also skip regular planned transactions if they belong to a budget category we already processed
-      const transactionBudgetCategory = getBudgetCategoryForTransaction(t)
-      if (transactionBudgetCategory && budgetCategoriesInRange.has(transactionBudgetCategory)) {
-        continue
-      }
+      const absAmount = Math.abs(t.amount)
+      if (absAmount <= 0.01) continue // Skip tiny amounts
       
       const cls = (t as any).spendClass as keyof typeof sums | undefined
       
-      // Handle all other transactions normally
-      if (t.type==='expense'){
-        // Directly classified expense
+      // Handle expenses by spendClass
+      if (t.type === 'expense' && cls && sums[cls] != null) {
+        sums[cls] += absAmount
+      }
+      // Handle transfers by spendClass or destination inference
+      else if (t.type === 'transfer') {
         if (cls && sums[cls] != null) {
-          sums[cls] += t.amount
-        }
-      } else if (t.type==='transfer'){
-        // If user explicitly classified the transfer, respect that (e.g., personal->shared marked Fixed)
-        if (cls && sums[cls] != null) {
-          sums[cls] += t.amount
+          // Use explicit spendClass if available
+          sums[cls] += absAmount
         } else {
-          // Otherwise infer Investments / Savings from destination accounts
-          if (t.to==='invest') {
-            sums.investments += t.amount
+          // Infer category from destination account
+          if (t.to === 'invest') {
+            sums.investments += absAmount
           } else if (['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(String(t.to))) {
-            sums.savings += t.amount
+            sums.savings += absAmount
           }
+          // Note: transfers without explicit classification don't count in conscious spending
         }
       }
     }
@@ -665,7 +574,7 @@ export default function Planner(){
       { key:'wants', label:'Wants', value: sums.wants, color:'#d97706' }
     ]
     return segments.filter(s=> s.value > 0.01)
-  }, [projection.txs, start, end, budgetActuals, planned])
+  }, [projection.txs, start, end])
   const consciousTotal = useMemo(()=> consciousSpending.reduce((a,b)=> a + b.value, 0), [consciousSpending])
 
   // send lightweight telemetry on settings change and one-off additions
