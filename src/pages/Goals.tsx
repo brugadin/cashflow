@@ -1,18 +1,16 @@
-import React, { useMemo, useState, useEffect } from 'react'
+import React, { useMemo, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Goal, estimateEta, isOnTrack, requiredMonthly } from '@/lib/goals'
+import { usePersistedState } from '@/hooks/usePersistedState'
 
 type Accounts = Record<string, number>
 
 function useGoals(){
-  const [goals, setGoals] = useState<Goal[]>(()=>{
-    const raw = localStorage.getItem('tacp.v2.goals')
-    try{ return raw ? JSON.parse(raw) : [] } catch { return [] }
-  })
-  useEffect(()=>{ localStorage.setItem('tacp.v2.goals', JSON.stringify(goals)) }, [goals])
+  const emptyGoals = useMemo<Goal[]>(()=> [], [])
+  const { data: goals, setData: setGoals } = usePersistedState<Goal[]>('goals', emptyGoals)
   return { goals, setGoals }
 }
 

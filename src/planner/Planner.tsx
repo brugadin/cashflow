@@ -7,7 +7,7 @@ import { Select, SelectItem } from '@/components/ui/select'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell, BarChart, Bar, Legend } from 'recharts'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
-import { usePersistedState, useUserData, useSyncStatus } from '@/hooks/usePersistedState'
+import { usePersistedState, useSyncStatus } from '@/hooks/usePersistedState'
 import {
   AccountId,
   AccountsMap,
@@ -151,18 +151,7 @@ export default function Planner(){
   const setStart = (v:string)=> setDateRange(dr=> ({ ...dr, start: v }))
   const setEnd = (v:string)=> setDateRange(dr=> ({ ...dr, end: v }))
   // Balances have their own effective start date, independent from the filter
-  const [balancesStart, setBalancesStart] = useState<string>(()=>{
-    try{ return localStorage.getItem('planner_balances_start') || iso(startDefault) }catch{ return iso(startDefault) }
-  })
-  
-  // Persist balancesStart to localStorage when it changes
-  useEffect(() => {
-    try {
-      localStorage.setItem('planner_balances_start', balancesStart)
-    } catch (error) {
-      console.warn('Failed to persist balancesStart to localStorage:', error)
-    }
-  }, [balancesStart])
+  const [balancesStart, setBalancesStart] = useState<string>(()=> iso(startDefault))
 
   // Stable defaults to prevent infinite loops in usePersistedState
   const emptyOneOffs = useMemo(() => [], [])
@@ -222,7 +211,6 @@ export default function Planner(){
 
   // Sync status for UI feedback
   const { pendingCount, hasPendingSync } = useSyncStatus()
-  const { migrateFromLocalStorage } = useUserData()
 
   // Ensure we always have core accounts, even if the API doesn't return them yet
   // Also migrate legacy hardcoded accounts for existing users
@@ -272,10 +260,8 @@ export default function Planner(){
 
   const [isInitialLoad, setIsInitialLoad] = useState(true)
   const [serverConfigLoaded, setServerConfigLoaded] = useState(false)
-  const [settings, setSettings] = useState<SettingsState>(()=>{
-    const saved = localStorage.getItem('planner_settings')
-    try{ return ensureSettings(saved ? JSON.parse(saved) : defaultSettings) } catch{ return ensureSettings(defaultSettings) }
-  })
+  const [serverConfigWritable, setServerConfigWritable] = useState(false)
+  const [settings, setSettings] = useState<SettingsState>(()=> ensureSettings(defaultSettings))
   const exportPlanJson = () => {
     const backup = {
       version: 'tacp.v2',
@@ -316,10 +302,7 @@ export default function Planner(){
           setPlanned(nextPlanned)
           setOneOffs(nextOneOffs)
           setSettings(nextSettings)
-          try{
-            localStorage.setItem('tacp.v2.goals', JSON.stringify(nextGoals))
-            setGoals(nextGoals)
-          }catch{}
+          setGoals(nextGoals)
           sendTelemetry({ event:'plan_backup_restored', planned: nextPlanned.length, oneOffs: nextOneOffs.length })
           alert('Plan restored successfully.')
         }catch(err){
@@ -350,25 +333,6 @@ export default function Planner(){
   const [chartTab, setChartTab] = useState<'projection'|'balances'|'allocation'>('projection')
   const [editPlanned, setEditPlanned] = useState<Planned|null>(null)
 
-  // Migration effect - run once to migrate localStorage data to database
-  useEffect(() => {
-    const performMigration = async () => {
-      try {
-        const migrationKey = 'tacp.v2.migratedToDatabase'
-        if (!localStorage.getItem(migrationKey)) {
-          console.log('Performing one-time migration from localStorage to database...')
-          await migrateFromLocalStorage()
-          localStorage.setItem(migrationKey, new Date().toISOString())
-          console.log('Migration completed successfully')
-        }
-      } catch (error) {
-        console.error('Migration failed:', error)
-      }
-    }
-
-    performMigration()
-  }, [migrateFromLocalStorage])
-
   // derive planned with goals auto-contributions injected
   const stableGoals = useMemo(() => goals, [JSON.stringify(goals)])
   useEffect(()=>{
@@ -384,13 +348,17 @@ export default function Planner(){
 
   // Load server-side config override if present
   useEffect(()=>{
-    fetch('/api/config/planner_settings').then(r=>r.json()).then((res)=>{
+    fetch('/api/config/planner_settings').then((response)=>{
+      if (!response.ok) throw new Error(`Failed to load planner settings (${response.status})`)
+      return response.json()
+    }).then((res)=>{
       if (res && res.value){
         setSettings((s)=> {
           const currentSettings = s || defaultSettings
           return ensureSettings({ ...currentSettings, ...res.value })
         })
       }
+      setServerConfigWritable(true)
       setServerConfigLoaded(true)
     }).catch(()=>{
       setServerConfigLoaded(true)
@@ -414,11 +382,10 @@ export default function Planner(){
     }
   }, [serverConfigLoaded, dateRangeLoading, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading])
 
-  // Keep balances start in localStorage for now (session-specific)
-  useEffect(()=>{ try{ localStorage.setItem('planner_balances_start', balancesStart) }catch{} }, [balancesStart])
-  
   // Persist overdraft settings server-side so they survive devices/sessions
   useEffect(()=>{
+    if (!serverConfigWritable) return
+
     const payload = {
       overdraftLimit: settings.overdraftLimit,
       guardrailFloor: settings.guardrailFloor,
@@ -435,7 +402,7 @@ export default function Planner(){
       }catch{}
     }, 300)
     return ()=>{ clearTimeout(t); ctrl.abort() }
-  }, [settings.overdraftLimit, settings.guardrailFloor])
+  }, [serverConfigWritable, settings.overdraftLimit, settings.guardrailFloor])
 
   // Budget integration is now handled directly in simulation via expandPlanned
   // This replaces the previous overspend synthetic one-offs approach

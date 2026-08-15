@@ -1,5 +1,4 @@
-// React hooks for database-backed state management
-// Replaces localStorage usage with API-backed persistence
+// React hooks for server-backed state management
 
 import { useState, useEffect, useCallback } from 'react'
 import { getDataSync, DataType } from '@/lib/dataSync'
@@ -44,29 +43,14 @@ export function usePersistedState<T>(
             setDataState(parsedData)
             setIsOffline(false)
           } else {
-            // Attempt a localStorage fallback BEFORE applying default (helps if server write failed previously)
-            let restored = null as any
-            try {
-              const lsRaw = localStorage.getItem(`tacp.v2.${dataType}`)
-              if (lsRaw) restored = JSON.parse(lsRaw)
-            } catch { /* ignore */ }
-
-            const valueToUse = restored ?? defaultValue
-            setDataState(valueToUse)
-
-            // Only auto-initialize once per dataType to avoid overwriting subsequent user edits
-            const initMarker = `tacp.init.${dataType}`
-            if (!localStorage.getItem(initMarker)) {
-              try { localStorage.setItem(initMarker, new Date().toISOString()) } catch {}
-              try {
-                const serialized = serialize ? serialize(valueToUse) : (valueToUse as any)
-                dataSync.set(dataType, serialized)
-              } catch { /* ignore */ }
-            }
+            setDataState(defaultValue)
+            setIsOffline(false)
+            const serialized = serialize ? serialize(defaultValue) : defaultValue
+            await dataSync.set(dataType, serialized)
           }
         }
       } catch (err) {
-        console.warn(`Failed to load ${dataType}, using offline mode:`, err)
+        console.warn(`Failed to load ${dataType} from the server:`, err)
         if (mounted) {
           setError(err as Error)
           setIsOffline(true)
@@ -122,7 +106,7 @@ export function usePersistedState<T>(
   }
 }
 
-// Hook for batch loading all user data (useful for migration)
+// Hook for batch loading all user data
 export function useUserData() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<Error | null>(null)
@@ -157,24 +141,8 @@ export function useUserData() {
     }
   }, [])
 
-  const migrateFromLocalStorage = useCallback(async () => {
-    setIsLoading(true)
-    setError(null)
-    
-    try {
-      const dataSync = getDataSync()
-      await dataSync.migrateFromLocalStorage()
-    } catch (err) {
-      setError(err as Error)
-      throw err
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
   return {
     loadAll,
-    migrateFromLocalStorage,
     isLoading,
     error
   }

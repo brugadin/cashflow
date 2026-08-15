@@ -1,5 +1,5 @@
 import { monitoredFetch } from './monitoredFetch'
-// Provides seamless migration and real-time sync capabilities
+// Provides server-backed persistence and real-time sync capabilities
 
 type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range'
 
@@ -12,6 +12,7 @@ interface DataSyncOptions {
 
 class DataSync {
   private cache = new Map<string, any>()
+  private inFlight = new Map<DataType, Promise<any>>()
   private syncQueue = new Set<string>()
   private syncing = false
   private options: Required<DataSyncOptions>
@@ -82,40 +83,28 @@ class DataSync {
   }
 
   async get<T = any>(dataType: DataType): Promise<T | null> {
-    // Check cache first
     const cacheKey = dataType
     if (this.cache.has(cacheKey)) {
       return this.cache.get(cacheKey)
     }
 
-    // Basic de-dupe throttling: if a fetch for this dataType was very recent,
-    // reuse localStorage fallback rather than hammering the API repeatedly.
-    // (Lightweight; can be replaced with a more robust timestamp map if needed.)
-    // We'll store a transient marker in cache as undefined during in-flight call
-    if ((this as any)._inflight?.[cacheKey]) {
-      return this.getFromLocalStorage(dataType)
+    const existingRequest = this.inFlight.get(dataType)
+    if (existingRequest) {
+      return existingRequest
     }
-    (this as any)._inflight = (this as any)._inflight || {}
-    ;(this as any)._inflight[cacheKey] = true
 
-    // Try to get from API
-    try {
+    const request = (async () => {
       const result = await this.retryOperation(async () => {
         return this.apiCall('GET', `/${dataType}`)
       })
-      
+
       const data = result.data
       this.cache.set(cacheKey, data)
       return data
-    } catch (error) {
-      console.warn(`Failed to get ${dataType} from API, checking localStorage:`, error)
-      
-      // Fallback to localStorage
-      return this.getFromLocalStorage(dataType)
-    }
-    finally {
-      if ((this as any)._inflight) delete (this as any)._inflight[cacheKey]
-    }
+    })().finally(() => this.inFlight.delete(dataType))
+
+    this.inFlight.set(dataType, request)
+    return request
   }
 
   async set(dataType: DataType, data: any): Promise<void> {
@@ -124,10 +113,7 @@ class DataSync {
     
     // Add to sync queue
     this.syncQueue.add(dataType)
-    
-    // Also save to localStorage as backup
-    this.saveToLocalStorage(dataType, data)
-    
+
     // Try to sync immediately if not already syncing
     if (!this.syncing) {
       this.performSync()
@@ -171,79 +157,6 @@ class DataSync {
     }, this.options.syncInterval)
   }
 
-  private getFromLocalStorage<T = any>(dataType: DataType): T | null {
-    const keys = this.getLocalStorageKeys(dataType)
-    
-    for (const key of keys) {
-      try {
-        const stored = localStorage.getItem(key)
-        if (stored) {
-          return JSON.parse(stored)
-        }
-      } catch (error) {
-        console.warn(`Failed to parse localStorage key ${key}:`, error)
-      }
-    }
-    
-    return null
-  }
-
-  private saveToLocalStorage(dataType: DataType, data: any): void {
-    const key = this.getPrimaryLocalStorageKey(dataType)
-    try {
-      localStorage.setItem(key, JSON.stringify(data))
-    } catch (error) {
-      console.warn(`Failed to save to localStorage:`, error)
-    }
-  }
-
-  private getLocalStorageKeys(dataType: DataType): string[] {
-    switch (dataType) {
-      case 'accounts':
-        return ['tacp.v2.accounts', 'planner_accounts_v2', 'planner_accounts']
-      case 'planned':
-        return ['tacp.v2.planned', 'planner_planned']
-      case 'oneoffs':
-        return ['planner_oneoffs']
-      case 'goals':
-        return ['tacp.v2.goals']
-      case 'ui_preferences':
-        return ['planner_ui_preferences']
-      case 'budget_actuals':
-        return ['planner_budget_actuals']
-      default:
-        return []
-    }
-  }
-
-  private getPrimaryLocalStorageKey(dataType: DataType): string {
-    switch (dataType) {
-      case 'accounts': return 'tacp.v2.accounts'
-      case 'planned': return 'tacp.v2.planned'
-      case 'oneoffs': return 'planner_oneoffs'
-      case 'goals': return 'tacp.v2.goals'
-  case 'ui_preferences': return 'planner_ui_preferences'
-  case 'budget_actuals': return 'planner_budget_actuals'
-      default: return `tacp.v2.${dataType}`
-    }
-  }
-
-  async migrateFromLocalStorage(): Promise<void> {
-    const dataTypes: DataType[] = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals']
-    
-    for (const dataType of dataTypes) {
-      try {
-        const localData = this.getFromLocalStorage(dataType)
-        if (localData) {
-          console.log(`Migrating ${dataType} from localStorage...`)
-          await this.set(dataType, localData)
-        }
-      } catch (error) {
-        console.error(`Failed to migrate ${dataType}:`, error)
-      }
-    }
-  }
-
   // Get pending sync count for UI status
   getPendingSyncCount(): number {
     return this.syncQueue.size
@@ -257,6 +170,7 @@ class DataSync {
   // Clear all cached data (useful for testing)
   clearCache(): void {
     this.cache.clear()
+    this.inFlight.clear()
     this.syncQueue.clear()
   }
 }
