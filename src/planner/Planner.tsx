@@ -22,6 +22,7 @@ import {
   addMonths,
   iso,
   isIsoDate,
+  getProjectionStartDate,
   fmtEUR,
   recurrenceSummary,
   Recurrence,
@@ -153,7 +154,7 @@ export default function Planner(){
   const end = dateRange.end || iso(endDefault)
   const setStart = (v:string)=> setDateRange(dr=> ({ ...dr, start: v }))
   const setEnd = (v:string)=> setDateRange(dr=> ({ ...dr, end: v }))
-  // Balances have their own effective start date, independent from the filter
+  // Future views retain the balance anchor; earlier views include transactions before it.
   const { data: balancesStart, setData: setBalancesStart, isLoading: balancesStartLoading, error: balancesStartError, isOffline: balancesStartOffline } = usePersistedState<string>(
     'balances_start',
     iso(startDefault),
@@ -452,13 +453,14 @@ export default function Planner(){
 
   // Extended end date for wider simulation window (charts and analysis)
   const endDateExtended = useMemo(() => addMonths(new Date(end), 6), [end]);
+  const projectionStart = useMemo(() => getProjectionStartDate(start, balancesStart), [start, balancesStart])
 
   // Main projection: larger simulation window for charts and analysis
   const projection = useMemo(()=> {
     if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
     const safeSettings = ensureSettings(settings);
-    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(balancesStart), endDateExtended, safeSettings, budgetActuals);
-  }, [accounts, planned, oneOffs, balancesStart, endDateExtended, settings, budgetActuals, budgetActualOneOffs])
+    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(projectionStart), endDateExtended, safeSettings, budgetActuals);
+  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, budgetActuals, budgetActualOneOffs])
 
   // Extracted simulation data for structured access
   const extractedSimulation = useMemo(() => {
@@ -467,7 +469,7 @@ export default function Planner(){
       accounts,
       planned,
       [...oneOffs, ...budgetActualOneOffs],
-      balancesStart,
+      projectionStart,
       iso(endDateExtended),
       {
         goals: goals || [],
@@ -475,7 +477,7 @@ export default function Planner(){
         settings
       }
     );
-  }, [accounts, planned, oneOffs, balancesStart, endDateExtended, settings, goals, budgetActuals, budgetActualOneOffs])
+  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, goals, budgetActuals, budgetActualOneOffs])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])

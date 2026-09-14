@@ -258,6 +258,9 @@ export function isIsoDate(value: unknown): value is string {
   const parsed = new Date(`${value}T00:00:00.000Z`)
   return !Number.isNaN(parsed.getTime()) && iso(parsed) === value
 }
+export function getProjectionStartDate(viewStart: string, balancesStart: string) {
+  return viewStart < balancesStart ? viewStart : balancesStart
+}
 export function addDays(d: Date, n: number) {
   const x = new Date(d)
   x.setDate(x.getDate() + n)

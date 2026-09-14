@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultSettings, isIsoDate } from './model'
+import { defaultSettings, getProjectionStartDate, isIsoDate } from './model'
 import { simulate } from './sim'
 
 describe('simulate', () => {
@@ -36,6 +36,32 @@ describe('simulate', () => {
     expect(result.txs.map((transaction) => transaction.id)).toEqual(['current-income-2026-09-15'])
     expect(result.days.at(-1)?.personal).toBe(150)
   })
+
+  it('carries a selected pre-anchor expense into later balances', () => {
+    const projectionStart = getProjectionStartDate('2026-09-01', '2026-09-14')
+    const result = simulate(
+      { personal: 1000, shared: 0, invest: 0 },
+      [
+        {
+          id: 'rebalancing',
+          active: true,
+          type: 'expense',
+          amount: 300,
+          account: 'personal',
+          label: 'Rebalancing',
+          start: '2026-09-13',
+          recurrence: { kind: 'none' },
+        },
+      ],
+      [],
+      new Date(projectionStart),
+      new Date('2026-09-15'),
+      defaultSettings,
+    )
+
+    expect(result.txs.map((transaction) => transaction.id)).toContain('rebalancing-2026-09-13')
+    expect(result.days.find((day) => day.date === '2026-09-14')?.personal).toBe(700)
+  })
 })
 
 describe('isIsoDate', () => {
@@ -44,5 +70,11 @@ describe('isIsoDate', () => {
     expect(isIsoDate('2026-02-29')).toBe(false)
     expect(isIsoDate('09/14/2026')).toBe(false)
     expect(isIsoDate('')).toBe(false)
+  })
+})
+
+describe('getProjectionStartDate', () => {
+  it('retains the balance anchor for a later selected range', () => {
+    expect(getProjectionStartDate('2026-10-01', '2026-09-14')).toBe('2026-09-14')
   })
 })
