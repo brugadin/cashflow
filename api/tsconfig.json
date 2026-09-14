@@ -14,6 +14,6 @@
     "types": ["node", "@azure/functions"],
     "skipLibCheck": true
   },
-  "include": ["**/*.ts", "../shared/**/*.ts"],
-  "exclude": ["node_modules", "dist", "dist-api", "**/*.d.ts", "autopilot"]
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules", "dist", "dist-api", "**/*.d.ts", "**/*.test.ts", "autopilot"]
 }

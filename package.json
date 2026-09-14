@@ -11,7 +11,7 @@
     "build:all": "npm run build:shared && vite build && npm run build:local && npm run build:functions",
     "build:shared": "cd shared && npm install && npm run build",
     "build:local": "tsc -p local-server/tsconfig.json",
-    "build:functions": "tsc -p api/tsconfig.json",
+    "build:functions": "cd api && npm run build",
     "preview": "vite preview",
     "server:local": "tsx local-server/index.ts",
     "server:functions": "cd api && func start",

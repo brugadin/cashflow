@@ -43,6 +43,12 @@ function getUserId(req: any): string {
     return 'default_user';
 }
 
+function isIsoDate(value: unknown): value is string {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 export default async function (context: any, req: any): Promise<void> {
     try {
         const db = getDatabase();
@@ -51,8 +57,7 @@ export default async function (context: any, req: any): Promise<void> {
         const userId = getUserId(req);
         context.log(`UserData request for user: ${userId}`);
         
-    // Extend supported data types (added: budget_actuals, date_range)
-    const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | undefined;
+    const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | 'balances_start' | undefined;
         
         if (req.method === 'GET') {
             if (dataType) {
@@ -91,7 +96,7 @@ export default async function (context: any, req: any): Promise<void> {
                 return;
             }
             
-            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range'];
+            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range', 'balances_start'];
             if (!validDataTypes.includes(dataType)) {
                 context.res = {
                     status: 400,
@@ -105,6 +110,14 @@ export default async function (context: any, req: any): Promise<void> {
                 context.res = {
                     status: 400,
                     body: { error: 'data field is required in request body' }
+                };
+                return;
+            }
+
+            if (dataType === 'balances_start' && !isIsoDate(data)) {
+                context.res = {
+                    status: 400,
+                    body: { error: 'balances_start must be a valid YYYY-MM-DD date' }
                 };
                 return;
             }

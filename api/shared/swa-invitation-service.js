@@ -67,8 +67,6 @@ class AzureSWAInvitationService {
         this.subscriptionId = subscriptionId;
         this.resourceGroupName = resourceGroupName;
         this.staticWebAppName = staticWebAppName;
-        // Use DefaultAzureCredential which works with managed identity in production
-        // and Azure CLI credentials in development
         const credential = new identity_1.DefaultAzureCredential();
         this.client = new arm_appservice_1.WebSiteManagementClient(credential, subscriptionId);
     }

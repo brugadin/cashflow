@@ -33,13 +33,18 @@ function getUserId(req) {
     // This ensures the app works without authentication in development
     return 'default_user';
 }
+function isIsoDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+        return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 async function default_1(context, req) {
     try {
         const db = (0, db_1.getDatabase)();
         // Get the real user ID from Azure AD authentication
         const userId = getUserId(req);
         context.log(`UserData request for user: ${userId}`);
-        // Extend supported data types (added: budget_actuals, date_range)
         const dataType = req.params.dataType;
         if (req.method === 'GET') {
             if (dataType) {
@@ -77,7 +82,7 @@ async function default_1(context, req) {
                 };
                 return;
             }
-            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range'];
+            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range', 'balances_start'];
             if (!validDataTypes.includes(dataType)) {
                 context.res = {
                     status: 400,
@@ -90,6 +95,13 @@ async function default_1(context, req) {
                 context.res = {
                     status: 400,
                     body: { error: 'data field is required in request body' }
+                };
+                return;
+            }
+            if (dataType === 'balances_start' && !isIsoDate(data)) {
+                context.res = {
+                    status: 400,
+                    body: { error: 'balances_start must be a valid YYYY-MM-DD date' }
                 };
                 return;
             }

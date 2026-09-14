@@ -288,7 +288,9 @@ export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: One
   const balances: AccountsMap = JSON.parse(JSON.stringify(accounts))
   const txs: OneOff[] = []
   planned.forEach((p) => txs.push(...expandPlanned(p, start, end, settings, budgetActuals)))
-  txs.push(...oneOffs)
+  const startIso = iso(start)
+  const endIso = iso(end)
+  txs.push(...oneOffs.filter((transaction) => transaction.date >= startIso && transaction.date <= endIso))
   txs.sort((a, b) => a.date.localeCompare(b.date))
 
   const days: any[] = []

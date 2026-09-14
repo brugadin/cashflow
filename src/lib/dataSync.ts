@@ -1,7 +1,7 @@
 import { monitoredFetch } from './monitoredFetch'
 // Provides server-backed persistence and real-time sync capabilities
 
-type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range'
+type DataType = 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | 'balances_start'
 
 interface DataSyncOptions {
   enableAutoSync?: boolean
@@ -13,8 +13,9 @@ interface DataSyncOptions {
 class DataSync {
   private cache = new Map<string, any>()
   private inFlight = new Map<DataType, Promise<any>>()
-  private syncQueue = new Set<string>()
-  private syncing = false
+  private syncQueue = new Set<DataType>()
+  private revisions = new Map<DataType, number>()
+  private syncPromise: Promise<void> | null = null
   private options: Required<DataSyncOptions>
 
   constructor(options: DataSyncOptions = {}) {
@@ -93,12 +94,16 @@ class DataSync {
       return existingRequest
     }
 
+    const revision = this.revisions.get(dataType) || 0
     const request = (async () => {
       const result = await this.retryOperation(async () => {
         return this.apiCall('GET', `/${dataType}`)
       })
 
       const data = result.data
+      if ((this.revisions.get(dataType) || 0) !== revision && this.cache.has(cacheKey)) {
+        return this.cache.get(cacheKey)
+      }
       this.cache.set(cacheKey, data)
       return data
     })().finally(() => this.inFlight.delete(dataType))
@@ -110,50 +115,68 @@ class DataSync {
   async set(dataType: DataType, data: any): Promise<void> {
     // Update cache immediately
     this.cache.set(dataType, data)
+    this.revisions.set(dataType, (this.revisions.get(dataType) || 0) + 1)
     
     // Add to sync queue
     this.syncQueue.add(dataType)
 
-    // Try to sync immediately if not already syncing
-    if (!this.syncing) {
-      this.performSync()
+    while (this.syncQueue.has(dataType)) {
+      try {
+        await this.performSync()
+      } catch (error) {
+        if (this.syncQueue.has(dataType)) throw error
+      }
     }
   }
 
   private async performSync(): Promise<void> {
-    if (this.syncing || this.syncQueue.size === 0) {
+    if (this.syncPromise) {
+      return this.syncPromise
+    }
+
+    if (this.syncQueue.size === 0) {
       return
     }
 
-    this.syncing = true
-    
-    try {
-      const syncItems = Array.from(this.syncQueue)
-      
-      for (const dataType of syncItems) {
+    this.syncPromise = (async () => {
+      const failedDataTypes = new Set<DataType>()
+      let firstError: unknown = null
+
+      while (true) {
+        const dataType = Array.from(this.syncQueue).find((item) => !failedDataTypes.has(item))
+        if (!dataType) break
+
+        const revision = this.revisions.get(dataType) || 0
+        const data = this.cache.get(dataType)
+
         try {
-          const data = this.cache.get(dataType)
           if (data !== undefined) {
             await this.retryOperation(async () => {
               return this.apiCall('PUT', `/${dataType}`, { data })
             })
-            
-            // Remove from queue only on successful sync
+          }
+
+          if (this.revisions.get(dataType) === revision) {
             this.syncQueue.delete(dataType)
           }
         } catch (error) {
           console.error(`Failed to sync ${dataType}:`, error)
-          // Keep in queue for retry
+          failedDataTypes.add(dataType)
+          firstError ??= error
         }
       }
-    } finally {
-      this.syncing = false
-    }
+
+      if (firstError) throw firstError
+    })().finally(() => {
+      this.syncPromise = null
+    })
+
+    return this.syncPromise
   }
 
   private startAutoSync(): void {
     setInterval(() => {
-      this.performSync()
+      void this.performSync().catch(() => {})
     }, this.options.syncInterval)
   }
 
@@ -172,6 +195,7 @@ class DataSync {
     this.cache.clear()
     this.inFlight.clear()
     this.syncQueue.clear()
+    this.revisions.clear()
   }
 }
 

@@ -21,6 +21,7 @@ import {
   ensureAccountsForGoals,
   addMonths,
   iso,
+  isIsoDate,
   fmtEUR,
   recurrenceSummary,
   Recurrence,
@@ -42,6 +43,8 @@ import ChatComponent from '@/components/chat/ChatComponent'
 const today = new Date()
 const startDefault = today
 const endDefault = new Date(today.getFullYear(), today.getMonth() + 3, today.getDate())
+
+const deserializeBalanceStart = (value: unknown) => isIsoDate(value) ? value : iso(startDefault)
 
 
 const COLORS = {
@@ -151,7 +154,12 @@ export default function Planner(){
   const setStart = (v:string)=> setDateRange(dr=> ({ ...dr, start: v }))
   const setEnd = (v:string)=> setDateRange(dr=> ({ ...dr, end: v }))
   // Balances have their own effective start date, independent from the filter
-  const [balancesStart, setBalancesStart] = useState<string>(()=> iso(startDefault))
+  const { data: balancesStart, setData: setBalancesStart, isLoading: balancesStartLoading, error: balancesStartError, isOffline: balancesStartOffline } = usePersistedState<string>(
+    'balances_start',
+    iso(startDefault),
+    deserializeBalanceStart,
+    deserializeBalanceStart
+  )
 
   // Stable defaults to prevent infinite loops in usePersistedState
   const emptyOneOffs = useMemo(() => [], [])
@@ -376,11 +384,11 @@ export default function Planner(){
   // Mark initial load complete when ALL data sources (including date range) are loaded AND stable
   // This prevents telemetry explosion during startup
   useEffect(() => {
-    if (serverConfigLoaded && !dateRangeLoading && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading && !budgetActualsLoading) {
+    if (serverConfigLoaded && !dateRangeLoading && !balancesStartLoading && !accountsLoading && !plannedLoading && !oneOffsLoading && !goalsLoading && !uiPrefsLoading && !budgetActualsLoading) {
       const timeoutId = setTimeout(() => setIsInitialLoad(false), 500)
       return () => clearTimeout(timeoutId)
     }
-  }, [serverConfigLoaded, dateRangeLoading, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading])
+  }, [serverConfigLoaded, dateRangeLoading, balancesStartLoading, accountsLoading, plannedLoading, oneOffsLoading, goalsLoading, uiPrefsLoading, budgetActualsLoading])
 
   // Persist overdraft settings server-side so they survive devices/sessions
   useEffect(()=>{
@@ -632,11 +640,11 @@ export default function Planner(){
     <div className="min-h-screen bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
       {/* Global sync / loading notifier */}
       <StatusNotifier
-        loading={dateRangeLoading || accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
+        loading={dateRangeLoading || balancesStartLoading || accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
         syncing={hasPendingSync}
         pendingCount={pendingCount}
-        offline={dateRangeOffline || accountsOffline || plannedOffline || oneOffsOffline || goalsOffline || uiPrefsOffline || budgetActualsOffline}
-        error={(dateRangeError||accountsError||plannedError||oneOffsError||goalsError||uiPrefsError||budgetActualsError) as any}
+        offline={dateRangeOffline || balancesStartOffline || accountsOffline || plannedOffline || oneOffsOffline || goalsOffline || uiPrefsOffline || budgetActualsOffline}
+        error={(dateRangeError||balancesStartError||accountsError||plannedError||oneOffsError||goalsError||uiPrefsError||budgetActualsError) as any}
         initial={isInitialLoad}
       />
       <div className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b">
@@ -961,7 +969,9 @@ export default function Planner(){
                         setAccounts(rest)
                       }
                     }}
-                    onUpdateBalancesStart={setBalancesStart}
+                    onUpdateBalancesStart={(value) => {
+                      if (isIsoDate(value)) setBalancesStart(value)
+                    }}
                   />
                 )}
 
