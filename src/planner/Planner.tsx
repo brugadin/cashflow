@@ -459,8 +459,8 @@ export default function Planner(){
   const projection = useMemo(()=> {
     if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
     const safeSettings = ensureSettings(settings);
-    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(projectionStart), endDateExtended, safeSettings, budgetActuals);
-  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, budgetActuals, budgetActualOneOffs])
+    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(projectionStart), endDateExtended, safeSettings, budgetActuals, new Date(balancesStart));
+  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, budgetActuals, budgetActualOneOffs, balancesStart])
 
   // Extracted simulation data for structured access
   const extractedSimulation = useMemo(() => {
@@ -474,10 +474,11 @@ export default function Planner(){
       {
         goals: goals || [],
         budgetActuals,
-        settings
+        settings,
+        anchorDate: balancesStart
       }
     );
-  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, goals, budgetActuals, budgetActualOneOffs])
+  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, goals, budgetActuals, budgetActualOneOffs, balancesStart])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])

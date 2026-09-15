@@ -218,6 +218,8 @@ function calculateGoalProgress(
  * @param startDate - Simulation start date (YYYY-MM-DD)
  * @param endDate - Simulation end date (YYYY-MM-DD)  
  * @param settings - Settings state (optional, uses defaults if not provided)
+ * @param anchorDate - Real balance anchor date (YYYY-MM-DD); defaults to startDate. Dates
+ *   before the anchor are reconstructed for display only and never affect the anchor-day balance.
  * @returns SimulationSummary with all required data for chart visualization
  */
 export function generateSimulationData(
@@ -228,7 +230,8 @@ export function generateSimulationData(
   budgetActuals: Array<{ category: string; amount: number; date: string; id?: string; label?: string }> = [],
   startDate: string,
   endDate: string,
-  settings: SettingsState = defaultSettings
+  settings: SettingsState = defaultSettings,
+  anchorDate: string = startDate
 ): SimulationSummary {
   // Ensure settings are properly structured
   const safeSettings = ensureSettings(settings)
@@ -267,7 +270,8 @@ export function generateSimulationData(
     new Date(startDate),
     new Date(endDate),
     safeSettings,
-    budgetActuals
+    budgetActuals,
+    new Date(anchorDate)
   )
   
   // Calculate initial and final total balances
@@ -431,6 +435,7 @@ export function extractSimulationData(
     goals?: any[]
     budgetActuals?: Array<{ category: string; amount: number; date: string; id?: string; label?: string }>
     settings?: SettingsState
+    anchorDate?: string
   } = {}
 ): SimulationSummary {
   return generateSimulationData(
@@ -441,6 +446,7 @@ export function extractSimulationData(
     options.budgetActuals || [],
     startDate,
     endDate,
-    options.settings || defaultSettings
+    options.settings || defaultSettings,
+    options.anchorDate || startDate
   )
 }

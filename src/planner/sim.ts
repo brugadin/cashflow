@@ -284,8 +284,25 @@ export function expandPlanned(p: Planned, start: Date, end: Date, settings: Sett
   }
 }
 
-export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: OneOff[], start: Date, end: Date, settings: SettingsState, budgetActuals?: any[]) {
-  const balances: AccountsMap = JSON.parse(JSON.stringify(accounts))
+// `accounts` always represents the real, current balance as of the anchor date
+// (the start of the day, before that day's transactions run). Widening the view
+// to show dates before the anchor must never replay those already-happened
+// transactions on top of the current balance, or the anchor-day (and every day
+// after it) would double-count them and drift depending on how far back the
+// view was opened. `anchorDate` (defaults to `start`, preserving prior behavior
+// for callers that don't pass it) marks where the authoritative forward
+// simulation begins; anything earlier is reconstructed only for display.
+export function simulate(
+  accounts: AccountsMap,
+  planned: Planned[],
+  oneOffs: OneOff[],
+  start: Date,
+  end: Date,
+  settings: SettingsState,
+  budgetActuals?: any[],
+  anchorDate?: Date
+) {
+  const anchor = anchorDate ?? start
   const txs: OneOff[] = []
   planned.forEach((p) => txs.push(...expandPlanned(p, start, end, settings, budgetActuals)))
   const startIso = iso(start)
@@ -293,13 +310,9 @@ export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: One
   txs.push(...oneOffs.filter((transaction) => transaction.date >= startIso && transaction.date <= endIso))
   txs.sort((a, b) => a.date.localeCompare(b.date))
 
-  const days: any[] = []
   const etfInflowsByDate: Record<string, number> = {}
 
-  let i = 0
-  let cursor = new Date(start)
-  while (cursor <= end) {
-    const dayIso = iso(cursor)
+  const applyDayTxs = (balances: AccountsMap, dayIso: string, i: number): number => {
     while (i < txs.length && txs[i].date === dayIso) {
       const t = txs[i]
       const isETF = t.type === 'transfer' && t.from === 'personal' && t.to === 'invest'
@@ -322,21 +335,56 @@ export function simulate(accounts: AccountsMap, planned: Planned[], oneOffs: One
       }
       i++
     }
-    // Auto-protect: if personal falls below overdraft, top-up from shared when enabled
-    // Auto-protect overdraft feature permanently disabled
-    /*
-    if (settings.autoProtectFloor && balances.personal < settings.overdraftLimit) {
-      const needed = settings.overdraftLimit - balances.personal + 100 // small buffer
-      const canMove = Math.max(0, Math.min(needed, balances.shared))
-      if (canMove > 0) {
-        balances.shared -= canMove
-        balances.personal += canMove
+    return i
+  }
+
+  const days: any[] = []
+
+  if (anchor > start) {
+    // Reconstruct pre-anchor days for display only: back-solve a seed balance that,
+    // once the pre-anchor transactions are replayed forward, lands back on the real
+    // anchor balance. This trajectory never feeds into the authoritative simulation below.
+    const anchorIso = iso(anchor)
+    const netEffect: Record<string, number> = {}
+    for (const t of txs) {
+      if (t.date >= anchorIso) break
+      if (t.type === 'income' && t.account) netEffect[t.account] = (netEffect[t.account] || 0) + t.amount
+      else if (t.type === 'expense' && t.account) netEffect[t.account] = (netEffect[t.account] || 0) - t.amount
+      else if (t.type === 'transfer' && t.from && t.to) {
+        netEffect[t.from] = (netEffect[t.from] || 0) - t.amount
+        netEffect[t.to] = (netEffect[t.to] || 0) + t.amount
       }
     }
-    */
+    const preBalances: AccountsMap = JSON.parse(JSON.stringify(accounts))
+    Object.keys(preBalances).forEach((k) => {
+      preBalances[k] = accounts[k] - (netEffect[k] || 0)
+    })
+
+    let i = 0
+    let cursor = new Date(start)
+    const dayBeforeAnchor = addDays(anchor, -1)
+    while (cursor <= dayBeforeAnchor) {
+      const dayIso = iso(cursor)
+      i = applyDayTxs(preBalances, dayIso, i)
+      days.push({ date: dayIso, ...preBalances })
+      cursor = addDays(cursor, 1)
+    }
+  }
+
+  // Authoritative simulation: always seeded from the real current balances at the anchor,
+  // regardless of how far back the requested view window starts.
+  const balances: AccountsMap = JSON.parse(JSON.stringify(accounts))
+  const anchorIso = iso(anchor)
+  let j = txs.findIndex((t) => t.date >= anchorIso)
+  if (j === -1) j = txs.length
+  let cursor = anchor > start ? new Date(anchor) : new Date(start)
+  while (cursor <= end) {
+    const dayIso = iso(cursor)
+    j = applyDayTxs(balances, dayIso, j)
     days.push({ date: dayIso, ...balances })
     cursor = addDays(cursor, 1)
   }
+
   return { days, txs, etfInflowsByDate }
 }
 
