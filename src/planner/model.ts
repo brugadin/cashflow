@@ -42,6 +42,9 @@ export type Planned = {
 }
 
 export type OneOff = {
+  source?: 'bank' | 'manual' | 'estimate' | 'scheduled'
+  treatment?: string
+  variableRetail?: boolean
   id: string
   date: string
   type: 'income' | 'expense' | 'transfer'
@@ -263,30 +266,32 @@ export function getProjectionStartDate(viewStart: string, balancesStart: string)
 }
 export function addDays(d: Date, n: number) {
   const x = new Date(d)
-  x.setDate(x.getDate() + n)
+  x.setUTCDate(x.getUTCDate() + n)
   return x
 }
 export function addMonths(d: Date, n: number) {
   const x = new Date(d)
-  x.setMonth(x.getMonth() + n)
+  const day = x.getUTCDate()
+  x.setUTCMonth(x.getUTCMonth() + n, 1)
+  x.setUTCDate(Math.min(day, endOfMonth(x).getUTCDate()))
   return x
 }
 export function endOfMonth(d: Date) {
   const x = new Date(d)
-  x.setMonth(x.getMonth() + 1, 0)
-  x.setHours(0, 0, 0, 0)
+  x.setUTCMonth(x.getUTCMonth() + 1, 0)
+  x.setUTCHours(0, 0, 0, 0)
   return x
 }
 export function lastBusinessDay(d: Date) {
   const eom = endOfMonth(d)
   const x = new Date(eom)
-  while (x.getDay() === 0 || x.getDay() === 6) {
-    x.setDate(x.getDate() - 1)
+  while (x.getUTCDay() === 0 || x.getUTCDay() === 6) {
+    x.setUTCDate(x.getUTCDate() - 1)
   }
   return x
 }
 export function monthDate(year: number, month: number, day: number) {
-  return new Date(year, month, day, 0, 0, 0, 0)
+  return new Date(Date.UTC(year, month, day))
 }
 
 // Returns start/end (YYYY-MM-DD) for the month containing the provided Date (local TZ, no ISO timezone shift)

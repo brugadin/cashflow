@@ -15,6 +15,17 @@ class DataSync {
   private inFlight = new Map<DataType, Promise<any>>()
   private syncQueue = new Set<DataType>()
   private revisions = new Map<DataType, number>()
+  private listeners = new Set<() => void>()
+
+  subscribe(listener: () => void) {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  private notify() {
+    this.listeners.forEach(listener => listener())
+  }
+
   private syncPromise: Promise<void> | null = null
   private options: Required<DataSyncOptions>
 
@@ -119,6 +130,7 @@ class DataSync {
     
     // Add to sync queue
     this.syncQueue.add(dataType)
+    this.notify()
 
     while (this.syncQueue.has(dataType)) {
       try {
@@ -158,6 +170,7 @@ class DataSync {
 
           if (this.revisions.get(dataType) === revision) {
             this.syncQueue.delete(dataType)
+            this.notify()
           }
         } catch (error) {
           console.error(`Failed to sync ${dataType}:`, error)
@@ -195,6 +208,7 @@ class DataSync {
     this.cache.clear()
     this.inFlight.clear()
     this.syncQueue.clear()
+    this.notify()
     this.revisions.clear()
   }
 }

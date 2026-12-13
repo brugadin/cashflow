@@ -44,13 +44,12 @@ async function default_1(context, req) {
         const db = (0, db_1.getDatabase)();
         // Get the real user ID from Azure AD authentication
         const userId = getUserId(req);
-        context.log(`UserData request for user: ${userId}`);
         const dataType = req.params.dataType;
         if (req.method === 'GET') {
             if (dataType) {
                 // Get specific data type
                 const data = await db.getUserData(userId, dataType);
-                context.log(`Retrieved ${dataType} for user ${userId}: ${data !== null ? 'found' : 'null'}`);
+                context.log(`Retrieved ${dataType}: ${data !== null ? 'found' : 'null'}`);
                 context.res = {
                     status: 200,
                     headers: {
@@ -63,7 +62,7 @@ async function default_1(context, req) {
             else {
                 // Get all user data
                 const allData = await db.getAllUserData(userId);
-                context.log(`Retrieved all data for user ${userId}: ${Object.keys(allData).length} types`);
+                context.log(`Retrieved all data: ${Object.keys(allData).length} types`);
                 context.res = {
                     status: 200,
                     headers: {
@@ -106,7 +105,7 @@ async function default_1(context, req) {
                 return;
             }
             await db.setUserData(userId, dataType, data);
-            context.log(`Saved ${dataType} for user ${userId}`);
+            context.log(`Saved ${dataType}`);
             context.res = {
                 status: 200,
                 body: { success: true, dataType, message: 'Data saved successfully' }

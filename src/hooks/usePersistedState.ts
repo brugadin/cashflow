@@ -1,6 +1,6 @@
 // React hooks for server-backed state management
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { getDataSync, DataType } from '@/lib/dataSync'
 
 type SetterFunction<T> = (value: T | ((prev: T) => T)) => void
@@ -20,6 +20,7 @@ export function usePersistedState<T>(
   deserialize?: (value: any) => T
 ): UsePersistedStateResult<T> {
   const [data, setDataState] = useState<T>(defaultValue)
+  const latest = useRef(defaultValue)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
   const [isOffline, setIsOffline] = useState(false)
@@ -40,9 +41,11 @@ export function usePersistedState<T>(
         if (mounted) {
           if (serverData !== null) {
             const parsedData = deserialize ? deserialize(serverData) : serverData
+            latest.current = parsedData
             setDataState(parsedData)
             setIsOffline(false)
           } else {
+            latest.current = defaultValue
             setDataState(defaultValue)
             setIsOffline(false)
             const serialized = serialize ? serialize(defaultValue) : defaultValue
@@ -71,29 +74,17 @@ export function usePersistedState<T>(
   }, [dataType, defaultValue, deserialize])
 
   const setData: SetterFunction<T> = useCallback((value) => {
-    setDataState(prev => {
-      const newValue = typeof value === 'function' 
-        ? (value as (prev: T) => T)(prev)
-        : value
-
-      // Async sync to server
-      const syncData = async () => {
-        try {
-          const serializedData = serialize ? serialize(newValue) : newValue
-          await dataSync.set(dataType, serializedData)
-          setIsOffline(false)
-          setError(null)
-        } catch (err) {
-          console.warn(`Failed to sync ${dataType} to server:`, err)
-          setError(err as Error)
-          setIsOffline(true)
-        }
-      }
-
-      // Don't await - let it sync in background
-      syncData()
-
-      return newValue
+    // Keep side effects outside React state updaters. Strict Mode may replay
+    // them, and rapidly edited fields must compose against the newest value.
+    const next = typeof value === 'function' ? (value as (prev:T) => T)(latest.current) : value
+    latest.current = next
+    setDataState(next)
+    void dataSync.set(dataType, serialize ? serialize(next) : next).then(() => {
+      setIsOffline(false)
+      setError(null)
+    }).catch(err => {
+      setError(err as Error)
+      setIsOffline(true)
     })
   }, [dataType, serialize])
 
@@ -159,11 +150,18 @@ export function useSyncStatus() {
       setPendingCount(dataSync.getPendingSyncCount())
     }
     
-    // Check status periodically
-    const interval = setInterval(checkStatus, 1000)
-    checkStatus() // Initial check
-    
-    return () => clearInterval(interval)
+    const unsubscribe = dataSync.subscribe(checkStatus)
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!dataSync.getPendingSyncCount()) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    checkStatus()
+    return () => {
+      unsubscribe()
+      window.removeEventListener('beforeunload', warn)
+    }
   }, [])
 
   const forceSyncAll = useCallback(async () => {

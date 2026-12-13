@@ -16,7 +16,8 @@ import {
   addDays,
   recurrenceSummary
 } from './model'
-import { simulate, computeProfitSeries } from './sim'
+import { ledger, rangeFlow, cents, euros } from './ledger'
+import { simulate, expandPlanned, computeProfitSeries } from './sim'
 
 // Types for the output format
 export interface SimulationTransaction {
@@ -128,44 +129,21 @@ function calculateBudgetTotals(
     p.active && p.budgetCategory === category && p.type === 'expense'
   )
   
-  if (plannedForCategory.length === 0) {
-    return { budgetedAmount: 0, actualSpent: 0, recurrenceReset: 'none' }
-  }
-
-  // Calculate budgeted amount based on recurrence
   let budgetedAmount = 0
   let recurrenceReset: 'weekly' | 'monthly' | 'none' = 'none'
   let spendClass: string | undefined
-
   for (const p of plannedForCategory) {
-    if ((p as any).spendClass) {
-      spendClass = (p as any).spendClass
-    }
-
-    if (p.recurrence?.kind === 'weekly') {
-      recurrenceReset = 'weekly'
-      // Calculate weeks in the date range
-      const start = new Date(startDate)
-      const end = new Date(endDate)
-      const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
-      const weeks = Math.ceil(daysDiff / 7)
-      budgetedAmount += p.amount * weeks
-    } else if (p.recurrence?.kind.startsWith('monthly')) {
-      recurrenceReset = 'monthly'
-      // Calculate months in the date range
-      const start = new Date(startDate)
-      const end = new Date(endDate)
-      const monthsDiff = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()) + 1
-      budgetedAmount += p.amount * monthsDiff
-    } else {
-      budgetedAmount += p.amount
-    }
+    if (p.spendClass) spendClass = p.spendClass
+    if (p.recurrence.kind === 'weekly') recurrenceReset = 'weekly'
+    if (p.recurrence.kind.startsWith('monthly')) recurrenceReset = 'monthly'
+    const occurrences = expandPlanned(p, new Date(startDate), new Date(endDate), defaultSettings)
+    budgetedAmount = euros(cents(budgetedAmount) + occurrences.length * cents(p.amount))
   }
 
   // Calculate actual spent from budget actuals
   const actualSpent = budgetActuals
     .filter(a => a.category === category && a.date >= startDate && a.date <= endDate)
-    .reduce((sum, a) => sum + a.amount, 0)
+    .reduce((sum, a) => euros(cents(sum) + cents(a.amount)), 0)
 
   return { budgetedAmount, actualSpent, recurrenceReset, spendClass }
 }
@@ -239,51 +217,23 @@ export function generateSimulationData(
   // Ensure accounts include all needed accounts for goals and planned items
   const safeAccounts = ensureAccountsForGoals(accounts, goals, planned)
   
-  // Create budget actual one-offs for simulation
-  const budgetActualOneOffs: OneOff[] = budgetActuals.map(actual => {
-    // Find matching planned item to get account and spendClass
-    const matchingPlanned = planned.find(p => 
-      p.active && p.budgetCategory === actual.category && p.type === 'expense'
-    )
-    const account = matchingPlanned?.account || 'personal'
-    
-    return {
-      id: `budgetactual-${actual.id || Date.now()}`,
-      date: actual.date,
-      type: 'expense' as const,
-      amount: actual.amount,
-      account: account as AccountId,
-      label: actual.label || `${actual.category} expense`,
-      budgetCategory: actual.category,
-      spendClass: (matchingPlanned as any)?.spendClass
-    }
-  })
-  
-  // Merge one-offs with budget actuals
-  const allOneOffs = [...oneOffs, ...budgetActualOneOffs]
-  
-  // Run the simulation
-  const simulation = simulate(
-    safeAccounts,
-    planned,
-    allOneOffs,
-    new Date(startDate),
-    new Date(endDate),
-    safeSettings,
-    budgetActuals,
-    new Date(anchorDate)
-  )
-  
+  const manual = budgetActuals.map((a, i) => ({...a, id: a.id || 'manual-' + i}))
+  const book = ledger(oneOffs, manual, planned, anchorDate)
+  const simulation = simulate(safeAccounts, planned, oneOffs, new Date(startDate),
+    new Date(endDate), safeSettings, manual, new Date(anchorDate))
+
   // Calculate initial and final total balances
-  const initialTotalBalance = Object.values(safeAccounts).reduce((sum, balance) => sum + balance, 0)
+
   const finalDay = simulation.days[simulation.days.length - 1]
+  const flow = rangeFlow(simulation.txs, finalDay || safeAccounts, Object.keys(safeAccounts))
+  const initialTotalBalance = euros(flow.rows.reduce((sum,r) => sum + cents(r.opening), 0))
   const finalTotalBalance = finalDay ? 
     Object.keys(safeAccounts).reduce((sum, accountId) => sum + (finalDay[accountId] || 0), 0) : 
     initialTotalBalance
   
   // Create account summaries
   const accountSummaries: AccountSummary[] = Object.keys(safeAccounts).map(accountId => {
-    const startingBalance = safeAccounts[accountId]
+    const startingBalance = flow.rows.find(r => r.id === accountId)!.opening
     const endingBalance = finalDay ? (finalDay[accountId] || 0) : startingBalance
     const netChange = endingBalance - startingBalance
     
@@ -345,9 +295,9 @@ export function generateSimulationData(
   
   simulation.txs.forEach(tx => {
     if (tx.type === 'income') {
-      totalIncome += tx.amount
+      totalIncome = euros(cents(totalIncome) + cents(tx.amount))
     } else if (tx.type === 'expense') {
-      totalExpenses += tx.amount
+      totalExpenses = euros(cents(totalExpenses) + cents(tx.amount))
     }
   })
   
@@ -374,14 +324,14 @@ export function generateSimulationData(
       budgetCategories.add(p.budgetCategory)
     }
   })
-  budgetActuals.forEach(a => budgetCategories.add(a.category))
+  book.actuals.forEach(a => budgetCategories.add(a.category))
   
   const budgetSummaries: BudgetSummary[] = Array.from(budgetCategories).map(category => {
-    const budgetData = calculateBudgetTotals(category, planned, budgetActuals, startDate, endDate)
+    const budgetData = calculateBudgetTotals(category, planned, book.actuals, startDate, endDate)
     const remaining = Math.max(0, budgetData.budgetedAmount - budgetData.actualSpent)
     const progress = budgetData.budgetedAmount > 0 ? 
       Math.round((budgetData.actualSpent / budgetData.budgetedAmount) * 100) : 0
-    const isOverBudget = budgetData.actualSpent > budgetData.budgetedAmount
+    const isOverBudget = budgetData.budgetedAmount > 0 && budgetData.actualSpent > budgetData.budgetedAmount
     
     return {
       category,

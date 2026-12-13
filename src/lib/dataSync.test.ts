@@ -106,4 +106,23 @@ describe('DataSync', () => {
     await expect(hydration).resolves.toBe('2026-09-15')
     await expect(dataSync.get('balances_start')).resolves.toBe('2026-09-15')
   })
+
+  it('signals pending edits immediately and persists only a valid final range across reload', async () => {
+    const sync = new DataSync({ enableAutoSync: false, retryAttempts: 1 })
+    const counts: number[] = []
+    const unsubscribe = sync.subscribe(() => counts.push(sync.getPendingSyncCount()))
+    let persisted: unknown
+    monitoredFetchMock.mockImplementation(async (_url, options) => {
+      if (options.method === 'PUT') persisted = JSON.parse(options.body).data
+      return new Response(JSON.stringify({data: persisted}), {status: 200})
+    })
+    const first = sync.set('date_range', {start:'2026-09-01', end:'2026-09-30'})
+    expect(counts[0]).toBe(1)
+    const final = {start:'2027-01-01', end:'2027-03-31'}
+    await Promise.all([first, sync.set('date_range', final)])
+    expect(counts[counts.length-1]).toBe(0)
+    unsubscribe()
+    const reload = new DataSync({ enableAutoSync: false, retryAttempts: 1 })
+    expect(await reload.get('date_range')).toEqual(final)
+  })
 })

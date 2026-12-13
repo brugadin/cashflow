@@ -31,7 +31,10 @@ import {
   getDefaultAccountsForNewUser,
   ensureCoreAccounts,
 } from '@/planner/model'
-import { simulate, computeProfitSeries } from '@/planner/sim'
+import { CashSummary } from './CashSummary'
+import { Actual, cents, euros, ledger, rangeFlow, status } from './ledger'
+import { readBackup } from './backup'
+import { simulate, expandPlanned, computeProfitSeries } from '@/planner/sim'
 import { extractSimulationData } from '@/planner/simulation-extractor'
 import { sendTelemetry } from '@/planner/telemetry'
 import ChatComponent from '@/components/chat/ChatComponent'
@@ -41,9 +44,10 @@ import ChatComponent from '@/components/chat/ChatComponent'
 
 // --- Utilities ---
 // Default filter window: today -> +3 months (previously was ~12 months fixed)
-const today = new Date()
+const localNow = new Date()
+const today = new Date(Date.UTC(localNow.getFullYear(), localNow.getMonth(), localNow.getDate()))
 const startDefault = today
-const endDefault = new Date(today.getFullYear(), today.getMonth() + 3, today.getDate())
+const endDefault = addMonths(today, 3)
 
 const deserializeBalanceStart = (value: unknown) => isIsoDate(value) ? value : iso(startDefault)
 
@@ -150,10 +154,10 @@ export default function Planner(){
     'date_range',
     dateRangeDefault
   )
-  const start = dateRange.start || iso(startDefault)
-  const end = dateRange.end || iso(endDefault)
-  const setStart = (v:string)=> setDateRange(dr=> ({ ...dr, start: v }))
-  const setEnd = (v:string)=> setDateRange(dr=> ({ ...dr, end: v }))
+  const start = isIsoDate(dateRange.start) ? dateRange.start : iso(startDefault)
+  const end = isIsoDate(dateRange.end) && dateRange.end >= start ? dateRange.end : start
+  const setStart = (v:string)=> isIsoDate(v) && setDateRange(dr=> ({ start: v, end: dr.end < v ? v : dr.end }))
+  const setEnd = (v:string)=> isIsoDate(v) && setDateRange(dr=> ({ start: dr.start > v ? v : dr.start, end: v }))
   // Future views retain the balance anchor; earlier views include transactions before it.
   const { data: balancesStart, setData: setBalancesStart, isLoading: balancesStartLoading, error: balancesStartError, isOffline: balancesStartOffline } = usePersistedState<string>(
     'balances_start',
@@ -200,8 +204,8 @@ export default function Planner(){
     emptyOneOffs
   )
 
-  // Budget actual expense entries (do NOT directly affect cashflow unless overspend)
-  type BudgetActual = { id: string; date: string; category: string; amount: number; account?: AccountId; label?: string }
+  // Manual actuals are separate from imported bank entries.
+  type BudgetActual = Actual
   const { data: budgetActuals, setData: setBudgetActuals, isLoading: budgetActualsLoading, error: budgetActualsError, isOffline: budgetActualsOffline } = usePersistedState<BudgetActual[]>(
     'budget_actuals',
     emptyBudgetActuals
@@ -250,9 +254,9 @@ export default function Planner(){
   }, [accounts, goals])
   
   const showCats = uiPrefs.showCats || { ai: true, tech: true, global: true }
-  const setShowCats = (value: any) => setUiPrefs(prev => ({ ...prev, showCats: value }))
+  const setShowCats = (value: any) => setUiPrefs(prev => ({ ...prev, showCats: typeof value === 'function' ? value(prev.showCats) : value }))
   const showScens = uiPrefs.showScens || { bear: false, base: true, bull: true }
-  const setShowScens = (value: any) => setUiPrefs(prev => ({ ...prev, showScens: value }))
+  const setShowScens = (value: any) => setUiPrefs(prev => ({ ...prev, showScens: typeof value === 'function' ? value(prev.showScens) : value }))
 
   // Determine current preset based on showCats and showScens values
   const getCurrentPreset = (): 'minimal' | 'investing' | 'detailed' | '' => {
@@ -270,10 +274,12 @@ export default function Planner(){
   const [isInitialLoad, setIsInitialLoad] = useState(true)
   const [serverConfigLoaded, setServerConfigLoaded] = useState(false)
   const [serverConfigWritable, setServerConfigWritable] = useState(false)
+  const settingsEdited = React.useRef(false)
   const [settings, setSettings] = useState<SettingsState>(()=> ensureSettings(defaultSettings))
   const exportPlanJson = () => {
     const backup = {
-      version: 'tacp.v2',
+      version: 'tacp.v3',
+      dateRange: { start, end }, balancesStart, budgetActuals, uiPrefs,
       exportedAt: new Date().toISOString(),
       accounts,
       planned: sanitizePlanned(planned),
@@ -300,22 +306,24 @@ export default function Planner(){
       const reader = new FileReader()
       reader.onload = () => {
         try{
-          const parsed = JSON.parse(String(reader.result||'{}')) || {}
-          // permissive shape support
-          const nextAccounts = parsed.accounts ?? accounts
-          const nextPlanned = parsed.planned ? sanitizePlanned(parsed.planned) : planned
-          const nextOneOffs = Array.isArray(parsed.oneOffs) ? parsed.oneOffs : oneOffs
-          const nextSettings = parsed.settings ? ensureSettings(parsed.settings) : settings
-          const nextGoals = Array.isArray(parsed.goals) ? parsed.goals : goals
-          setAccounts(nextAccounts)
-          setPlanned(nextPlanned)
-          setOneOffs(nextOneOffs)
-          setSettings(nextSettings)
-          setGoals(nextGoals)
-          sendTelemetry({ event:'plan_backup_restored', planned: nextPlanned.length, oneOffs: nextOneOffs.length })
-          alert('Plan restored successfully.')
+          const next = readBackup(String(reader.result))
+          if (!window.confirm('Replace this plan with the selected backup? Save a current backup first to enable rollback.')) return
+          setAccounts(next.accounts)
+          setPlanned(next.planned)
+          setOneOffs(next.oneOffs)
+          settingsEdited.current = false
+          setSettings(next.settings)
+          setGoals(next.goals)
+          if (next.extra) {
+            setBalancesStart(next.extra.balancesStart)
+            setDateRange(next.extra.dateRange)
+            setBudgetActuals(next.extra.budgetActuals)
+            setUiPrefs(next.extra.uiPrefs)
+          }
+          sendTelemetry({ event:'plan_backup_restored', planned: next.planned.length, oneOffs: next.oneOffs.length })
+          alert('Backup loaded. Check sync status before reloading.')
         }catch(err){
-          alert('Failed to restore: invalid JSON file.')
+          alert('Invalid or conflicting backup. Check the file format and transaction IDs.')
         }
       }
       reader.readAsText(file)
@@ -336,9 +344,8 @@ export default function Planner(){
   })
   // Planned subtabs: Flow (analysis) & Edit (existing management UI)
   const [plannedSubTab, setPlannedSubTab] = useState<'flow'|'edit'>('flow')
-  const [budgetMonth, setBudgetMonth] = useState<string>(()=>{
-    const d = new Date(); return d.toISOString().slice(0,7)
-  })
+  const [budgetMonth, setBudgetMonth] = useState(start.slice(0,7))
+  useEffect(() => { setBudgetMonth(start.slice(0,7)) }, [start])
   const [chartTab, setChartTab] = useState<'projection'|'balances'|'allocation'>('projection')
   const [editPlanned, setEditPlanned] = useState<Planned|null>(null)
 
@@ -346,14 +353,15 @@ export default function Planner(){
   const stableGoals = useMemo(() => goals, [JSON.stringify(goals)])
   useEffect(()=>{
     try{
+      if (goalsLoading || plannedLoading || balancesStartLoading || goalsError || plannedError || balancesStartError) return
       const adaptedPlanned = sanitizePlanned(planned) as unknown as GoalPlanned[]
       const adaptedGoals = (stableGoals||[]) as unknown as GoalModel[]
-      const next = syncGoalsIntoPlanned(adaptedPlanned, adaptedGoals, start) as unknown as Planned[]
+      const next = syncGoalsIntoPlanned(adaptedPlanned, adaptedGoals, balancesStart) as unknown as Planned[]
        if (JSON.stringify(next) !== JSON.stringify(planned)){
          setPlanned(next)
        }
      }catch{}
-   }, [stableGoals, start])
+   }, [stableGoals, balancesStart, goalsLoading, plannedLoading, balancesStartLoading, goalsError, plannedError, balancesStartError])
 
   // Load server-side config override if present
   useEffect(()=>{
@@ -372,14 +380,7 @@ export default function Planner(){
     }).catch(()=>{
       setServerConfigLoaded(true)
     })
-  fetch('/api/config/planner_ui_defaults').then(r=>r.json()).then((res)=>{
-      if (res && res.value){
-        const v = res.value || {}
-        if (v.showCats) setShowCats((s)=> ({ ...s, ...v.showCats }))
-        if (v.showScens) setShowScens((s)=> ({ ...s, ...v.showScens }))
-      }
-    }).catch(()=>{})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Saved per-user visibility must not be overwritten by a late defaults response.
   }, [])
 
   // Mark initial load complete when ALL data sources (including date range) are loaded AND stable
@@ -393,7 +394,7 @@ export default function Planner(){
 
   // Persist overdraft settings server-side so they survive devices/sessions
   useEffect(()=>{
-    if (!serverConfigWritable) return
+    if (!serverConfigWritable || !settingsEdited.current) return
 
     const payload = {
       overdraftLimit: settings.overdraftLimit,
@@ -413,54 +414,27 @@ export default function Planner(){
     return ()=>{ clearTimeout(t); ctrl.abort() }
   }, [serverConfigWritable, settings.overdraftLimit, settings.guardrailFloor])
 
-  // Budget integration is now handled directly in simulation via expandPlanned
-  // This replaces the previous overspend synthetic one-offs approach
-  // Convert all budget actuals to one-off transactions
-  // The simulation reduces recurring expenses by these amounts, and also adds the actuals as discrete transactions
-  const budgetActualOneOffs = useMemo(() => {
-    const result: OneOff[] = []
-    
-    // Convert each budget actual to a one-off transaction
-    for (const actual of budgetActuals) {
-      // Find the planned expense that matches this budget category to get the account and spendClass
-      const matchingPlanned = planned.find(p => p.budgetCategory === actual.category && p.account)
-      const account: AccountId = actual.account || (matchingPlanned as any)?.account || 'personal'
-      
-      const oneOff: OneOff = {
-        id: `budgetactual-${actual.id}`,
-        date: actual.date,
-        type: 'expense',
-        amount: actual.amount,
-        account: account,
-        label: actual.label || `${actual.category} expense`,
-        budgetCategory: actual.category,
-        // Copy spendClass from the matching planned item so conscious spending calculation works correctly
-        spendClass: (matchingPlanned as any)?.spendClass
-      }
-      result.push(oneOff)
-    }
-    
-    return result
-  }, [budgetActuals, planned])
+  const book = useMemo(() => ledger(oneOffs, budgetActuals, planned, balancesStart),
+    [oneOffs, budgetActuals, planned, balancesStart])
 
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
   const kpiProjection = useMemo(()=> {
     if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
     const safeSettings = ensureSettings(settings);
-    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(balancesStart), new Date(kpiEndDate), safeSettings, budgetActuals);
-  }, [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings, budgetActuals, budgetActualOneOffs])
+    return simulate(accounts, planned, oneOffs, new Date(balancesStart), new Date(kpiEndDate), safeSettings, budgetActuals);
+  }, [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings, budgetActuals])
 
-  // Extended end date for wider simulation window (charts and analysis)
-  const endDateExtended = useMemo(() => addMonths(new Date(end), 6), [end]);
+  // Retain the longer horizon used by Goals. Charts and Flow select the view only.
+  const projectionEnd = useMemo(() => addMonths(new Date(end), 6), [end]);
   const projectionStart = useMemo(() => getProjectionStartDate(start, balancesStart), [start, balancesStart])
 
   // Main projection: larger simulation window for charts and analysis
   const projection = useMemo(()=> {
     if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
     const safeSettings = ensureSettings(settings);
-    return simulate(accounts, planned, [...oneOffs, ...budgetActualOneOffs], new Date(projectionStart), endDateExtended, safeSettings, budgetActuals, new Date(balancesStart));
-  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, budgetActuals, budgetActualOneOffs, balancesStart])
+    return simulate(accounts, planned, oneOffs, new Date(projectionStart), projectionEnd, safeSettings, budgetActuals, new Date(balancesStart));
+  }, [accounts, planned, oneOffs, projectionStart, projectionEnd, settings, budgetActuals, balancesStart])
 
   // Extracted simulation data for structured access
   const extractedSimulation = useMemo(() => {
@@ -468,9 +442,9 @@ export default function Planner(){
     return extractSimulationData(
       accounts,
       planned,
-      [...oneOffs, ...budgetActualOneOffs],
-      projectionStart,
-      iso(endDateExtended),
+      oneOffs,
+      start,
+      end,
       {
         goals: goals || [],
         budgetActuals,
@@ -478,7 +452,7 @@ export default function Planner(){
         anchorDate: balancesStart
       }
     );
-  }, [accounts, planned, oneOffs, projectionStart, endDateExtended, settings, goals, budgetActuals, budgetActualOneOffs, balancesStart])
+  }, [accounts, planned, oneOffs, settings, goals, budgetActuals, balancesStart, start, end])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
@@ -512,7 +486,7 @@ export default function Planner(){
 
   // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
   const consciousSpending = useMemo(()=>{
-    const sums: Record<'fixed'|'investments'|'savings'|'wants', number> = { fixed:0, investments:0, savings:0, wants:0 }
+    const sums: Record<string, number> = { unclassified:0, fixed:0, investments:0, savings:0, wants:0 }
     
     // Process all transactions from the simulation (which already includes budget logic)
     for (const t of projection.txs){
@@ -520,25 +494,26 @@ export default function Planner(){
       if (t.type !== 'expense' && t.type !== 'transfer') continue // Only count outflows
       
       const absAmount = Math.abs(t.amount)
-      if (absAmount <= 0.01) continue // Skip tiny amounts
+      if (absAmount < 0.01 || t.treatment) continue
       
       const cls = (t as any).spendClass as keyof typeof sums | undefined
       
       // Handle expenses by spendClass
-      if (t.type === 'expense' && cls && sums[cls] != null) {
-        sums[cls] += absAmount
+      if (t.type === 'expense') {
+        const key = cls && Object.prototype.hasOwnProperty.call(sums, cls) ? cls : 'unclassified'
+        sums[key] += cents(absAmount)
       }
       // Handle transfers by spendClass or destination inference
       else if (t.type === 'transfer') {
         if (cls && sums[cls] != null) {
           // Use explicit spendClass if available
-          sums[cls] += absAmount
+          sums[cls] += cents(absAmount)
         } else {
           // Infer category from destination account
           if (t.to === 'invest') {
-            sums.investments += absAmount
+            sums.investments += cents(absAmount)
           } else if (['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(String(t.to))) {
-            sums.savings += absAmount
+            sums.savings += cents(absAmount)
           }
           // Note: transfers without explicit classification don't count in conscious spending
         }
@@ -546,12 +521,13 @@ export default function Planner(){
     }
     
     const segments = [
+      { key:'unclassified', label:'Unclassified', value:sums.unclassified, color:'#94a3b8' },
       { key:'fixed', label:'Fixed', value: sums.fixed, color:'#64748b' },
       { key:'investments', label:'Investments', value: sums.investments, color:'#2563eb' },
       { key:'savings', label:'Savings', value: sums.savings, color:'#16a34a' },
       { key:'wants', label:'Wants', value: sums.wants, color:'#d97706' }
     ]
-    return segments.filter(s=> s.value > 0.01)
+    return segments.filter(s=> s.value > 0).map(s => ({ ...s, value: euros(s.value) }))
   }, [projection.txs, start, end])
   const consciousTotal = useMemo(()=> consciousSpending.reduce((a,b)=> a + b.value, 0), [consciousSpending])
 
@@ -601,7 +577,7 @@ export default function Planner(){
   }
   function addPlanned(p: Partial<Planned>){
     const id = `pl-${Date.now()}`
-  setPlanned(curr=>[...sanitizePlanned(curr), { id, active: true, type: p.type!, amount: Number(p.amount)||0, from: p.from as AccountId, to: p.to as AccountId, account: p.account as AccountId, label: p.label || 'Planned', start: p.start || start, recurrence: p.recurrence || { kind: 'none' }, spendClass: p as any && (p as any).spendClass }])
+  setPlanned(curr=>[...sanitizePlanned(curr), { id, active: true, type: p.type!, amount: Number(p.amount)||0, from: p.from as AccountId, to: p.to as AccountId, account: p.account as AccountId, label: p.label || 'Planned', start: p.start || start, recurrence: p.recurrence || { kind: 'none' }, budgetCategory: p.budgetCategory, spendClass: p as any && (p as any).spendClass }])
   sendTelemetry({ event:'planned_added', p })
   }
   function removePlanned(id: string){ setPlanned(curr=>curr.filter(x=>x.id!==id)) }
@@ -640,7 +616,7 @@ export default function Planner(){
   }
 
   return (
-    <div className="min-h-screen bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
+    <div className="min-h-screen grid-cols-1 bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
       {/* Global sync / loading notifier */}
       <StatusNotifier
         loading={dateRangeLoading || balancesStartLoading || accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
@@ -861,10 +837,12 @@ export default function Planner(){
                   </div>
                 </div>
                 <div className="mt-2 text-[11px] text-gray-500 leading-snug">
-                  Recurring & one‑off expenses classified as Fixed / Investments / Savings / Wants within range. Transfers to Invest counted as Investments; transfers to travel/ski accounts as Savings.
+                  Includes unclassified debits. Card settlements and broker movements appear in Flow only.
                 </div>
               </div>
             </div>
+            <CashSummary days={viewDays} entries={projection.txs} history={book.transactions} coverage={book.coverage}
+              anchor={balancesStart} planned={planned} superseded={book.superseded} />
           </CardContent>
         </Card>
 
@@ -899,11 +877,11 @@ export default function Planner(){
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <Label>Overdraft limit</Label>
-                        <Input type="number" value={settings.overdraftLimit} onChange={e=>setSettings(s=>ensureSettings({...s, overdraftLimit: Number(e.target.value)}))} />
+                        <Input type="number" value={settings.overdraftLimit} onChange={e=>{settingsEdited.current = true; setSettings(s=>ensureSettings({...s, overdraftLimit: Number(e.target.value)}))}} />
                       </div>
                       <div>
                         <Label>Guardrail floor</Label>
-                        <Input type="number" value={settings.guardrailFloor} onChange={e=>setSettings(s=>ensureSettings({...s, guardrailFloor: Number(e.target.value)}))} />
+                        <Input type="number" value={settings.guardrailFloor} onChange={e=>{settingsEdited.current = true; setSettings(s=>ensureSettings({...s, guardrailFloor: Number(e.target.value)}))}} />
                       </div>
 
                     </div>
@@ -1096,7 +1074,7 @@ export default function Planner(){
             {mainTab==='budgets' && (
               <div className="space-y-4">
                 <h3 className="font-semibold">Budgets</h3>
-                <div className="text-xs text-gray-600 max-w-prose">Enter actual expenses per category. The simulation automatically reduces planned recurring expenses by the amounts you enter. All entered expenses also appear as discrete transactions on their specific dates in the projection.</div>
+                <div className="text-xs text-gray-600 max-w-prose">Posted purchases appear automatically. Manual entries inside imported history are held for review. Card and broker movements remain in Flow.</div>
                 <div className="flex flex-wrap gap-3 items-end">
                   <div>
                     <Label>Month</Label>
@@ -1111,35 +1089,29 @@ export default function Planner(){
                   const last = new Date(y, m, 0)
                   // Stable month boundaries (avoids timezone ISO shifts)
                   const { start: rangeStart, end: rangeEnd } = monthDateRange(first)
-                  const weeksInMonth = Math.round(last.getDate()/7)
+
                   // Progress within the selected month (used for ideal consumption)
                   const today = new Date()
                   const isCurrentMonth = today.getFullYear()===y && (today.getMonth()+1)===m
                   const daysInMonth = last.getDate()
                   const dayProgress = isCurrentMonth ? Math.min(1, today.getDate()/daysInMonth) : 1
-                  // Build map from planned recurring expenses marked as budgetCategory
-                  // Note: The simulation now automatically reduces recurring amounts by budget actuals
-                  const budgetPlanned = planned.filter(p=> p.active && p.type==='expense' && p.budgetCategory)
-                  if (budgetPlanned.length===0 && budgetActuals.length===0) return <div className="text-sm text-gray-500">No budget categories yet. Edit a recurring expense and enable "Include in Budgets".</div>
-                  const categoryMap: Record<string, { planned:number; items:string[]; actuals: BudgetActual[] }> = {}
-                  for (const p of budgetPlanned){
-                    const cat = p.budgetCategory as string
-                    if (!categoryMap[cat]) categoryMap[cat] = { planned:0, items:[], actuals:[] }
-                    let plannedAmt = 0
-                    if (p.recurrence.kind==='weekly') plannedAmt = p.amount * weeksInMonth
-                    else plannedAmt = p.amount
-                    categoryMap[cat].planned += plannedAmt
-                    categoryMap[cat].items.push(p.label)
+                  const categoryMap: Record<string, { planned:number; items:string[]; actuals: BudgetActual[] }> = Object.create(null)
+                  for (const p of planned) {
+                    if (!p.active || p.type !== 'expense' || !p.budgetCategory) continue
+                    const occurrences = expandPlanned(p, new Date(rangeStart), new Date(rangeEnd), safeSettings)
+                    if (!occurrences.length) continue
+                    const row = categoryMap[p.budgetCategory] ??= { planned:0, items:[], actuals:[] }
+                    row.planned = euros(cents(row.planned) + cents(p.amount) * occurrences.length)
+                    row.items.push(p.label)
                   }
-                  // Attach actuals for the month
-                  for (const a of budgetActuals){
+                  for (const a of book.actuals){
                     if (a.date < rangeStart || a.date > rangeEnd) continue
                     if (!categoryMap[a.category]) categoryMap[a.category] = { planned:0, items:[], actuals:[] }
                     categoryMap[a.category].actuals.push(a)
                   }
                   const rows = Object.entries(categoryMap).map(([cat,v])=>{
-                    const spent = v.actuals.reduce((s,a)=> s+a.amount, 0)
-                    const overspend = Math.max(0, spent - v.planned)
+                    const spent = euros(v.actuals.reduce((s,a)=> s+cents(a.amount), 0))
+                    const overspend = v.planned ? Math.max(0, spent - v.planned) : 0
                     const pct = v.planned>0 ? spent / v.planned : 0
                     const ideal = v.planned * dayProgress
                     const idealPct = v.planned>0 ? ideal / v.planned : 0
@@ -1147,6 +1119,7 @@ export default function Planner(){
                   }).sort((a,b)=> a.cat.localeCompare(b.cat))
                   return (
                     <div className="grid gap-4">
+                      {!rows.length && <p className="text-sm text-gray-500">No budget categories or posted spending this month.</p>}
                       {rows.map(r=>{
                         const pct = Math.min(1.3, r.pct)
                         const over = r.spent > r.planned && r.planned>0
@@ -1155,7 +1128,7 @@ export default function Planner(){
                           <div key={r.cat} className="border rounded p-3 space-y-2 bg-white/60">
                             <div className="flex items-center justify-between gap-4">
                               <div className="font-medium flex items-center gap-2">{r.cat}{over && <span className="text-xs text-red-600 font-normal">Over by {fmtEUR(r.overspend)}</span>}</div>
-                              <div className={`text-sm ${over? 'text-red-600':'text-gray-700'}`}>{fmtEUR(r.spent)} / {fmtEUR(r.planned)}</div>
+                              <div className={`text-sm ${over? 'text-red-600':'text-gray-700'}`}>{fmtEUR(r.spent)} / {r.planned ? fmtEUR(r.planned) : 'No target'}</div>
                             </div>
                             <div className="relative h-3 bg-gray-100 rounded overflow-hidden">
                               {/* Actual spend fill */}
@@ -1174,13 +1147,13 @@ export default function Planner(){
                               </div>
                             )}
                             {r.actuals.length>0 && (
-                              <div className="text-xs divide-y border rounded bg-white">
+                              <div className="text-xs divide-y border rounded bg-white max-h-60 overflow-y-auto">
                                 {r.actuals.map(a=> (
                                   <div key={a.id} className="px-2 py-1 flex items-center gap-2">
                                     <span className="opacity-60 w-12 tabular-nums">{a.date.slice(5)}</span>
                                     <span className="flex-1 truncate" title={a.label}>{a.label||'Expense'}</span>
                                     <span className="font-medium">{fmtEUR(a.amount)}</span>
-                                    <Button size="sm" variant="outline" onClick={()=>{ setBudgetActuals(curr=> curr.filter(x=> x.id!==a.id)); sendTelemetry({ event:'budget_actual_removed', category: r.cat, amount: a.amount }) }}>✕</Button>
+                                    {a.posted ? <span className="text-gray-500">Posted</span> : <Button size="sm" variant="outline" onClick={()=>{ setBudgetActuals(curr=> curr.filter(x=> x.id!==a.id)); sendTelemetry({ event:'budget_actual_removed', category: r.cat, amount: a.amount }) }}>Remove</Button>}
                                   </div>
                                 ))}
                               </div>
@@ -1189,7 +1162,7 @@ export default function Planner(){
                               setBudgetActuals(curr=> [...curr, { id:'ba-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), category:r.cat, amount: amt, label, date, account: acct }])
                               sendTelemetry({ event:'budget_actual_added', category: r.cat, amount: amt })
                             }} monthRange={{ start: rangeStart, end: rangeEnd }} />
-                            {r.overspend>0 && <div className="text-xs text-red-600">Overspend amount added to projection as additional expenses on actual dates. Planned recurring expenses already reduced by your entered amounts.</div>}
+                            {r.overspend>0 && <div className="text-xs text-red-600">Actuals are included once on their transaction dates.</div>}
                           </div>
                         )
                       })}
@@ -1930,25 +1903,11 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
     }).sort((a: any, b: any) => b.date.localeCompare(a.date))
   }, [windowTxs])
 
-  // Aggregate per account inflows/outflows & net
-  const perAccount = useMemo(()=>{
-    const acc: Record<string, { in:number; out:number }> = {}
-    const ensure = (id:string)=>{ if(!acc[id]) acc[id]={ in:0, out:0 } }
-    for (const id of dynamicAccounts) ensure(id)
-    for (const tx of windowTxs){
-      if (tx.type==='income'){
-        const a = tx.account || 'personal'; ensure(a); acc[a].in += tx.amount
-      } else if (tx.type==='expense'){
-        const a = tx.account || 'personal'; ensure(a); acc[a].out += tx.amount
-      } else if (tx.type==='transfer'){
-        if (tx.from){ ensure(tx.from); acc[tx.from].out += tx.amount }
-        if (tx.to){ ensure(tx.to); acc[tx.to].in += tx.amount }
-      }
-    }
-    const rows = Object.entries(acc).map(([id,v])=> ({ id, in: v.in, out: v.out, net: v.in - v.out }))
-    rows.sort((a,b)=> Math.abs(b.net) - Math.abs(a.net))
-    return rows
-  }, [windowTxs, dynamicAccounts])
+  const flow = useMemo(() => {
+    const closing = projection.days.find((d: any) => d.date === end) || accounts
+    return rangeFlow(windowTxs, closing, dynamicAccounts)
+  }, [windowTxs, dynamicAccounts, projection.days, end, accounts])
+  const perAccount = flow.rows
 
   // Filter accounts based on selection
   const filteredAccounts = useMemo(() => {
@@ -1968,12 +1927,13 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
     })
   }
 
-  const totalIn = filteredAccounts.reduce((a,b)=> a+b.in, 0)
-  const totalOut = filteredAccounts.reduce((a,b)=> a+b.out, 0)
+  const totalIn = selectedAccount === 'all' ? flow.in : filteredAccounts.reduce((a,b)=> a+b.in, 0)
+  const totalOut = selectedAccount === 'all' ? flow.out : filteredAccounts.reduce((a,b)=> a+b.out, 0)
   const net = totalIn - totalOut
 
   return (
     <div className="space-y-5">
+      <div className="text-xs text-gray-600">All-account totals exclude internal transfers. Expand a row to see both cash movements and transfers.</div>
       {/* KPI strip & filter (mobile-first stacking) */}
       <div className="flex flex-col lg:flex-row gap-4 lg:items-end">
         <div className="flex-1 grid grid-cols-3 gap-2 sm:gap-3 text-center">
@@ -2000,7 +1960,7 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
         </div>
       </div>
       {/* Table / card hybrid for responsiveness */}
-      <div className="border rounded-lg overflow-hidden">
+      <div className="border rounded-lg overflow-x-auto">
         <table className="w-full text-[11px] sm:text-xs md:text-sm">
           <thead className="bg-gray-50 text-gray-600 sticky top-0 z-10">
             <tr>
@@ -2008,7 +1968,7 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
               <th className="text-right font-medium px-3 py-2">In</th>
               <th className="text-right font-medium px-3 py-2">Out</th>
               <th className="text-right font-medium px-3 py-2">Net</th>
-              <th className="text-right font-medium px-3 py-2 hidden md:table-cell">Start Bal</th>
+              <th className="text-right font-medium px-3 py-2 hidden md:table-cell">Open / Close</th>
             </tr>
           </thead>
           <tbody className="divide-y relative">
@@ -2038,14 +1998,14 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
                           {hasTransactions && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 mt-0.5 sm:mt-0">{accountTxs.length}</span>
                           )}
-                          {/* Removed mobile start balance per UI direction */}
+                          <span className="md:hidden text-[10px] text-gray-500">{fmtEUR(r.opening)} → {fmtEUR(r.closing)}</span>
                         </div>
                       </div>
                     </td>
                     <td className="px-2 sm:px-3 py-2 text-right tabular-nums text-emerald-600">{fmtEUR(r.in)}</td>
                     <td className="px-2 sm:px-3 py-2 text-right tabular-nums text-red-600">{fmtEUR(r.out)}</td>
                     <td className={`px-2 sm:px-3 py-2 text-right tabular-nums font-semibold ${netTone}`}>{fmtEUR(r.net)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-gray-500 hidden md:table-cell">{fmtEUR(accounts[r.id]||0)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-500 hidden md:table-cell">{fmtEUR(r.opening)} / {fmtEUR(r.closing)}</td>
                   </tr>
                   {isExpanded && hasTransactions && (
                     <tr>
@@ -2080,7 +2040,7 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
                                         tx.type === 'income' ? 'bg-emerald-100 text-emerald-700' :
                                         tx.type === 'expense' ? 'bg-red-100 text-red-700' :
                                         'bg-gray-200 text-gray-700'
-                                      }`}>{tx.type}</span>
+                                      }`}>{status(tx)} · {tx.treatment || tx.budgetCategory || tx.type}</span>
                                     </div>
                                     <div className={`font-semibold tabular-nums flex items-center gap-1 ${flowColor}`}>
                                       <span className="text-[10px]">{flowSymbol}</span>
@@ -2104,7 +2064,7 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
           </tbody>
           <tfoot>
             <tr className="bg-gray-50 font-medium">
-              <td className="px-3 py-2 text-right">Totals</td>
+              <td className="px-3 py-2 text-right">{selectedAccount === 'all' ? 'External' : 'Totals'}</td>
               <td className="px-3 py-2 text-right tabular-nums text-emerald-600">{fmtEUR(totalIn)}</td>
               <td className="px-3 py-2 text-right tabular-nums text-red-600">{fmtEUR(totalOut)}</td>
               <td className={`px-3 py-2 text-right tabular-nums font-semibold ${net>=0?'text-emerald-600':'text-red-600'}`}>{fmtEUR(net)}</td>
