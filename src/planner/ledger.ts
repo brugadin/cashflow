@@ -28,6 +28,14 @@ export function coverageOf(entries: OneOff[]): Coverage {
   return ranges
 }
 
+// A bank import can start on a quiet day for one account. The first posting
+// on either cash account is the earliest evidence we have for the import.
+// Plans without imported history retain their manual back-calculation.
+export function bankHistoryStart(ranges: Coverage, anchor: string): string | undefined {
+  return [ranges.personal?.first, ranges.shared?.first]
+    .filter(date => date && date < anchor).sort()[0]
+}
+
 // Imported accounts are authoritative through the opening anchor. A gap after
 // the last posting is a carried balance, never a reason to insert an old bill.
 export function covered(t: OneOff, ranges: Coverage, anchor: string) {

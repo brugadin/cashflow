@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectItem } from '@/components/ui/select'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell, BarChart, Bar, Legend } from 'recharts'
-import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack, requiredMonthly as goalRequiredMonthly, estimateEta as goalEstimateEta } from '@/lib/goals'
+import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 import { usePersistedState, useSyncStatus } from '@/hooks/usePersistedState'
 import {
@@ -32,7 +32,8 @@ import {
   ensureCoreAccounts,
 } from '@/planner/model'
 import { CashSummary } from './CashSummary'
-import { Actual, cents, euros, ledger, rangeFlow, status } from './ledger'
+import { FundBudgets } from './FundBudgets'
+import { Actual, bankHistoryStart, cents, euros, ledger, rangeFlow, status } from './ledger'
 import { readBackup } from './backup'
 import { simulate, expandPlanned, computeProfitSeries } from '@/planner/sim'
 import { extractSimulationData } from '@/planner/simulation-extractor'
@@ -416,6 +417,13 @@ export default function Planner(){
 
   const book = useMemo(() => ledger(oneOffs, budgetActuals, planned, balancesStart),
     [oneOffs, budgetActuals, planned, balancesStart])
+  const firstPosting = bankHistoryStart(book.coverage, balancesStart)
+  const unavailable = firstPosting && end < firstPosting
+  const historyNotice = firstPosting && start < firstPosting
+    ? unavailable
+      ? `No bank history for this period. The first imported transaction is dated ${firstPosting}.`
+      : `Bank history starts on ${firstPosting}. The chart and totals exclude earlier dates.`
+    : null
 
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
@@ -474,14 +482,13 @@ export default function Planner(){
 
   // Balances at the end date for the pie chart
   const endBalancesData = useMemo(()=>{
-    const windowLast = viewDays[viewDays.length - 1] as any
-    const last = (windowLast || projection.days[projection.days.length - 1]) as any
+    const last = viewDays[viewDays.length - 1] as any
     if (!last) return [] as { key:string; name:string; value:number; color:string }[]
     const keys = dynamicAccounts
     const rows = keys.map((k)=> ({ key: k, name: k.replace(/_/g,' '), value: Math.max(0, Number(last[k]||0)), color: PIE_COLORS[k] || '#94a3b8' }))
     // Hide tiny/zero segments
     return rows.filter(r=> r.value > 0.01)
-  }, [viewDays, projection.days, dynamicAccounts])
+  }, [viewDays, dynamicAccounts])
   const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
 
   // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
@@ -594,7 +601,16 @@ export default function Planner(){
     const safeAccounts = ensureAccountsForGoals(accounts, goals || [], planned);
     try { return goalIsOnTrack(g, start, safeAccounts) !== false } catch { return true }
   }).length
-  const banner: { kind:'risk'|'ok'; text:string } | null = nextDip ? { kind:'risk', text:`Risk: projected dip on ${nextDip}` } : { kind:'ok', text:'All clear next 60 days' }
+  const minShared = Math.min(...kpiProjection.days.map(d => d.shared))
+  const sharedDate = kpiProjection.days.find(d => d.shared === minShared)?.date
+  const warnings = [
+    nextDip && `Personal crosses the guardrail on ${nextDip}.`,
+    minPersonal < 0 && `Personal reaches ${fmtEUR(minPersonal)} on ${minDate}.`,
+    minShared < 0 && `Shared reaches ${fmtEUR(minShared)} on ${sharedDate}.`,
+  ].filter(Boolean)
+  const banner = !kpiProjection.days.length ? null : warnings.length
+    ? { kind:'risk', text:`12-month forecast · ${warnings.join(' ')}` }
+    : { kind:'ok', text:`Personal and Shared stay nonnegative through ${iso(kpiEndDate)}.` }
 
   // Ensure settings is never undefined/null and has proper structure
   const safeSettings = settings ? ensureSettings(settings) : ensureSettings(defaultSettings)
@@ -647,8 +663,9 @@ export default function Planner(){
               </h1>
               {/* KPI chips - responsive layout */}
               <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
-                <Chip label={`Next dip: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
-                <Chip label={`Min: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < settings.guardrailFloor ? 'warn' : 'ok'} />
+                <span className="text-xs text-gray-600">Personal · 12 months from {balancesStart}</span>
+                <Chip label={`Guardrail breach: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
+                <Chip label={`Min: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < Math.max(0, settings.guardrailFloor) ? 'warn' : 'ok'} />
               </div>
             </div>
             {/* Right cluster: date range, quick buttons, preset, export */}
@@ -707,8 +724,11 @@ export default function Planner(){
       )}
       
       {/* Chart + Balances (responsive with tabs on mobile) */}
+      {historyNotice && (
+        <div role="status" className="text-sm px-3 py-2 rounded-md bg-amber-50 text-amber-900">{historyNotice}</div>
+      )}
       <div className="grid grid-cols-1 gap-4">
-        <Card>
+        {!unavailable && <Card>
           <CardContent className="p-4 space-y-3">
             {/* Mobile tabs */}
             <div className="md:hidden flex items-center gap-2">
@@ -730,9 +750,9 @@ export default function Planner(){
                       <Tooltip content={<CompactTooltip />} />
                       <ReferenceLine y={settings.overdraftLimit} strokeDasharray="3 3" label="Overdraft" />
                       <ReferenceLine y={settings.guardrailFloor} strokeDasharray="3 3" label="Guardrail" />
-                      <Line type="monotone" dataKey="personal" name="Personal" dot={false} strokeWidth={2} />
-                      <Line type="monotone" dataKey="shared" name="Shared" dot={false} strokeWidth={2} />
-                      <Line type="monotone" dataKey="invest" name="Invest (contrib only)" dot={false} strokeWidth={2} />
+                      <Line type="monotone" dataKey="personal" name="Personal" stroke="#1d4ed8" dot={false} strokeWidth={2} />
+                      <Line type="monotone" dataKey="shared" name="Shared" stroke="#047857" dot={false} strokeWidth={2} />
+                      <Line type="monotone" dataKey="invest" name="Invest (contrib only)" stroke="#9333ea" dot={false} strokeWidth={2} />
                       {showCats.ai && showScens.base && (
                         <Line type="monotone" dataKey="ai_base_profit" name="AI base profit" dot={false} stroke={COLORS.ai.base} />
                       )}
@@ -844,7 +864,7 @@ export default function Planner(){
             <CashSummary days={viewDays} entries={projection.txs} history={book.transactions} coverage={book.coverage}
               anchor={balancesStart} planned={planned} superseded={book.superseded} />
           </CardContent>
-        </Card>
+        </Card>}
 
   {/* Editor Section */}
         {/* Tabs below the chart */}
@@ -978,9 +998,9 @@ export default function Planner(){
                     </Button>
                   ))}
                 </div>
-                {plannedSubTab==='flow' && (
+                {plannedSubTab==='flow' && (unavailable ? <p className="text-sm">{historyNotice}</p> :
                   <FlowAnalysisPanel
-                    start={start}
+                    start={viewDays[0]?.date ?? start}
                     end={end}
                     projection={projection}
                     dynamicAccounts={dynamicAccounts}
@@ -1063,10 +1083,10 @@ export default function Planner(){
                   <h3 className="font-semibold text-base">Financial Chat</h3>
                   <div className="text-[11px] text-gray-500 tracking-wide uppercase">Ask questions about your finances</div>
                 </div>
-                <ChatComponent 
+                {unavailable ? <p className="text-sm">{historyNotice}</p> : <ChatComponent
                   simulationData={extractedSimulation}
-                  dateRange={{ from: start, to: end }}
-                />
+                  dateRange={{ from: viewDays[0]?.date ?? start, to: end }}
+                />}
               </div>
             )}
 
@@ -1081,6 +1101,7 @@ export default function Planner(){
                     <Input type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
                   </div>
                 </div>
+                <FundBudgets goals={goals} accounts={accounts} forecast={kpiProjection} />
                 {(()=>{
                   const ym = budgetMonth
                   const [y,m] = ym.split('-').map(Number)
@@ -1194,12 +1215,14 @@ export default function Planner(){
                       const hasTarget = safeTarget > 0
                       const evalISO = (g.targetDate && new Date(g.targetDate) < new Date(end)) ? g.targetDate : end
                       const dayExact = projection.days.find((d:any)=> d.date === evalISO)
-                      const dayNear = dayExact || [...projection.days].reverse().find((d:any)=> d.date <= evalISO) || projection.days[projection.days.length-1]
+                      if (!dayExact) {
+                        return <div key={g.id} className="text-sm text-gray-600">{g.name} · Balance unavailable for {evalISO}</div>
+                      }
                       // For goal-specific accounts, prefer simulation data if available, otherwise use goal's starting balance
                       const accountBalance = g.accountId in safeAccounts ? safeAccounts[g.accountId] : (g.startingBalance || 0)
-                      // Ensure we get a valid number - check if dayNear value exists and is valid before using it
-                      const dayNearValue = dayNear?.[g.accountId]
-                      const predicted = dayNearValue != null && !isNaN(Number(dayNearValue)) ? Number(dayNearValue) : Number(accountBalance || 0)
+                      // Only use a balance on the actual evaluation date.
+                      const dayValue = dayExact[g.accountId]
+                      const predicted = dayValue != null && !isNaN(Number(dayValue)) ? Number(dayValue) : Number(accountBalance || 0)
                       
                       // Check if account exists in simulation data - now supports dynamic accounts
                       const accountExists = g.accountId in safeAccounts;
@@ -1227,9 +1250,8 @@ export default function Planner(){
                       // color scale tiers
                       const reached = hasTarget && predicted >= safeTarget
                       const tierColor = reached ? 'bg-emerald-600' : pctNum >= 75 ? 'bg-emerald-500' : pctNum >= 50 ? 'bg-blue-600' : pctNum >= 25 ? 'bg-amber-500' : 'bg-gray-300'
-                      const eta = (()=>{ try{ return goalEstimateEta(g, start, accounts) }catch{return null} })()
                       const rightPrimary = hasTarget ? `${fmtEUR(predicted)} / ${fmtEUR(safeTarget)}` : fmtEUR(predicted)
-                      const rightSecondary = reached ? 'Target reached' : (g.targetDate ? `By ${evalISO}` : (eta ? `ETA ${eta}` : ''))
+                      const rightSecondary = evalISO >= balancesStart ? `Forecast for ${evalISO}` : `As of ${evalISO}`
                       // removed status chip (reached/on track) per request; keeping internal reached logic for color only
                       return (
                         <div key={g.id} className="rounded-md border border-gray-200/70 bg-white/50 backdrop-blur-sm shadow-sm px-3 py-2 transition hover:border-gray-300">
@@ -1240,8 +1262,7 @@ export default function Planner(){
                             </div>
                             <div className="text-[11px] leading-snug text-right text-gray-500">
                               <div className="font-medium tabular-nums text-gray-700">{rightPrimary}</div>
-                              {/* removed 'Target reached' wording; keep only date/ETA */}
-                              {rightSecondary && <div className="opacity-70">{rightSecondary === 'Target reached' ? '' : rightSecondary}</div>}
+                              <div className="opacity-70">{rightSecondary}</div>
                             </div>
                           </div>
                           <div className="h-3 relative bg-gray-100 rounded-full overflow-hidden" title={hasTarget?`${pct} (${fmtEUR(predicted)} of ${fmtEUR(safeTarget)})`:fmtEUR(predicted)}>

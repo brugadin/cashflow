@@ -27,6 +27,47 @@ const run = (from: string, to: string, plans = [rule], entries = posted) =>
   simulate(accounts, plans, entries, new Date(from), new Date(to), defaultSettings, [manual], new Date(anchor))
 
 describe('posted bank history', () => {
+  it('does not invent history before the first posting, even after jumping to a distant forecast', () => {
+    const salary = { ...rule, start: '2025-01-01' }
+    const plans = [salary, { ...salary, id:'move', type:'transfer' as const, from:'personal', to:'shared' }]
+    const selected = run('2026-09-01', '2027-06-13', plans)
+    run('2029-01-01', '2030-10-31', plans)
+    const wide = run('2026-06-13', '2027-06-13', plans)
+    expect(wide.days[0].date).toBe('2026-09-01')
+    expect(wide).toEqual(selected)
+    const missing = run('2026-06-17', '2026-06-17', plans)
+    expect(missing.days).toEqual([])
+    expect(missing.txs).toEqual([])
+    const historical = run('2026-06-13', '2026-09-30', plans)
+    expect(historical).toEqual(run('2026-09-01', '2026-09-30', plans))
+  })
+
+  it('extends the available period with earlier posted rows without changing later balances', () => {
+    const salary = { ...rule, start: '2025-01-01' }
+    const entries = [...posted, bank('before','2026-06-17',5.50), { ...pair, id:'bank26-early',date:'2026-06-17' }]
+    const wide = run('2026-06-13', '2027-06-13', [salary], entries)
+    const june = run('2026-06-17', '2026-06-17', [salary], entries)
+    expect(june.txs).toHaveLength(2)
+    expect(june.days).toEqual([wide.days[0]])
+    expect(june.days[0]).toMatchObject({ date:'2026-06-17', personal:-654.99, shared:-15 })
+    expect(wide.days.filter(d => d.date >= '2026-09-01')).toEqual(run('2026-09-01', '2027-06-13', [salary]).days)
+  })
+
+  it('does not count a planned debit before the second bank account first posts', () => {
+    const debit = { ...rule, account:'shared', type:'expense' as const, recurrence:{kind:'monthly_fixed' as const,day:5} }
+    expect(run('2026-09-01','2026-09-30',[debit])).toEqual(run('2026-09-01','2026-09-30',[]))
+  })
+
+  it('reports the available period only and never substitutes current balances for missing history', () => {
+    const summary = (end: string) => extractSimulationData(accounts, [rule], posted, '2026-06-13', end, {anchorDate:anchor})
+    const partial = summary('2026-09-30')
+    expect(partial.overallSummary).toMatchObject({reportStartDate:'2026-09-01', totalDays:30})
+    expect(partial.dailySummaries).toHaveLength(30)
+    const empty = summary('2026-08-31')
+    expect(empty.overallSummary).toMatchObject({totalDays:0, accounts:[]})
+    expect(empty.dailySummaries).toEqual([])
+  })
+
   it('retains identical purchases, matches repeated import IDs once and exposes per-account cutoffs', () => {
     const book = ledger([...posted,...posted],[manual],[rule],anchor)
     expect(book.coverage.personal.last).toBe('2026-12-12')

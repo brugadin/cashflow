@@ -3,7 +3,7 @@
 
 import { AccountsMap, OneOff, Planned, ScenarioSet, SettingsState, addDays, endOfMonth, iso, lastBusinessDay, monthDate } from './model'
 
-import { Actual, accountsOf, cents, covered, euros, isPosted, ledger, signed } from './ledger'
+import { Actual, accountsOf, bankHistoryStart, cents, covered, euros, isPosted, ledger, signed } from './ledger'
 
 export function dailyFactor(annual: number) {
   return Math.pow(1 + annual, 1 / 365)
@@ -70,15 +70,25 @@ export function simulate(
   settings: SettingsState, budgetActuals: Actual[] = [], anchorDate: Date = start
 ) {
   const anchor = iso(anchorDate)
-  const from = iso(start), to = iso(end)
+  const book = ledger(oneOffs, budgetActuals, planned, anchor)
+  const first = bankHistoryStart(book.coverage, anchor)
+  const requested = iso(start), to = iso(end)
+  const from = first && requested < first ? first : requested
+  const days: Array<{date: string} & Record<string, any>> = []
+  const txs: OneOff[] = []
+  const etfInflowsByDate: Record<string, number> = {}
+  if (from > to) return { days, txs, etfInflowsByDate }
+
   // Reconstruct to the anchor even if the entire requested window is historical.
   // Likewise carry intervening activity forward for a later-only window.
   const lower = from < anchor ? from : anchor
   const upper = to < anchor ? iso(addDays(new Date(anchor), -1)) : to
-  const book = ledger(oneOffs, budgetActuals, planned, anchor)
   const entries = book.transactions.filter(t => t.date >= lower && t.date <= upper)
   for (const p of planned) {
     for (const t of expandPlanned(p, new Date(lower), new Date(upper), settings, book.actuals, anchor)) {
+      // An imported account may first post later than its counterpart.
+      // A scheduled item is not evidence that it moved before that posting.
+      if (t.date < anchor && accountsOf(t).some(key => book.coverage[key]?.first < anchor)) continue
       if (!covered(t, book.coverage, anchor)) entries.push(t)
     }
   }
@@ -89,9 +99,6 @@ export function simulate(
   }
   for (const t of entries) if (t.date < anchor) move(t, -1)
 
-  const days: Array<{date: string} & Record<string, any>> = []
-  const txs: OneOff[] = []
-  const etfInflowsByDate: Record<string, number> = {}
   let index = 0
   for (let d = new Date(lower); iso(d) <= upper; d = addDays(d,1)) {
     const date = iso(d)

@@ -225,14 +225,16 @@ export function generateSimulationData(
   // Calculate initial and final total balances
 
   const finalDay = simulation.days[simulation.days.length - 1]
-  const flow = rangeFlow(simulation.txs, finalDay || safeAccounts, Object.keys(safeAccounts))
+  const reportStart = simulation.days[0]?.date ?? startDate
+  const accountIds = finalDay ? Object.keys(safeAccounts) : []
+  const flow = rangeFlow(simulation.txs, finalDay || {}, accountIds)
   const initialTotalBalance = euros(flow.rows.reduce((sum,r) => sum + cents(r.opening), 0))
   const finalTotalBalance = finalDay ? 
     Object.keys(safeAccounts).reduce((sum, accountId) => sum + (finalDay[accountId] || 0), 0) : 
     initialTotalBalance
   
   // Create account summaries
-  const accountSummaries: AccountSummary[] = Object.keys(safeAccounts).map(accountId => {
+  const accountSummaries: AccountSummary[] = accountIds.map(accountId => {
     const startingBalance = flow.rows.find(r => r.id === accountId)!.opening
     const endingBalance = finalDay ? (finalDay[accountId] || 0) : startingBalance
     const netChange = endingBalance - startingBalance
@@ -326,8 +328,8 @@ export function generateSimulationData(
   })
   book.actuals.forEach(a => budgetCategories.add(a.category))
   
-  const budgetSummaries: BudgetSummary[] = Array.from(budgetCategories).map(category => {
-    const budgetData = calculateBudgetTotals(category, planned, book.actuals, startDate, endDate)
+  const budgetSummaries: BudgetSummary[] = !finalDay ? [] : Array.from(budgetCategories).map(category => {
+    const budgetData = calculateBudgetTotals(category, planned, book.actuals, reportStart, endDate)
     const remaining = Math.max(0, budgetData.budgetedAmount - budgetData.actualSpent)
     const progress = budgetData.budgetedAmount > 0 ? 
       Math.round((budgetData.actualSpent / budgetData.budgetedAmount) * 100) : 0
@@ -347,16 +349,11 @@ export function generateSimulationData(
     }
   })
   
-  // Calculate total days
-  const start = new Date(startDate)
-  const end = new Date(endDate)
-  const totalDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
-  
   return {
     overallSummary: {
-      reportStartDate: startDate,
+      reportStartDate: reportStart,
       reportEndDate: endDate,
-      totalDays,
+      totalDays: simulation.days.length,
       netCashFlow: finalTotalBalance - initialTotalBalance,
       initialTotalBalance,
       finalTotalBalance,

@@ -14,6 +14,7 @@ type Props = {
 }
 const cash = (day: Day) => cents(day.personal || 0) + cents(day.shared || 0)
 const money = (amount: number) => fmtEUR(euros(amount))
+const movement = (amount: number) => amount > 0 ? '+' + money(amount) : money(amount)
 const labels = ['Posted', 'Manual', 'Scheduled', 'Estimated'] as const
 
 export function CashSummary({ days, entries, history, coverage, anchor, planned, superseded }: Props) {
@@ -50,7 +51,7 @@ export function CashSummary({ days, entries, history, coverage, anchor, planned,
         <strong className="text-gray-900">Closing {money(last)}</strong>
       </div>
       {ranges.length > 0 && <div>
-        Posted through {ranges.map(([k,r]) => k + ' ' + r.last).join(' · ')}.
+        Posted transactions · {ranges.map(([k,r]) => k + ' ' + r.first + ' to ' + r.last).join(' · ')}.
         {partial.length > 0 && ' Partial ' + partial.join(', ') + '.'}
         {' '}Last balances carried to {anchor}. Investments excluded.
       </div>}
@@ -73,18 +74,25 @@ export function CashSummary({ days, entries, history, coverage, anchor, planned,
         {hidden.map(t => <div key={t.id}>{t.date} · {t.label} · {fmtEUR(t.amount)}</div>)}
       </details>}
       <details>
-        <summary className="cursor-pointer font-medium text-gray-800">Daily balances and transactions ({days.length} days)</summary>
+        <summary className="cursor-pointer font-medium text-gray-800">Daily balances and transactions ({days.length} {days.length === 1 ? 'day' : 'days'})</summary>
+        <p className="mt-1">Each date shows the closing balances. The rows below it show each transaction’s effect on bank cash.</p>
         <div className="max-h-72 overflow-auto mt-2">
           <table className="w-full text-right tabular-nums text-[11px] sm:text-xs">
             <thead className="sticky top-0 bg-white"><tr><th className="text-left">Date</th><th>Personal</th><th>Shared</th><th>Bank cash</th></tr></thead>
             <tbody>{days.map(d => <React.Fragment key={d.date}>
               <tr className="bg-gray-50 border-t"><td className="py-1 text-left">{d.date}</td>
                 <td>{fmtEUR(d.personal || 0)}</td><td>{fmtEUR(d.shared || 0)}</td><td>{money(cash(d))}</td></tr>
-              {(byDay.get(d.date) || []).map(t => <tr key={t.id}>
-                <td colSpan={3} className="text-left break-words py-1">{status(t)} · {t.treatment || t.budgetCategory || t.type} · {t.label}
-                  {t.type === 'transfer' && ' · ' + t.from + ' → ' + t.to}</td>
-                <td>{fmtEUR(t.amount)}</td>
-              </tr>)}
+              {(byDay.get(d.date) || []).map(t => {
+                const personal = signed(t, 'personal'), shared = signed(t, 'shared')
+                return <tr key={t.id}>
+                  <td className="text-left break-words py-1 min-w-32">{status(t)} · {t.treatment || t.budgetCategory || t.type} · {t.label}
+                    {t.type === 'transfer' && ' · ' + t.from + ' → ' + t.to}
+                    {!personal && !shared && ' · ' + fmtEUR(t.amount)}</td>
+                  <td className="whitespace-nowrap px-1">{personal ? movement(personal) : '—'}</td>
+                  <td className="whitespace-nowrap px-1">{shared ? movement(shared) : '—'}</td>
+                  <td className="whitespace-nowrap">{movement(personal + shared)}</td>
+                </tr>
+              })}
             </React.Fragment>)}</tbody>
           </table>
         </div>
