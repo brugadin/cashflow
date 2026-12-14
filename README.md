@@ -49,7 +49,7 @@ A trip-aware personal cashflow planner with AI-driven optimization suggestions.
 - 🎯 **Goals System**: Custom savings goals with dynamic account integration across all dropdowns
 - 🤖 **AI Chat**: Natural language query interface powered by OpenAI for financial insights
 - 🤖 **AI Suggestions**: OpenAI-powered recommendations for financial optimization
-- 🔒 **Secure Access**: Azure AD authentication with administrator role requirement
+- 🔒 Signed-in users manage their personal plans. Administrators manage global settings.
 - 📱 **Responsive Design**: Mobile-friendly interface with Tailwind CSS
 - 📊 **Analytics**: Comprehensive telemetry collection for usage insights with optimized aggregation
 - 🎯 **Safety Advisor**: Automatic overdraft detection with protective measures
@@ -181,7 +181,7 @@ The application uses **Azure AD (Entra ID)** with custom role enforcement:
 
 ### Role Requirements
 - **Administrator Role**: Required for global settings, analytics, invitations and the admin panel
-- **Custom Role**: `administrator` role must be assigned via Azure CLI
+- Manage administrator assignments separately in Azure. The app can invite members only.
 
 ### User Management
 ```bash
@@ -298,7 +298,7 @@ gh secret set AZURE_STATIC_WEB_APPS_API_TOKEN --body <NEW_TOKEN>
 - **Development**: Express.js server using shared business logic
 - **Shared Logic**: `shared/` directory with reusable handlers, types, and database utilities
 - **API Design**: RESTful endpoints with consistent error handling and response patterns
-- **Authentication**: Azure AD integration (temporarily disabled for testing)
+- Signed-in sessions use Azure Static Web Apps authentication.
 
 ### Database & Persistence
 - **Primary Storage**: Local JSON file (`data.sqlite`) with structured data organization

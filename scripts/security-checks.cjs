@@ -26,11 +26,12 @@ const db = {
   async listTelemetry() { return [] },
   async getUserData(id) { return id }
 }
+let serviceUrl = origin + '/.auth/invitations/accept?sig=example'
 const service = {
   createSWAInvitationService: () => ({
     async createInvitation(...args) {
       calls.push(args)
-      return origin + '/.auth/invitations/accept?sig=example'
+      return serviceUrl
     }
   }),
   AzureSWAInvitationService: {
@@ -157,4 +158,66 @@ test('both public routes serve a script-restricted landing page with no HTML inj
       assert.doesNotMatch(view.message.textContent, /untrusted/)
     }
   }
+})
+
+test('the legacy shared invitation adapter cannot call Azure or storage', async () => {
+  const legacy = load('api/shared/handlers/invitations.js', {})
+  for (const method of ['GET', 'POST']) {
+    assert.equal((await legacy.handleInvitationRequest(null, { method, body: invitation }, null)).status, 403)
+  }
+})
+
+test('unexpected invitation service responses never reach storage or the caller', async () => {
+  const previous = serviceUrl
+  const existing = stored
+  try {
+    for (const target of ['https://unrelated.example/?invite=example',
+      origin + '/unexpected', origin + '/?invite=example&next=other',
+      previous + '&returnUrl=other', previous + '&se=2000-01-01', previous + '&sig=duplicate']) {
+      serviceUrl = target
+      const res = await invoke('invites', 'POST', header(admin), invitation)
+      assert.equal(res.status, 500)
+      assert.equal(stored, existing)
+      assert.doesNotMatch(JSON.stringify(res.body), /example|invite|redirect/i)
+    }
+  } finally { serviceUrl = previous }
+})
+
+test('health reports availability without publishing runtime or database details', async () => {
+  assert.deepEqual(Object.keys((await invoke('health', 'GET')).body), ['ok'])
+  const get = db.getConfig
+  try {
+    db.getConfig = async () => { throw Error('private database details') }
+    const res = await invoke('health','GET')
+    assert.equal(res.status, 500)
+    assert.equal(JSON.stringify(res.body), '{"ok":false}')
+  } finally { db.getConfig = get }
+})
+
+test('the build rejects embedded secrets and private settings without printing contents', () => {
+  const os = require('node:os')
+  const { spawnSync } = require('node:child_process')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cashflow-check-'))
+  try {
+    const temp = path.join(dir,'scripts')
+    fs.mkdirSync(temp)
+    const checker = path.join(temp,'scan-secrets.cjs')
+    fs.writeFileSync(checker, read('scripts/scan-secrets.cjs'))
+    const check = () => spawnSync(process.execPath, [checker], { cwd: dir, encoding: 'utf8' })
+    const fixture = path.join(dir,'fixture.js')
+    fs.writeFileSync(fixture, 'const COSMOS_DB_KEY = process.env.COSMOS_DB_KEY')
+    assert.equal(check().status, 0)
+    const synthetic = 'x'.repeat(46)
+    for (const text of ['const apiKey = process.env.OPENAI_API_KEY || "sk-' + synthetic + '"',
+      'COSMOS_DB_KEY="' + synthetic + '"','AccountKey=' + synthetic, 'AZURE_CLIENT_SECRET=' + synthetic]) {
+      fs.writeFileSync(fixture,text)
+      const result = check()
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /fixture\.js/)
+      assert.equal((result.stdout + result.stderr).includes(synthetic), false)
+    }
+    fs.unlinkSync(fixture)
+    fs.writeFileSync(path.join(dir,'local.settings.json'),'{}')
+    assert.equal(check().status, 1)
+  } finally { fs.rmSync(dir, {recursive:true, force:true}) }
 })

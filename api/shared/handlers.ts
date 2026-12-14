@@ -11,6 +11,24 @@ function invitationOrigin() {
   return origin
 }
 
+// Apply the same restrictions on creation and on the public landing page.
+function isAllowedInvitation(raw: string, origin: URL) {
+  if (!raw.startsWith('https://') || /[\x00-\x20\\\x7f]/.test(raw)) return false
+  const url = new URL(raw)
+  if (url.origin !== origin.origin || url.username || url.password || url.hash) return false
+  const params = url.searchParams
+  if (url.pathname === '/') return Array.from(params).length === 1 && !!params.get('invite')
+  if (url.pathname !== '/.auth/invitations/accept' || !url.search) return false
+  const seen = new Set<string>()
+  for (const [key] of params) {
+    const name = key.toLowerCase()
+    if (seen.has(name) || /redirect|returnurl|callback|continue|next/.test(name)) return false
+    seen.add(name)
+  }
+  const expiration = params.get('se')
+  return expiration === null || Date.parse(expiration) > Date.now()
+}
+
 export async function handleCreateInvitation(req: any, context: any, db: any, actorId: string) {
   const { provider, userDetails, numHoursToExpiration = 168, ...other } = req.body || {}
   if (!['aad', 'github'].includes(provider) || Object.keys(other).length ||
@@ -22,12 +40,7 @@ export async function handleCreateInvitation(req: any, context: any, db: any, ac
   const invitationUrl = await createSWAInvitationService().createInvitation(
     provider, userDetails.trim(), roles, origin.hostname, numHoursToExpiration
   )
-  const target = new URL(invitationUrl)
-  if (target.origin !== origin.origin || target.username || target.password || target.hash ||
-      !((target.pathname === '/.auth/invitations/accept' && target.search) ||
-        (target.pathname === '/' && target.searchParams.get('invite') && !target.searchParams.toString().includes('&')))) {
-    throw new Error('Unexpected invitation destination')
-  }
+  if (!isAllowedInvitation(invitationUrl, origin)) throw new Error('Unexpected invitation destination')
 
   const inviteId = await db.createInvitation({
     pk: 'invitations', provider, userDetails: userDetails.trim(), roles,

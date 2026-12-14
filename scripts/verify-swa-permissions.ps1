@@ -2,11 +2,16 @@
 # This script verifies that the app identity has necessary permissions
 
 param(
-    [string]$SubscriptionId = "1d916945-7fa6-427f-bef7-a3624b769cd8",
-    [string]$ResourceGroupName = "mealplan", 
-    [string]$StaticWebAppName = "cashflow-swa",
-    [string]$CosmosAccountName = "mailplandb"
+    [string]$SubscriptionId = $env:AZURE_SUBSCRIPTION_ID,
+    [string]$ResourceGroupName = $env:AZURE_RESOURCE_GROUP,
+    [string]$StaticWebAppName = $env:AZURE_SWA_NAME,
+    [string]$CosmosAccountName = $env:COSMOS_DB_ACCOUNT,
+    [switch]$Apply
 )
+
+if (!$ResourceGroupName -or !$StaticWebAppName -or !$CosmosAccountName) {
+    throw 'Set the resource group, Static Web App and Cosmos DB account parameters.'
+}
 
 Write-Host "🔐 Verifying Azure Role Invitations System Permissions" -ForegroundColor Cyan
 Write-Host ""
@@ -18,7 +23,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-if ($SubscriptionId -eq "") {
+if (!$SubscriptionId) {
     $SubscriptionId = $currentContext.subscriptionId
 }
 
@@ -43,6 +48,7 @@ Write-Host "  ✅ Static Web App found: $($swaInfo.defaultHostname)"
 Write-Host "🔍 Checking managed identity..." -ForegroundColor Blue
 $identity = az staticwebapp identity show --name $StaticWebAppName --resource-group $ResourceGroupName --subscription $SubscriptionId -o json 2>$null
 if ($LASTEXITCODE -ne 0) {
+    if (!$Apply) { throw 'No managed identity found. Check the subscription and identity settings.' }
     Write-Host "❌ No managed identity found. Creating system-assigned managed identity..." -ForegroundColor Yellow
     $identityResult = az staticwebapp identity assign --name $StaticWebAppName --resource-group $ResourceGroupName --subscription $SubscriptionId -o json
     if ($LASTEXITCODE -ne 0) {
@@ -64,6 +70,7 @@ $existingRoles = az role assignment list --assignee $principalId --scope $swaRes
 $existingRolesParsed = $existingRoles | ConvertFrom-Json
 
 if ($existingRolesParsed.Count -eq 0) {
+    if (!$Apply) { throw 'Static Web App Contributor assignment was not found. Review the required invitation permissions.' }
     Write-Host "  ⚠️ Missing Contributor role on Static Web App. Assigning..." -ForegroundColor Yellow
     $roleAssignment = az role assignment create --assignee $principalId --role "Contributor" --scope $swaResourceId -o json
     if ($LASTEXITCODE -ne 0) {
@@ -84,6 +91,7 @@ $existingCosmosRoles = az role assignment list --assignee $principalId --scope $
 $existingCosmosRolesParsed = $existingCosmosRoles | ConvertFrom-Json
 
 if ($existingCosmosRolesParsed.Count -eq 0) {
+    if (!$Apply) { throw 'Cosmos Contributor assignment was not found. Review database permissions.' }
     Write-Host "  ⚠️ Missing Contributor role on Cosmos DB. Assigning..." -ForegroundColor Yellow
     $cosmosRoleAssignment = az role assignment create --assignee $principalId --role "Contributor" --scope $cosmosResourceId -o json
     if ($LASTEXITCODE -ne 0) {
@@ -93,6 +101,11 @@ if ($existingCosmosRolesParsed.Count -eq 0) {
     Write-Host "  ✅ Contributor role assigned to Cosmos DB"
 } else {
     Write-Host "  ✅ Contributor role already assigned to Cosmos DB"
+}
+
+if (!$Apply) {
+    Write-Host "Verification completed without changing identities, access or app settings."
+    return
 }
 
 # Generate environment variables
@@ -118,7 +131,7 @@ $envVars = @{
 
 foreach ($key in $envVars.Keys) {
     $value = $envVars[$key]
-    az staticwebapp appsettings set --name $StaticWebAppName --resource-group $ResourceGroupName --setting-names "$key=$value" > $null
+    az staticwebapp appsettings set --subscription $SubscriptionId --name $StaticWebAppName --resource-group $ResourceGroupName --setting-names "$key=$value" > $null
     if ($LASTEXITCODE -eq 0) {
         Write-Host "  ✅ Set $key" -ForegroundColor Green
     } else {

@@ -15,7 +15,7 @@
       const url = new URL(raw)
       if (url.protocol !== 'https:' || url.origin !== page.origin || url.username || url.password || url.hash) return null
       const params = url.searchParams
-      if (url.pathname === '/' && params.size === 1 && params.get('invite')) return url.href
+      if (url.pathname === '/' && Array.from(params).length === 1 && params.get('invite')) return url.href
       if (url.pathname !== '/.auth/invitations/accept' || !url.search) return null
       const seen = new Set()
       for (const [key] of params) {

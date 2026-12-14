@@ -177,7 +177,7 @@ async function suggestFeatures(input: {
   telemetry: any[]
   settings: Record<string, any>
 }): Promise<Suggestion[]> {
-  const apiKey = process.env.OPENAI_API_KEY || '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'
+  const apiKey = process.env.OPENAI_API_KEY
   const fallback = heuristicSuggestions(input)
   if (!apiKey) return fallback
 
@@ -261,7 +261,7 @@ async function suggestRecurringAdjustments(input: {
   priorities: Record<string, boolean>
   riskSummary?: { minPersonal: number; overdraftLimit: number; guardrailFloor: number }
 }): Promise<{ proposals: RecurringAdjustment[]; summary: string }> {
-  const apiKey = process.env.OPENAI_API_KEY || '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'
+  const apiKey = process.env.OPENAI_API_KEY
   const model = process.env.OPENAI_MODEL_RECURRING || process.env.OPENAI_MODEL || 'gpt-5'
   const fallback: { proposals: RecurringAdjustment[]; summary: string } = {
     summary: 'Heuristic: reduce discretionary (Wants) by 10% and shift ETF to day 29 if below guardrail near EOM.',

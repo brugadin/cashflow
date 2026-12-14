@@ -32,7 +32,7 @@ This doc is the first read for any autonomous/code agent picking up this project
 
 ### Production Environment
 - **URL**: https://cashflow.brugadin.com
-- **Authentication**: Enforced Azure AD with administrator role requirement
+- **Authentication**: Signed-in access and administrator-only global operations
 - **API Endpoints**: Automatically available at /api/* routes
 
 ### Environment Variables
@@ -48,22 +48,10 @@ APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=...;IngestionEndpoint=.
 ```
 
 ### Testing API Endpoints
-```bash
-# Health check (anonymous)
-curl https://cashflow.brugadin.com/api/health
 
-# Load test data (after authentication is temporarily disabled)
-.\scripts\load-test-data.ps1
-
-# Test userdata endpoint
-curl https://cashflow.brugadin.com/api/userdata/planned
-curl https://cashflow.brugadin.com/api/userdata/accounts
-
-# Config endpoint (now anonymous for testing)
-curl https://cashflow.brugadin.com/api/config/planner_settings
-```
-
-**Note**: With authentication temporarily disabled, all endpoints work without authentication headers. Data persists until the next deployment when the Azure Functions file system resets.
+Run npm run test:security before deploying. It uses a mock database and identity service.
+Keep credentials in app settings or a secret store. For local work, copy
+api/local.settings.example.json to api/local.settings.json. Never commit the local copy.
 
 ## What this app is
 - A trip-aware personal cashflow planner with AI-driven suggestions.
@@ -170,9 +158,10 @@ export default httpTrigger;
 - Define routes in function.json: `"route": "config/{key}"`
 - Parameters automatically parsed and available in req.params
 
-### Authentication Levels
-- `anonymous`: No authentication required (health endpoint only)
-- `function`: Protected by Azure AD through Static Web Apps integration (config, optimizer, suggestions, telemetry)
+### Authentication levels
+
+Managed Functions receive the principal from Static Web Apps. Keep the Functions origin private.
+The Functions trigger setting is distinct from authorization by SWA routes and handlers.
 
 ## Removed autopilot/vision (Technical Cleanup Details)
 Previously included headless Playwright automation with vision-driven suggestions. **Completely removed**:
@@ -257,65 +246,21 @@ The application includes comprehensive Azure Application Insights integration fo
 
 Production URL: https://cashflow.brugadin.com (enforced authenticated access).
 
-## Authentication & Role Enforcement (Azure Static Web Apps + Entra ID)
-Microsoft Entra ID (Azure AD) + Static Web Apps built‑in auth. We now enforce a *custom* role `administrator` for **all** application routes.
+## Authentication and role enforcement
 
-Current production `staticwebapp.config.json` (minimal hard lock):
-```json
-{
-  "routes": [
-    { "route": "/.auth/*", "allowedRoles": ["anonymous"], "statusCode": 200 },
-    { "route": "/*", "allowedRoles": ["administrator"], "statusCode": 200 }
-  ],
-  "responseOverrides": { "401": { "redirect": "/.auth/login/aad", "statusCode": 302 } }
-}
-```
+Use the rules in public/staticwebapp.config.json. The health endpoint and the invitation
+landing page and assets are public, as is the access-denied page. Signed-in users can
+work with their own plan. The admin page, invites, config, telemetry and suggestions
+require the administrator role. Keep API rules ahead of the catch-all rule.
 
-App settings (already provisioned in SWA): `AAD_CLIENT_ID`, `AAD_CLIENT_SECRET`.
+The invitation API grants member access only. Manage privileged roles separately in Azure.
+Copy the share link at creation. The list omits reusable links. Review any existing role
+assignments and outstanding invitations after a credentials incident.
 
-Invite / assign role (custom roles created implicitly):
-```bash
-az staticwebapp users invite \
-  --name cashflow-swa \
-  --resource-group mealplan \
-  --authentication-provider AzureActiveDirectory \
-  --user-details user@example.com \
-  --roles "administrator" \
-  --invitation-expiration 7
-```
-
-User must click the emailed invite link; then the role appears in `az staticwebapp users list` and in `/.auth/me` (roles array must contain `administrator`).
-
-Logout (clear auth + role cookies): `/.auth/logout`.
-
-### Intermittent 403 Notes
-Cause: race where page assets or SPA boot execute before role claim cookie with `administrator` is recognized after refresh; or session carried prior to role assignment.
-Mitigations (not yet implemented):
-- Add anonymous allowances for `/assets/*` & `/favicon.ico`.
-- Add 403 override rewrite to an access-denied page prompting re-login.
-- Client bootstrap gate: poll `/.auth/me` until roles include `administrator` before mounting React.
-
-### (Optional) Enhanced Config Example
-```json
-{
-  "routes": [
-    { "route": "/.auth/*", "allowedRoles": ["anonymous"] },
-    { "route": "/assets/*", "allowedRoles": ["anonymous"] },
-    { "route": "/favicon.ico", "allowedRoles": ["anonymous"] },
-    { "route": "/*", "allowedRoles": ["administrator"] }
-  ],
-  "responseOverrides": {
-    "401": { "redirect": "/.auth/login/aad", "statusCode": 302 },
-    "403": { "rewrite": "/access-denied.html", "statusCode": 403 }
-  }
-}
-```
-
-### Role Claim Verification Snippet
-Run in browser console after login:
-```js
-fetch('/.auth/me').then(r=>r.json()).then(d=>console.log(d[0].userRoles))
-```
+The permission verification script uses the Azure resource names from parameters or
+environment variables. By default it checks existing settings. The optional -Apply
+switch changes access and app settings, including granting Contributor permissions.
+Review scopes and roles before opting in.
 
 ## Deployment Architecture & Troubleshooting
 
@@ -400,8 +345,8 @@ curl -s https://cashflow.brugadin.com/api/health | jq .
 4. Look for Azure Functions build/deploy output
 
 #### Azure Portal Debugging
-1. Resource Group: `mealplan`
-2. Static Web App: `cashflow-swa`
+1. Resource Group: `AZURE_RESOURCE_GROUP`
+2. Static Web App: `AZURE_SWA_NAME`
 3. Functions tab shows all deployed functions
 4. Logs tab shows runtime errors
 
@@ -413,78 +358,11 @@ curl -s https://cashflow.brugadin.com/api/health | jq .
 
 ## Troubleshooting & Common Issues
 
-### API Endpoint 405 Method Not Allowed Errors
-**Problem**: API endpoints returning `405 Method Not Allowed` errors instead of processing PUT/POST requests.
+### Troubleshooting API access
 
-**Root Cause**: Azure Static Web Apps routing configuration missing explicit API route definitions. The catch-all route was intercepting API calls before they could reach Azure Functions.
-
-**Solution**: Add explicit API route definitions to `public/staticwebapp.config.json` **before** the catch-all route:
-
-```json
-{
-  "routes": [
-    { "route": "/api/health", "allowedRoles": ["anonymous"], "statusCode": 200 },
-    { "route": "/api/config/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
-    { "route": "/api/telemetry", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/invites/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/userdata/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
-    { "route": "/api/optimizer/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/suggestions/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/debug-auth", "allowedRoles": ["anonymous"], "methods": ["GET"] },
-    // ... other routes
-    { "route": "/*", "rewrite": "/index.html", "allowedRoles": ["authenticated", "anonymous"] }
-  ]
-}
-```
-
-**Key Points**: 
-- Route order matters: API routes must be defined before catch-all route
-- Specify allowed HTTP methods in the `methods` array for each endpoint
-- Use `/*` for endpoints with dynamic parameters
-
-**Testing Commands**:
-```bash
-curl -X PUT -H "Content-Type: application/json" -d '{"value": {"test": true}}' https://cashflow.brugadin.com/api/config/test_key
-curl -X POST -H "Content-Type: application/json" -d '{"event": "test", "payload": {}}' https://cashflow.brugadin.com/api/telemetry
-curl -s https://cashflow.brugadin.com/api/health
-```
-
-**Important Note**: For config endpoints, request body must wrap data in a `value` property:
-```json
-// Correct format
-{ "value": { "setting1": "value1", "setting2": "value2" } }
-```
-
-### Production Deployment Validation
-**Status**: ✅ **SUCCESSFULLY DEPLOYED**  
-**Production URL**: https://cashflow.brugadin.com/  
-
-**Validation Tests**:
-- Main site: Redirects to Azure AD for authentication ✅
-- Invite page: Publicly accessible at `/invite` ✅
-- Admin interface: Protected behind authentication ✅
-- Custom domain: SSL working correctly ✅
-- Build pipeline: GitHub Actions successful ✅
-
-**Technical Configuration**:
-- **Subscription**: `1d916945-7fa6-427f-bef7-a3624b769cd8`
-- **Tenant**: `dac595c6-a830-403d-a2a6-94702142e300`
-- **Resource Group**: `mealplan`
-- **Static Web App**: `cashflow-swa`
-- **Custom Domain**: `cashflow.brugadin.com`
-
-### Role Invitation System
-**Status**: ✅ Fully operational end-to-end
-
-**Components**:
-- **Invite Page**: Publicly accessible at `/invite` with base64url decoding
-- **Admin Interface**: Protected invitation management panel
-- **Share Link Generation**: Automatic encoding in admin interface
-- **Role Assignment**: Azure ARM API integration
-
-**Usage**:
-- **Admin**: Access `/admin` → Role Invitations panel → Create invitation → Share generated link
-- **User**: Receive invitation link → Review details → Accept → Complete Azure AD sign-in
+Check the HTTP verb against the function binding and confirm the signed-in role.
+Keep the deployed route restrictions in place during testing. For invitation issues,
+verify the configured SWA_PRIMARY_DOMAIN and the managed identity permissions.
 
 ### Simulation Logic Extraction
 **Purpose**: Standalone functional modules for reusable chart data generation
@@ -512,78 +390,11 @@ const simulationData = extractSimulationData(
 
 ## Next agent: how to proceed
 
-### API Endpoint 405 Method Not Allowed Errors
-**Problem**: API endpoints returning `405 Method Not Allowed` errors instead of processing PUT/POST requests.
+### Troubleshooting API access
 
-**Root Cause**: Azure Static Web Apps routing configuration missing explicit API route definitions. The catch-all route was intercepting API calls before they could reach Azure Functions.
-
-**Solution**: Add explicit API route definitions to `public/staticwebapp.config.json` **before** the catch-all route:
-
-```json
-{
-  "routes": [
-    { "route": "/api/health", "allowedRoles": ["anonymous"], "statusCode": 200 },
-    { "route": "/api/config/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
-    { "route": "/api/telemetry", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/invites/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/userdata/*", "allowedRoles": ["anonymous"], "methods": ["GET", "PUT"] },
-    { "route": "/api/optimizer/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/suggestions/*", "allowedRoles": ["anonymous"], "methods": ["GET", "POST"] },
-    { "route": "/api/debug-auth", "allowedRoles": ["anonymous"], "methods": ["GET"] },
-    // ... other routes
-    { "route": "/*", "rewrite": "/index.html", "allowedRoles": ["authenticated", "anonymous"] }
-  ]
-}
-```
-
-**Key Points**: 
-- Route order matters: API routes must be defined before catch-all route
-- Specify allowed HTTP methods in the `methods` array for each endpoint
-- Use `/*` for endpoints with dynamic parameters
-
-**Testing Commands**:
-```bash
-curl -X PUT -H "Content-Type: application/json" -d '{"value": {"test": true}}' https://cashflow.brugadin.com/api/config/test_key
-curl -X POST -H "Content-Type: application/json" -d '{"event": "test", "payload": {}}' https://cashflow.brugadin.com/api/telemetry
-curl -s https://cashflow.brugadin.com/api/health
-```
-
-**Important Note**: For config endpoints, request body must wrap data in a `value` property:
-```json
-// Correct format
-{ "value": { "setting1": "value1", "setting2": "value2" } }
-```
-
-### Production Deployment Validation
-**Status**: ✅ **SUCCESSFULLY DEPLOYED**  
-**Production URL**: https://cashflow.brugadin.com/  
-
-**Validation Tests**:
-- Main site: Redirects to Azure AD for authentication ✅
-- Invite page: Publicly accessible at `/invite` ✅
-- Admin interface: Protected behind authentication ✅
-- Custom domain: SSL working correctly ✅
-- Build pipeline: GitHub Actions successful ✅
-
-**Technical Configuration**:
-- **Subscription**: `1d916945-7fa6-427f-bef7-a3624b769cd8`
-- **Tenant**: `dac595c6-a830-403d-a2a6-94702142e300`
-- **Resource Group**: `mealplan`
-- **Static Web App**: `cashflow-swa`
-- **Custom Domain**: `cashflow.brugadin.com`
-
-### Role Invitation System
-**Status**: ✅ Fully operational end-to-end
-
-**Components**:
-- **Invite Page**: Publicly accessible at `/invite` with base64url decoding
-- **Admin Interface**: Protected invitation management panel
-- **Share Link Generation**: Automatic encoding in admin interface
-- **Role Assignment**: Azure ARM API integration
-
-**Usage**:
-- **Admin**: Access `/admin` → Role Invitations panel → Create invitation → Share generated link
-- **User**: Receive invitation link → Review details → Accept → Complete Azure AD sign-in
+Check the HTTP verb against the function binding and confirm the signed-in role.
+Keep the deployed route restrictions in place during testing. For invitation issues,
+verify the configured SWA_PRIMARY_DOMAIN and the managed identity permissions.
 
 ### Simulation Logic Extraction
 **Purpose**: Standalone functional modules for reusable chart data generation
@@ -727,14 +538,9 @@ When adding logic, prefer model/sim/telemetry modules so Planner.tsx stays UI-fi
 - **DOC UPDATES**: README & Agent Guide updated; ensure future agents list `date_range` when modifying persistence or migrations.
 - **ACTION ITEMS FOR FUTURE AGENTS**: (1) Consider adding quick preset chips (3/6/12m) now that date range is persisted; (2) Potential telemetry for preset vs manual selection; (3) Monitor classification + budgets adoption after navigation reorder.
 
-### API Endpoint Status
-1. `/api/health` - ✅ Anonymous, returns {ok: true, ts: timestamp}
-2. `/api/config/{key}` - ✅ **NOW ANONYMOUS** - Configuration management with database persistence
-3. `/api/optimizer/{action}` - ✅ **NOW ANONYMOUS** - Financial simulation & AI suggestions
-4. `/api/suggestions/{action?}` - ✅ **NOW ANONYMOUS** - AI suggestions CRUD operations with database persistence  
-5. `/api/telemetry` - ✅ **NOW ANONYMOUS** - Analytics collection endpoint with database persistence
-6. `/api/userdata/{dataType?}` - ✅ **NOW ANONYMOUS** - User data persistence (GET/PUT for accounts, planned, oneoffs, goals, ui_preferences)
-7. `/api/debug-auth` - ✅ Anonymous authentication debug endpoint (shows user ID extraction)
+### API endpoint status
+
+See the authentication and role enforcement section and the current SWA route configuration.
 
 ### Application Insights Integration (v0.35)
  - [2025-01-23] **COMPREHENSIVE MONITORING**: Added Azure Application Insights integration (frontend + backend). Frontend: `src/lib/appInsights.ts` (page views, events, dependencies, exceptions). Backend: OpenTelemetry wiring in `api/shared/appInsights.ts`. Error boundary component + monitored fetch wrapper add automatic exception & dependency tracking. Env vars: `VITE_APPLICATIONINSIGHTS_CONNECTION_STRING` (frontend) / `APPLICATIONINSIGHTS_CONNECTION_STRING` (backend). Documentation consolidated into primary README (former separate file removed). — v0.35
@@ -1051,3 +857,9 @@ The `planner_settings` config endpoint was returning `{ key: "planner_settings",
  - [2025-08-30] **FLOW TAB UI POLISH (EXPAND, BADGES, SPARKLINE REMOVAL)**: Further alignment with design system. **Changes**: Neutral chevron button styling (emerald focus ring, no blue), removed per-row mobile start balance line under account count, compact transaction badges (do not span entire width), trimmed vertical spacing (py-1.5), simplified transfer badge to neutral gray, removed bottom sparkline visualization to reduce cognitive load and prioritize tabular clarity. **Result**: Cleaner hierarchy, reduced color noise, faster scanning of inflow/outflow drivers. — v0.53
  - [2025-08-30] **FLOW TAB CHEVRON MONOCHROME REFINEMENT**: Updated expand/collapse control to minimalist monochrome (borderless, subtle gray → black hover) for better visual blending and reduced emphasis; retains accessible focus ring (gray) and rotation animation. — v0.54
  - [2025-08-30] **FLOW TAB CHEVRON BLUE COLOR FIX**: Added explicit style overrides and background/border reset to ensure expand/collapse chevron remains neutral gray (not blue) even when browser/framework defaults interfere. — v0.55
+
+### 2026-12-14 Security fixes
+
+Added gateway and Functions role checks, restricted invitation destinations and
+removed embedded credentials. Run npm run test:security before release.
+Rotate exposed credentials separately. Repository history retains old copies.

@@ -17,7 +17,7 @@ function *walk(dir = '') {
 }
 const patterns = [
   /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{30,}/,
-  /(?:AccountKey|COSMOS(?:DB|_DB)?_KEY|AZURE_CLIENT_SECRET|OPENAI_API_KEY)["']?\s*[:=]\s*["']?[A-Za-z0-9_~./+=-]{24,}/i,
+  /(?:AccountKey|COSMOS(?:DB|_DB)?_KEY|AZURE_CLIENT_SECRET|OPENAI_API_KEY)["']?\s*[:=]\s*["']?(?!process\.env\.)[A-Za-z0-9_~./+=-]{24,}/i,
   /InstrumentationKey=[a-f0-9]{8}-[a-f0-9-]{27}/i,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/
 ]

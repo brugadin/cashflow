@@ -6,7 +6,7 @@ interface Invitation {
   userDetails: string
   roles: string
   domain: string
-  status: 'pending' | 'accepted' | 'expired'
+  status: 'valid' | 'pending' | 'accepted' | 'expired'
   generatedAt: string
   numHoursToExpiration: number
 }
@@ -112,6 +112,7 @@ export function Admin(){
   const getStatusBadge = (status: string) => {
     const baseClasses = "px-2 py-1 text-xs font-medium rounded-full"
     switch (status) {
+      case 'valid':
       case 'pending':
         return `${baseClasses} bg-yellow-100 text-yellow-800`
       case 'accepted':

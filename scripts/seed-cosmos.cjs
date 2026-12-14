@@ -38,12 +38,15 @@ const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const cosmos_1 = require("@azure/cosmos");
 // Configuration
-const COSMOS_DB_ENDPOINT = process.env.COSMOS_DB_ENDPOINT || 'https://mailplandb.documents.azure.com:443/';
-const COSMOS_DB_KEY = process.env.COSMOS_DB_KEY || 'KQeKupRDf2IkSSnfOWPiXAOfXBAVRloCAUdqO99QypMvqREE397qD0BUUgtRsBygpiyNygSI28DOACDbkHEsnQ==';
+const COSMOS_DB_ENDPOINT = process.env.COSMOS_DB_ENDPOINT;
+const COSMOS_DB_KEY = process.env.COSMOS_DB_KEY;
 const COSMOS_DB_DATABASE = process.env.COSMOS_DB_DATABASE || 'cashflow';
 const COSMOS_DB_CONTAINER = process.env.COSMOS_DB_CONTAINER || 'appdata';
 const SEED_USER_ID = 'default_user';
 async function main() {
+    if (!COSMOS_DB_ENDPOINT || !COSMOS_DB_KEY) {
+        throw new Error('Set COSMOS_DB_ENDPOINT and COSMOS_DB_KEY before seeding')
+    }
     console.log('🌱 Seeding Cosmos DB with test-plan.json data...');
     try {
         // Read test-plan.json

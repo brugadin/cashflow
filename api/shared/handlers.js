@@ -14,6 +14,22 @@ function invitationOrigin() {
     if (origin.hostname !== domain || origin.host !== domain) throw new Error('Invalid configured domain');
     return origin;
 }
+function isAllowedInvitation(raw, origin) {
+    if (!raw.startsWith('https://') || /[\x00-\x20\\\x7f]/.test(raw)) return false;
+    const url = new URL(raw);
+    if (url.origin !== origin.origin || url.username || url.password || url.hash) return false;
+    const params = url.searchParams;
+    if (url.pathname === '/') return Array.from(params).length === 1 && !!params.get('invite');
+    if (url.pathname !== '/.auth/invitations/accept' || !url.search) return false;
+    const seen = new Set();
+    for (const [key] of params){
+        const name = key.toLowerCase();
+        if (seen.has(name) || /redirect|returnurl|callback|continue|next/.test(name)) return false;
+        seen.add(name);
+    }
+    const expiration = params.get('se');
+    return expiration === null || Date.parse(expiration) > Date.now();
+}
 async function handleCreateInvitation(req, context, db, actorId) {
     const { provider, userDetails, numHoursToExpiration = 168, ...other } = req.body || {};
     if (![
@@ -22,10 +38,7 @@ async function handleCreateInvitation(req, context, db, actorId) {
     ].includes(provider) || Object.keys(other).length || typeof userDetails !== 'string' || !userDetails.trim() || userDetails.length > 254 || /[\u0000-\u001f\u007f]/.test(userDetails) || !Number.isInteger(numHoursToExpiration) || numHoursToExpiration < 1 || numHoursToExpiration > 168) return badRequest;
     const origin = invitationOrigin();
     const invitationUrl = await createSWAInvitationService().createInvitation(provider, userDetails.trim(), roles, origin.hostname, numHoursToExpiration);
-    const target = new URL(invitationUrl);
-    if (target.origin !== origin.origin || target.username || target.password || target.hash || !(target.pathname === '/.auth/invitations/accept' && target.search || target.pathname === '/' && target.searchParams.get('invite') && !target.searchParams.toString().includes('&'))) {
-        throw new Error('Unexpected invitation destination');
-    }
+    if (!isAllowedInvitation(invitationUrl, origin)) throw new Error('Unexpected invitation destination');
     const inviteId = await db.createInvitation({
         pk: 'invitations',
         provider,

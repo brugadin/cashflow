@@ -1,4 +1,5 @@
 node_modules
+/api/api/
 artifacts
 dist
 **/dist

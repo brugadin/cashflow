@@ -50,13 +50,10 @@ export type Invitation = {
 export type CreateInvitationRequest = {
   provider: InvitationProvider
   userDetails: string
-  roles: string
-  domain?: string
   numHoursToExpiration?: number
 }
 
 export type CreateInvitationResponse = {
-  invitationUrl: string
   inviteId: string
   shareLink: string
 }
