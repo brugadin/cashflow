@@ -9,15 +9,11 @@ interface Invitation {
   status: 'pending' | 'accepted' | 'expired'
   generatedAt: string
   numHoursToExpiration: number
-  invitationUrlHash?: string
-  invitationUrlB64Url?: string
 }
 
 interface InviteFormData {
   provider: 'aad' | 'github'
   userDetails: string
-  roles: string
-  domain: string
   numHoursToExpiration: number
 }
 
@@ -32,8 +28,6 @@ export function Admin(){
   const [inviteForm, setInviteForm] = useState<InviteFormData>({
     provider: 'aad',
     userDetails: '',
-    roles: 'administrator',
-    domain: 'cashflow.brugadin.com',
     numHoursToExpiration: 168
   })
   const [inviteLoading, setInviteLoading] = useState(false)
@@ -71,11 +65,12 @@ export function Admin(){
   const handleCreateInvitation = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!inviteForm.userDetails || !inviteForm.roles) {
+    if (!inviteForm.userDetails) {
       setInviteError('Please fill in all required fields')
       return
     }
 
+    setLastInviteResult(null)
     setInviteLoading(true)
     setInviteError(null)
 
@@ -93,10 +88,7 @@ export function Admin(){
       }
 
       // Use the share link from the API response directly
-      setLastInviteResult({
-        ...result,
-        shareLink: result.shareLink || result.invitationUrl // Fallback to invitationUrl if shareLink missing
-      })
+      setLastInviteResult({ shareLink: result.shareLink })
       setInviteForm({ ...inviteForm, userDetails: '' }) // Clear user details but keep other settings
       await loadInvitations() // Refresh the list
       
@@ -168,25 +160,7 @@ export function Admin(){
                   required
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Roles</label>
-                <input
-                  type="text"
-                  value={inviteForm.roles}
-                  onChange={(e) => setInviteForm({ ...inviteForm, roles: e.target.value })}
-                  className="w-full text-sm border border-gray-300 rounded px-2 py-1"
-                  placeholder="administrator"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Domain</label>
-                <input
-                  type="text"
-                  value={inviteForm.domain}
-                  onChange={(e) => setInviteForm({ ...inviteForm, domain: e.target.value })}
-                  className="w-full text-sm border border-gray-300 rounded px-2 py-1"
-                />
-              </div>
+              <p className="text-sm text-gray-600">Invites grant member access. Manage administrators in Azure.</p>
             </div>
             <div className="flex items-center justify-between">
               <div>
@@ -237,30 +211,8 @@ export function Admin(){
                   </button>
                 </div>
               </div>
-              {lastInviteResult.invitationUrl && (
-                <div>
-                  <label className="block text-sm font-medium text-green-700 mb-2">Azure ARM URL (direct access):</label>
-                  <div className="flex gap-2">
-                    <input 
-                      readOnly 
-                      value={lastInviteResult.invitationUrl}
-                      className="flex-1 text-sm bg-white px-3 py-2 rounded border font-mono text-green-800"
-                    />
-                    <button
-                      onClick={() => copyToClipboard(lastInviteResult.invitationUrl, 'ARM URL')}
-                      className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded whitespace-nowrap"
-                    >
-                      Copy
-                    </button>
-                    <button
-                      onClick={() => window.open(lastInviteResult.invitationUrl, '_blank')}
-                      className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded whitespace-nowrap"
-                    >
-                      Open
-                    </button>
-                  </div>
-                </div>
-              )}
+              <p className="text-sm text-green-800">Copy this link now. It cannot be retrieved later.</p>
+              <button type="button" onClick={() => setLastInviteResult(null)}>Hide link</button>
             </div>
           </div>
         )}
@@ -276,25 +228,18 @@ export function Admin(){
                 <th className="text-left py-2">Created</th>
                 <th className="text-left py-2">Expires</th>
                 <th className="text-left py-2">Status</th>
-                <th className="text-left py-2">Actions</th>
               </tr>
             </thead>
             <tbody>
               {invitations.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-8 text-gray-500">
+                  <td colSpan={6} className="text-center py-8 text-gray-500">
                     No invitations found
                   </td>
                 </tr>
               ) : (
                 invitations.map((invitation) => {
                   const expiryDate = new Date(new Date(invitation.generatedAt).getTime() + invitation.numHoursToExpiration * 60 * 60 * 1000)
-                  
-                  // Use the stored base64url encoded invitation URL if available
-                  const productionOrigin = 'https://cashflow.brugadin.com'
-                  const shareLink = invitation.invitationUrlB64Url 
-                    ? `${productionOrigin}/invite?i=${invitation.invitationUrlB64Url}`
-                    : `${productionOrigin}/invite?i=${invitation.id}` // Fallback
                   
                   return (
                     <tr key={invitation.id} className="border-b">
@@ -311,17 +256,6 @@ export function Admin(){
                         <span className={getStatusBadge(invitation.status)}>
                           {invitation.status}
                         </span>
-                      </td>
-                      <td className="py-2">
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => copyToClipboard(shareLink, 'share link')}
-                            className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-2 py-1 rounded"
-                            title="Copy share link"
-                          >
-                            Copy
-                          </button>
-                        </div>
                       </td>
                     </tr>
                   )

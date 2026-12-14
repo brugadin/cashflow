@@ -1,0 +1,160 @@
+// Run against the Functions entrypoints actually packaged for Azure. No network or secrets.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const path = require('node:path')
+const root = path.resolve(__dirname, '..')
+const read = file => fs.readFileSync(path.join(root, file), 'utf8')
+const routes = JSON.parse(read('public/staticwebapp.config.json')).routes
+const origin = 'https://planner.example'
+const subject = { userId: 'fixture', identityProvider: 'aad', userRoles: ['authenticated'] }
+const admin = { ...subject, userRoles: ['authenticated', 'administrator'] }
+const header = claims => Buffer.from(JSON.stringify(claims)).toString('base64')
+const invitation = { provider: 'aad', userDetails: 'member@example.org' }
+const calls = []
+let stored
+const db = {
+  async createInvitation(row) { stored = row; return 'example-id' },
+  async listInvitations() { return [{ ...stored, invitationUrlB64Url: 'legacy', invitationUrl: 'legacy' }] },
+  async getInvitation() { return (await this.listInvitations())[0] },
+  async getConfig() { return {} },
+  async setConfig() {},
+  async insertSuggestion() { return { id: 1 } },
+  async insertTelemetry() { return { id: 1 } },
+  async listSuggestions() { return [] },
+  async listTelemetry() { return [] },
+  async getUserData(id) { return id }
+}
+const service = {
+  createSWAInvitationService: () => ({
+    async createInvitation(...args) {
+      calls.push(args)
+      return origin + '/.auth/invitations/accept?sig=example'
+    }
+  }),
+  AzureSWAInvitationService: {
+    createUrlHash: () => 'digest',
+    createBase64UrlSafe: value => Buffer.from(value).toString('base64url')
+  }
+}
+function load(file, imports) {
+  const exports = {}
+  const localRequire = id => {
+    if (!Object.hasOwn(imports, id)) throw Error('Unexpected dependency ' + id)
+    return imports[id]
+  }
+  vm.runInNewContext(read(file), {
+    exports, require: localRequire, Buffer, URL, process: { env: { SWA_PRIMARY_DOMAIN: 'planner.example' } }
+  }, { filename: file })
+  return exports
+}
+const access = load('api/shared/access.js', {})
+const handlers = load('api/shared/handlers.js', { './swa-invitation-service': service })
+const imports = {
+  '../shared/access': access, '../shared/appInsights': {}, '../shared/handlers': handlers,
+  '../shared/db': { getDatabase: () => { calls.push('db'); return db } }
+}
+const invoke = async (group, method, raw, body = {}, action, key = 'planner_settings') => {
+  const handler = load('api/' + group + '/index.js', imports).default
+  const context = { log: Object.assign(() => {}, { error() {} }) }
+  const headers = { 'x-ms-client-principal': raw, origin: 'https://unrelated.example' }
+  await handler(context, { method, headers, params: { action, key, dataType: 'accounts' }, query: {}, body })
+  return context.res
+}
+const operations = {
+  config: [['GET'], ['PUT']],
+  telemetry: [['GET'], ['POST']],
+  suggestions: [['GET'], ['POST'], ['PUT', 'apply']],
+  invites: [['GET'], ['GET', 'reconcile'], ['GET', 'id'], ['POST'], ['POST', 'create']]
+}
+for (const [group, methods] of Object.entries(operations)) {
+  test(group + ' requires administrator at the gateway and before database access', async () => {
+    const index = routes.findIndex(r => r.route === '/api/' + group + '*')
+    assert.ok(index >= 0 && index < routes.findIndex(r => r.route === '/*'))
+    assert.deepEqual(routes[index].allowedRoles, ['administrator'])
+    const before = calls.length
+    for (const [method, action] of methods) {
+      for (const raw of [undefined, '', 'malformed', header(subject), header(null),
+        header({ ...admin, userId: '' }), header({ ...admin, userRoles: 'administrator' }),
+        header({ ...admin, userRoles: ['administrator'] }), header(admin) + '!']) {
+        const res = await invoke(group, method, raw, { ...invitation, roles: 'administrator' }, action)
+        assert.equal(res.status, 403)
+      }
+    }
+    assert.equal(calls.length, before)
+  })
+}
+test('admin operations work, config accepts only known settings and types', async () => {
+  const raw = header(admin)
+  for (const group of ['config','telemetry','suggestions']) {
+    assert.equal((await invoke(group, 'GET', raw)).status, 200)
+  }
+  assert.equal((await invoke('telemetry','POST',raw,{event:'example'})).status, 200)
+  assert.equal((await invoke('suggestions','POST',raw,{kind:'example'})).status, 200)
+  assert.equal((await invoke('suggestions','PUT',raw,{},'apply')).status, 200)
+  const put = (value, key) => invoke('config', 'PUT', raw, {value}, undefined, key)
+  assert.equal((await put({overdraftLimit:-500,guardrailFloor:-100})).status, 200)
+  assert.equal((await put({overdraftLimit:'bad'})).status, 400)
+  assert.equal((await put({unrecognized:true})).status, 400)
+  assert.equal((await put({},'unknown')).status, 404)
+})
+test('plans require an authenticated user and remain personal', async () => {
+  assert.equal((await invoke('userdata', 'GET', undefined)).status, 403)
+  const res = await invoke('userdata', 'GET', header(subject))
+  assert.equal(res.body.data, 'fixture')
+})
+test('invitations grant only member access and disclose the link once', async () => {
+  const create = args => invoke('invites', 'POST', header(admin), { ...invitation, ...args })
+  for (const bad of [{roles:'administrator'},{domain:'other.example'},{provider:'unknown'},
+    {numHoursToExpiration:169},{numHoursToExpiration:0}]) assert.equal((await create(bad)).status, 400)
+  const res = await create({})
+  assert.equal(res.status, 201)
+  assert.equal(res.headers['Cache-Control'], 'no-store')
+  assert.deepEqual(calls.at(-1), ['aad',invitation.userDetails,'member','planner.example',168])
+  assert.ok(res.body.shareLink.startsWith(origin + '/invite.html#i='))
+  assert.equal(stored.invitationUrlHash, 'digest')
+  assert.equal(stored.invitationUrlB64Url, undefined)
+  for (const action of [undefined,'reconcile','id']) {
+    const list = await invoke('invites','GET', header(admin), {}, action)
+    assert.equal(list.status, 200)
+    assert.doesNotMatch(JSON.stringify(list.body), /invitationUrl|legacy|digest|shareLink/)
+  }
+})
+function render(target, legacy = false) {
+  const token = Buffer.from(target).toString('base64url')
+  const location = { href: origin + '/invite.html' + (legacy ? '?' : '#') + 'i=' + token,
+    replace(url) { this.destination = url } }
+  const message = {}
+  const button = { addEventListener(event, fn) { this[event] = fn } }
+  vm.runInNewContext(read('public/invite.js'), {
+    URL, URLSearchParams, atob, location, history: { replaceState() {} },
+    document: { getElementById: id => id === 'accept-btn' ? button : message }
+  })
+  button.click?.()
+  return { button, message, location }
+}
+test('both public routes serve a script-restricted landing page with no HTML injection', () => {
+  for (const route of ['/invite', '/invite.html']) {
+    const rule = routes.find(r => r.route === route)
+    assert.match(rule.headers['Content-Security-Policy'], /script-src 'self'/)
+    assert.equal(rule.headers['Referrer-Policy'], 'no-referrer')
+  }
+  assert.doesNotMatch(read('public/invite.js'), /innerHTML|outerHTML|document\.write|insertAdjacentHTML/i)
+  assert.doesNotMatch(read('public/invite.html'), /<script(?![^>]*src=)|\son\w+=/i)
+  const accept = '/.auth/invitations/accept?sig=example'
+  for (const target of ['http://planner.example' + accept, origin + '.invalid' + accept,
+    origin + ':444' + accept, origin + '/other' + accept, origin + '/api/invitation',
+    origin + accept + '&se=2000-01-01', origin + accept + '&redirect=elsewhere','invalid']) {
+    const view = render(target)
+    assert.equal(view.button.disabled, true)
+    assert.equal(view.location.destination, undefined)
+  }
+  for (const target of [origin + accept + '&userDetails=untrusted',origin + '/?invite=example']) {
+    for (const legacy of [true,false]) {
+      const view = render(target, legacy)
+      assert.equal(view.location.destination, target)
+      assert.doesNotMatch(view.message.textContent, /untrusted/)
+    }
+  }
+})

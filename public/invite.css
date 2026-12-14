@@ -1,0 +1,99 @@
+:root {
+  --bg: #ffffff;
+  --bg-alt: #ffffff;
+  --border: #d4d4d8; /* neutral-300 */
+  --border-light: #e4e4e7; /* neutral-200 */
+  --text: #171717; /* neutral-900 */
+  --text-dim: #737373; /* neutral-500 */
+  --primary: #171717; /* neutral-900 - matching app's black buttons */
+  --primary-hover: #262626; /* neutral-800 */
+  --danger-bg: #fee2e2; /* red-100 */
+  --danger-text: #b91c1c; /* red-700 */
+  --success-bg: #dcfce7; /* green-100 */
+  --success-text: #166534; /* green-800 */
+  --warning-bg: #fef3c7; /* amber-100 - much more subtle */
+  --warning-text: #a16207; /* amber-700 - matching app's amber-700 */
+  --neutral-50: #fafafa;
+  --neutral-100: #f5f5f5;
+  --radius: 8px; /* matching app's rounded corners */
+  font-family: system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,"Noto Sans",sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin:0; background: #ffffff; color: var(--text); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:2.5rem 1rem; }
+main { width:100%; max-width:720px; }
+.panel { background: var(--bg-alt); border:1px solid var(--border-light); border-radius: var(--radius); padding:2.2rem clamp(1.4rem,2.8vw,2.6rem); box-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); position:relative; overflow:hidden; }
+h1 { margin:0 0 1.25rem; font-size:clamp(1.9rem,4.2vw,2.55rem); letter-spacing:-.5px; font-weight:600; }
+p { margin:.6rem 0 1rem; line-height:1.5; font-size:1.02rem; }
+p.sub { margin-top:-.25rem; color: var(--text-dim); font-size:.95rem; }
+.actions { display:flex; flex-wrap:wrap; gap:.85rem; margin:1.4rem 0 1.1rem; }
+a.button, button.button {
+  text-decoration:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:.55rem;
+  font-weight:500;
+  padding:.5rem 1rem;
+  border-radius: var(--radius);
+  font-size:.875rem;
+  position:relative;
+  transition: all .15s cubic-bezier(.4,0,.2,1);
+  background: var(--bg-alt);
+  color: var(--text);
+  border:1px solid var(--border);
+  cursor:pointer;
+  min-height: 2.5rem;
+}
+a.button.primary, button.button.primary {
+  background: var(--primary);
+  color: #ffffff;
+  border:1px solid transparent;
+  font-weight: 500;
+}
+a.button:hover, button.button:hover {
+  background: var(--neutral-50);
+}
+a.button.primary:hover, button.button.primary:hover {
+  background: var(--primary-hover);
+}
+a.button:active, button.button:active {
+  transform:translateY(0);
+}
+a.button:focus-visible, button.button:focus-visible {
+  outline:none;
+  box-shadow: 0 0 0 2px rgba(0,0,0,0.1);
+}
+button.button:disabled {
+  opacity:0.6;
+  cursor:not-allowed;
+  transform:none;
+}
+.status { padding:1rem 1.25rem; border-radius: var(--radius); margin:1rem 0; font-size:.875rem; line-height:1.5; border: 1px solid transparent; }
+.status.pending {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: #fcd34d; /* amber-300 - much more subtle */
+}
+.status.expired { background: var(--danger-bg); color: var(--danger-text); border-color: #fca5a5; /* red-300 */ }
+.status.accepted { background: var(--success-bg); color: var(--success-text); border-color: #86efac; /* green-300 */ }
+.status.loading { background: var(--neutral-50); color: var(--text-dim); border-color: var(--border-light); }
+.spinner {
+  display:inline-block;
+  width:16px;
+  height:16px;
+  border:2px solid #e5e5e5;
+  border-top:2px solid #737373;
+  border-radius:50%;
+  animation:spin 1s linear infinite;
+  margin-right:.5rem;
+}
+@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+.divider { height:1px; background: var(--border-light); margin:1.75rem 0 1.5rem; }
+.fade-enter { animation: fadeIn .55s ease; }
+@keyframes fadeIn { from { opacity:0; transform:translateY(8px);} to { opacity:1; transform:translateY(0);} }
+.support { font-size:.875rem; color: var(--text-dim); line-height:1.5; }
+code { background: var(--neutral-100); padding:2px 6px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace; font-size:.875rem; }
+@media (max-width:560px){ .panel { padding:1.8rem 1.25rem 2.1rem; } h1 { font-size:1.95rem; } }
+
+[hidden] { display: none !important; }

@@ -37,7 +37,7 @@ import { Actual, bankHistoryStart, cents, euros, ledger, rangeFlow, status } fro
 import { readBackup } from './backup'
 import { simulate, expandPlanned, computeProfitSeries } from '@/planner/sim'
 import { extractSimulationData } from '@/planner/simulation-extractor'
-import { sendTelemetry } from '@/planner/telemetry'
+import { sendTelemetry, setAdminTelemetry } from '@/planner/telemetry'
 import ChatComponent from '@/components/chat/ChatComponent'
 
 // The user's provided Planner code with minimal adjustments to imports and icons.
@@ -86,15 +86,6 @@ export default function Planner(){
   const [userNameLoaded, setUserNameLoaded] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   
-  // Detect if running in development/local environment
-  const isDevelopment = useMemo(() => {
-    return import.meta.env.DEV || 
-           import.meta.env.MODE === 'development' || 
-           window.location.hostname === 'localhost' || 
-           window.location.hostname === '127.0.0.1' ||
-           window.location.port === '5173' // Vite dev server default port
-  }, [])
-
   useEffect(()=>{
     let cancelled = false
     async function loadUser(){
@@ -108,15 +99,10 @@ export default function Planner(){
         // Roles detection (Azure Static Web Apps provides userRoles array)
         try {
           const roles: any = principal?.userRoles || []
-          if (Array.isArray(roles) && roles.includes('administrator')) {
+          if (Array.isArray(roles) && roles.includes('authenticated') && roles.includes('administrator')) {
             if (!cancelled) setIsAdmin(true)
           }
         } catch { /* noop */ }
-        
-        // In development/local environment, always grant admin access
-        if (isDevelopment && !cancelled) {
-          setIsAdmin(true)
-        }
         
         if (raw && typeof raw === 'string') {
           let base = raw.trim()
@@ -364,8 +350,18 @@ export default function Planner(){
      }catch{}
    }, [stableGoals, balancesStart, goalsLoading, plannedLoading, balancesStartLoading, goalsError, plannedError, balancesStartError])
 
-  // Load server-side config override if present
+  // Global settings and telemetry belong to the administrator interface.
+  useEffect(() => {
+    setAdminTelemetry(isAdmin)
+    return () => setAdminTelemetry(false)
+  }, [isAdmin])
+
   useEffect(()=>{
+    if (!userNameLoaded) return
+    if (!isAdmin) {
+      setServerConfigLoaded(true)
+      return
+    }
     fetch('/api/config/planner_settings').then((response)=>{
       if (!response.ok) throw new Error(`Failed to load planner settings (${response.status})`)
       return response.json()
@@ -381,8 +377,7 @@ export default function Planner(){
     }).catch(()=>{
       setServerConfigLoaded(true)
     })
-    // Saved per-user visibility must not be overwritten by a late defaults response.
-  }, [])
+  }, [userNameLoaded, isAdmin])
 
   // Mark initial load complete when ALL data sources (including date range) are loaded AND stable
   // This prevents telemetry explosion during startup
@@ -395,7 +390,7 @@ export default function Planner(){
 
   // Persist overdraft settings server-side so they survive devices/sessions
   useEffect(()=>{
-    if (!serverConfigWritable || !settingsEdited.current) return
+    if (!isAdmin || !serverConfigWritable || !settingsEdited.current) return
 
     const payload = {
       overdraftLimit: settings.overdraftLimit,
@@ -413,7 +408,7 @@ export default function Planner(){
       }catch{}
     }, 300)
     return ()=>{ clearTimeout(t); ctrl.abort() }
-  }, [serverConfigWritable, settings.overdraftLimit, settings.guardrailFloor])
+  }, [isAdmin, serverConfigWritable, settings.overdraftLimit, settings.guardrailFloor])
 
   const book = useMemo(() => ledger(oneOffs, budgetActuals, planned, balancesStart),
     [oneOffs, budgetActuals, planned, balancesStart])

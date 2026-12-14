@@ -33,3 +33,13 @@ demo-output.mjs
 deployed-config.json
 test-payload.json
 SIMULATION-OUTPUT-EXAMPLE.json
+
+# Local settings and credentials
+local.settings*.json
+!local.settings.example.json
+.env.*
+!.env.example
+*.publishsettings
+*.PublishSettings
+*.pfx
+*.pem

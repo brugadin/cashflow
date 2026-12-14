@@ -27,18 +27,23 @@ export type TelemetryEvent =
   | { event: 'planned_subtab_changed'; subtab: string }
   | { event: 'flow_account_filter_changed'; account: string }
 
+let adminTelemetry = false
+export function setAdminTelemetry(enabled: boolean) {
+  adminTelemetry = enabled
+}
+
 export async function sendTelemetry(payload: TelemetryEvent) {
+  if (!adminTelemetry) return
   try {
     await monitoredFetch('/api/telemetry', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload as any),
+      body: JSON.stringify({ event: payload.event }),
     })
 
     // Also track the business event in Application Insights
     trackEvent(payload.event, {
-      source: 'frontend-telemetry',
-      ...payload
+      source: 'frontend-telemetry'
     })
 
   } catch (error) {

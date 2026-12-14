@@ -26,7 +26,11 @@ describe('userdata balances_start validation', () => {
 
     await handleUserData(context, {
       method: 'PUT',
-      headers: {},
+      headers: {
+        'x-ms-client-principal': Buffer.from(JSON.stringify({
+          userId: 'test-user', userRoles: ['authenticated']
+        })).toString('base64')
+      },
       params: { dataType: 'balances_start' },
       body: { data: '2026-02-29' },
     })
@@ -41,12 +45,16 @@ describe('userdata balances_start validation', () => {
 
     await handleUserData(context, {
       method: 'PUT',
-      headers: {},
+      headers: {
+        'x-ms-client-principal': Buffer.from(JSON.stringify({
+          userId: 'test-user', userRoles: ['authenticated']
+        })).toString('base64')
+      },
       params: { dataType: 'balances_start' },
       body: { data: '2026-09-14' },
     })
 
     expect(context.res.status).toBe(200)
-    expect(setUserDataMock).toHaveBeenCalledWith('default_user', 'balances_start', '2026-09-14')
+    expect(setUserDataMock).toHaveBeenCalledWith('test-user', 'balances_start', '2026-09-14')
   })
 })

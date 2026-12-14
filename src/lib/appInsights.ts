@@ -1,8 +1,7 @@
 import { ApplicationInsights } from '@microsoft/applicationinsights-web'
 
-// Application Insights configuration - prefer environment variable
-const connectionString = import.meta.env.VITE_APPLICATIONINSIGHTS_CONNECTION_STRING || 
-  'InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb'
+// No implicit exporter when monitoring is unconfigured.
+const connectionString = import.meta.env.VITE_APPLICATIONINSIGHTS_CONNECTION_STRING?.trim()
 
 let appInsights: ApplicationInsights | null = null
 
@@ -11,7 +10,7 @@ let appInsights: ApplicationInsights | null = null
  * Only initializes in production to avoid development noise
  */
 export function initializeAppInsights(): ApplicationInsights | null {
-  // Only initialize in production environment
+  if (!connectionString) return null
   if (import.meta.env.MODE === 'development') {
     console.log('Application Insights disabled in development mode')
     return null
@@ -26,8 +25,8 @@ export function initializeAppInsights(): ApplicationInsights | null {
       config: {
         connectionString,
         enableAutoRouteTracking: true, // Track SPA route changes
-        enableRequestHeaderTracking: true,
-        enableResponseHeaderTracking: true,
+        enableRequestHeaderTracking: false,
+        enableResponseHeaderTracking: false,
         enableCorsCorrelation: true, // Track cross-origin requests
         enableUnhandledPromiseRejectionTracking: true,
         disableFetchTracking: false, // Track fetch API calls
@@ -69,7 +68,7 @@ export function initializeAppInsights(): ApplicationInsights | null {
     console.log('Application Insights initialized for production')
     return appInsights
   } catch (error) {
-    console.error('Failed to initialize Application Insights:', error)
+    console.error('Failed to initialize Application Insights')
     return null
   }
 }

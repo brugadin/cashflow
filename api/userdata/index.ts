@@ -1,47 +1,6 @@
+import { requirePrincipal } from '../shared/access'
 import '../shared/appInsights' // Initialize Application Insights
 import { getDatabase } from "../shared/db";
-
-interface ClientPrincipal {
-    identityProvider: string;
-    userId: string;
-    userDetails: string;
-    userRoles: string[];
-}
-
-function getUserId(req: any): string {
-    // In Azure Static Web Apps with authentication enabled, user info is passed
-    // via the x-ms-client-principal header as a Base64-encoded JSON object
-    const clientPrincipalHeader = req.headers['x-ms-client-principal'] as string;
-    
-    if (clientPrincipalHeader) {
-        try {
-            // Decode the Base64 encoded JSON
-            const encoded = Buffer.from(clientPrincipalHeader, 'base64');
-            const decoded = encoded.toString('ascii');
-            const clientPrincipal: ClientPrincipal = JSON.parse(decoded);
-            
-            // Use the unique userId from Azure Static Web Apps
-            return clientPrincipal.userId;
-        } catch (error) {
-            console.warn('Failed to parse x-ms-client-principal header:', error);
-        }
-    }
-    
-    // Fallback to other headers that might be available (for compatibility)
-    const principalId = req.headers['x-ms-client-principal-id'] as string;
-    if (principalId && principalId !== 'anonymous') {
-        return principalId;
-    }
-    
-    const principalName = req.headers['x-ms-client-principal-name'] as string;
-    if (principalName && principalName !== 'anonymous') {
-        return principalName;
-    }
-    
-    // Default fallback for local development and testing
-    // This ensures the app works without authentication in development
-    return 'default_user';
-}
 
 function isIsoDate(value: unknown): value is string {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -50,13 +9,11 @@ function isIsoDate(value: unknown): value is string {
 }
 
 export default async function (context: any, req: any): Promise<void> {
+    const userId = requirePrincipal(context, req)
+    if (!userId) return
     try {
-        const db = getDatabase();
-        
-        // Get the real user ID from Azure AD authentication
-        const userId = getUserId(req);
-        
-    const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | 'balances_start' | undefined;
+        const db = getDatabase()
+        const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | 'balances_start' | undefined;
         
         if (req.method === 'GET') {
             if (dataType) {
@@ -68,7 +25,7 @@ export default async function (context: any, req: any): Promise<void> {
                     status: 200,
                     headers: {
                         'Content-Type': 'application/json',
-                        'Cache-Control': 'no-cache'
+                        'Cache-Control': 'no-store'
                     },
                     body: { dataType, data }
                 };
@@ -81,7 +38,7 @@ export default async function (context: any, req: any): Promise<void> {
                     status: 200,
                     headers: {
                         'Content-Type': 'application/json', 
-                        'Cache-Control': 'no-cache'
+                        'Cache-Control': 'no-store'
                     },
                     body: allData
                 };
@@ -139,8 +96,7 @@ export default async function (context: any, req: any): Promise<void> {
         context.res = {
             status: 500,
             body: { 
-                error: 'Internal server error',
-                details: error instanceof Error ? error.message : String(error)
+                error: 'Internal server error'
             }
         };
     }

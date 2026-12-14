@@ -145,6 +145,9 @@ APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=...;IngestionEndpoint=.
 
 ### Public Endpoints
 - `GET /api/health` - Service health check
+
+### Administrator endpoints
+- `/api/invites` - Create and review invitations
 - `GET /api/config/{key}` - Retrieve configuration values
 - `PUT /api/config/{key}` - Update configuration values
 
@@ -154,6 +157,8 @@ APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=...;IngestionEndpoint=.
 - `POST /api/optimizer/suggest` - Generate AI optimization suggestions  
 - `POST /api/optimizer/recurring-adjustments` - Get recurring payment recommendations
 - `POST /api/optimizer/safety-plan` - Generate overdraft protection plans
+
+### Administrator analytics
 - `GET /api/suggestions` - List saved suggestions
 - `POST /api/suggestions` - Create new suggestions
 - `PUT /api/suggestions/apply` - Apply selected suggestions
@@ -175,22 +180,22 @@ Access the admin panel at `/admin` to:
 The application uses **Azure AD (Entra ID)** with custom role enforcement:
 
 ### Role Requirements
-- **Administrator Role**: Required for all application access
+- **Administrator Role**: Required for global settings, analytics, invitations and the admin panel
 - **Custom Role**: `administrator` role must be assigned via Azure CLI
 
 ### User Management
 ```bash
 # Invite user with administrator role
 az staticwebapp users invite \
-  --name cashflow-swa \
-  --resource-group mealplan \
+  --name "$AZURE_SWA_NAME" \
+  --resource-group "$AZURE_RESOURCE_GROUP" \
   --authentication-provider AzureActiveDirectory \
   --user-details user@example.com \
   --roles "administrator" \
   --invitation-expiration 7
 
 # List current users and roles
-az staticwebapp users list --name cashflow-swa --resource-group mealplan
+az staticwebapp users list --name "$AZURE_SWA_NAME" --resource-group "$AZURE_RESOURCE_GROUP"
 
 # Logout (clear auth cookies)
 # Navigate to: https://cashflow.brugadin.com/.auth/logout
@@ -225,7 +230,7 @@ az staticwebapp users list --name cashflow-swa --resource-group mealplan
 ### Production Monitoring
 - **Health Check**: `curl https://cashflow.brugadin.com/api/health`
 - **GitHub Actions**: Monitor deployment status and build logs
-- **Azure Portal**: Check Function Apps logs in `cashflow-swa` resource
+- **Azure Portal**: Check Function Apps logs in `"$AZURE_SWA_NAME"` resource
 
 ## Deployment
 
@@ -243,19 +248,19 @@ Automated deployment to Azure Static Web Apps on every push to `main`:
 ```bash
 # Add custom domain
 az staticwebapp hostname set \
-  --name cashflow-swa \
-  --resource-group mealplan \
+  --name "$AZURE_SWA_NAME" \
+  --resource-group "$AZURE_RESOURCE_GROUP" \
   --hostname cashflow.brugadin.com
 
 # List configured domains
 az staticwebapp hostname list \
-  --name cashflow-swa \
-  --resource-group mealplan -o table
+  --name "$AZURE_SWA_NAME" \
+  --resource-group "$AZURE_RESOURCE_GROUP" -o table
 
 # Check SSL certificate status
 az staticwebapp hostname get \
-  --name cashflow-swa \
-  --resource-group mealplan \
+  --name "$AZURE_SWA_NAME" \
+  --resource-group "$AZURE_RESOURCE_GROUP" \
   --hostname cashflow.brugadin.com
 ```
 
@@ -263,8 +268,8 @@ az staticwebapp hostname get \
 ```bash
 # Regenerate deployment token (if compromised)
 az staticwebapp secrets reset-api-key \
-  --name cashflow-swa \
-  --resource-group mealplan \
+  --name "$AZURE_SWA_NAME" \
+  --resource-group "$AZURE_RESOURCE_GROUP" \
   --query properties.apiKey -o tsv
 
 # Update GitHub secret with new token
@@ -329,20 +334,22 @@ This project uses **Azure Functions v3 programming model** for Static Web Apps c
 **Production Status**: ✅ Fully Operational  
 **Known Issues**: None  
 
-## Invitation & Role System (Overview)
-Implemented secure administrator‑role invitation workflow:
-- Admin UI panel ( `/admin` ) to create, list, and monitor invitations (Azure ARM integration)
-- Self‑contained public invite page `/invite` (anonymous) with base64url decoding + validation
-- Azure Static Web Apps role assignment via generated ARM URL + share link
-- Cosmos persistence (invitations collection) with status reconciliation
-- Anonymous routing exceptions in `staticwebapp.config.json` for `/invite` & `/invite.html`
+## Invitations and access control
 
-Admin workflow:
-1. Create invitation (email/provider/roles/expiry) → share link auto‑generated
-2. User opens `/invite?i=...` → sees decoded details → Accept → redirected to Azure to complete
-3. On success, role `administrator` appears in `/.auth/me` and user gains app access
+Use the managed Static Web Apps API behind its authentication gateway. Keep the
+Functions backend inaccessible directly. Route rules and Functions enforce
+administrator access separately. Users can read and write only their own plans.
+The development server is loopback-only and cannot issue invitations.
 
-Key files: `src/pages/Admin.tsx`, `public/invite.html`, `api/invites/`, `api/shared/swa-invitation-service.ts`.
+Administrators can issue member invitations in /admin. Copy the link at creation.
+The list shows metadata only. Use Azure role management for privileged roles.
+The public invitation page accepts the configured site's Azure invitation links.
+The link is a credential. Never put one in logs or source control.
+
+Copy api/local.settings.example.json to api/local.settings.json for local Functions.
+Use app settings or a secret store for deployed credentials. If a key was ever
+committed, revoke or rotate it and review access logs. Removing a file leaves its
+history intact. Browser telemetry configuration is public and optional.
 
 ## Application Insights (Monitoring Summary)
 Frontend (`VITE_APPLICATIONINSIGHTS_CONNECTION_STRING`) + Functions backend (`APPLICATIONINSIGHTS_CONNECTION_STRING`) instrumented for:
@@ -356,30 +363,7 @@ Initialization only in production builds. See (merged) former `APPLICATION_INSIG
 - Auth‑gated SPA + admin rewrite working; routes served with correct MIME types after `/assets/*` explicit route fix.
 - Bundle ~817 KB JS, CSS ~29 KB; health endpoint returns `{ ok: true }`.
 
-## Role Invitation Setup (Condensed)
-Environment (subscription: 1d916945-7fa6-427f-bef7-a3624b769cd8, RG: mealplan, SWA: cashflow-swa, tenant: dac595c6-a830-403d-a2a6-94702142e300).
-Required app settings (representative): AZURE_CLIENT_ID / SECRET, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, COSMOSDB connection, SWA identifiers.
-CLI invite example:
-```bash
-az staticwebapp users invite \
-  --name cashflow-swa \
-  --resource-group mealplan \
-  --authentication-provider AzureActiveDirectory \
-  --user-details user@example.com \
-  --roles "administrator" \
-  --invitation-expiration 7
-```
 
-Accept flow uses share link: `https://cashflow.brugadin.com/invite?i=<encoded>`
-
-## Implementation Completeness (Invitations)
-- Admin UI: form (provider, email, roles, expiration) + table with status badges + copy buttons.
-- API: `POST /api/invites`, `GET /api/invites`, `GET /api/invites/{id}` (ARM + Cosmos)
-- Service: `swa-invitation-service` handles ARM list/create, status reconciliation.
-- Security: Creation restricted to `administrator`, acceptance page anonymous.
-- Error handling: clear client messages (invalid / expired / already accepted).
-
-Future enhancements (optional): email dispatch, bulk CSV invites, analytics, per‑role expiry policies.
 
 ## Recent Updates
 

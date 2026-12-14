@@ -2,27 +2,100 @@
   "routes": [
     {
       "route": "/api/health",
-      "allowedRoles": ["anonymous"],
+      "allowedRoles": [
+        "anonymous"
+      ],
       "statusCode": 200
     },
     {
       "route": "/403.html",
-      "allowedRoles": ["anonymous"],
+      "allowedRoles": [
+        "anonymous"
+      ],
       "statusCode": 200
     },
     {
+      "route": "/api/invites*",
+      "allowedRoles": [
+        "administrator"
+      ]
+    },
+    {
+      "route": "/api/config*",
+      "allowedRoles": [
+        "administrator"
+      ]
+    },
+    {
+      "route": "/api/suggestions*",
+      "allowedRoles": [
+        "administrator"
+      ]
+    },
+    {
+      "route": "/api/telemetry*",
+      "allowedRoles": [
+        "administrator"
+      ]
+    },
+    {
+      "route": "/invite",
+      "allowedRoles": [
+        "anonymous"
+      ],
+      "rewrite": "/invite.html",
+      "headers": {
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      }
+    },
+    {
+      "route": "/invite.js",
+      "allowedRoles": [
+        "anonymous"
+      ],
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-cache"
+      }
+    },
+    {
+      "route": "/invite.css",
+      "allowedRoles": [
+        "anonymous"
+      ],
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-cache"
+      }
+    },
+    {
       "route": "/invite.html",
-      "allowedRoles": ["anonymous"],
-      "statusCode": 200
+      "allowedRoles": [
+        "anonymous"
+      ],
+      "statusCode": 200,
+      "headers": {
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      }
     },
     {
       "route": "/admin",
       "rewrite": "/index.html",
-      "allowedRoles": ["administrator"]
+      "allowedRoles": [
+        "administrator"
+      ]
     },
     {
       "route": "/*",
-      "allowedRoles": ["authenticated"],
+      "allowedRoles": [
+        "authenticated"
+      ],
       "statusCode": 200
     }
   ],

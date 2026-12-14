@@ -1,225 +1,65 @@
-import { createSWAInvitationService, AzureSWAInvitationService } from "./swa-invitation-service"
+import { createSWAInvitationService, AzureSWAInvitationService } from './swa-invitation-service'
 
-export interface CreateInvitationRequest {
-  provider: 'aad' | 'github'
-  userDetails: string
-  roles: string
-  domain?: string
-  numHoursToExpiration?: number
+// Privileged roles are managed out of band in Azure.
+const roles = 'member'
+const badRequest = { status: 400, body: { error: 'Invalid invitation settings' } }
+
+function invitationOrigin() {
+  const domain = process.env.SWA_PRIMARY_DOMAIN || 'cashflow.brugadin.com'
+  const origin = new URL('https://' + domain)
+  if (origin.hostname !== domain || origin.host !== domain) throw new Error('Invalid configured domain')
+  return origin
 }
 
-/**
- * Handle creation of invitations with Azure ARM API
- */
-export async function handleCreateInvitation(
-  req: any,
-  context: any,
-  db: any
-): Promise<any> {
-  context.log('Create invitation endpoint called')
+export async function handleCreateInvitation(req: any, context: any, db: any, actorId: string) {
+  const { provider, userDetails, numHoursToExpiration = 168, ...other } = req.body || {}
+  if (!['aad', 'github'].includes(provider) || Object.keys(other).length ||
+      typeof userDetails !== 'string' || !userDetails.trim() || userDetails.length > 254 ||
+      /[\u0000-\u001f\u007f]/.test(userDetails) || !Number.isInteger(numHoursToExpiration) ||
+      numHoursToExpiration < 1 || numHoursToExpiration > 168) return badRequest
 
-  try {
-    const {
-      provider,
-      userDetails,
-      roles,
-      domain,
-      numHoursToExpiration = 168
-    }: CreateInvitationRequest = req.body || {}
-
-    // Validate required fields
-    if (!provider || !userDetails || !roles) {
-      return {
-        status: 400,
-        body: { error: 'Missing required fields: provider, userDetails, roles' }
-      }
-    }
-
-    // Get default domain if not provided
-    const finalDomain = domain || process.env.SWA_PRIMARY_DOMAIN || 'cashflow.brugadin.com'
-
-    try {
-      // Create invitation via Azure ARM API
-      const swaService = createSWAInvitationService()
-      const invitationUrl = await swaService.createInvitation(
-        provider,
-        userDetails,
-        roles,
-        finalDomain,
-        Math.min(numHoursToExpiration, 168) // Cap at 7 days max
-      )
-
-      // Create URL hash and base64url encoding for storage
-      const invitationUrlHash = AzureSWAInvitationService.createUrlHash(invitationUrl)
-      const invitationUrlB64Url = AzureSWAInvitationService.createBase64UrlSafe(invitationUrl)
-
-      // Store invitation in database
-      const invitation = {
-        pk: 'invitations' as const,
-        provider,
-        userDetails,
-        roles,
-        invitationUrlHash,
-        invitationUrlB64Url,
-        numHoursToExpiration: Math.min(numHoursToExpiration, 168),
-        domain: finalDomain,
-        generatedAt: new Date().toISOString(),
-        status: 'valid' as const
-      }
-
-      const storedInviteId = await db.createInvitation(invitation)
-
-      // Generate share link for the frontend
-      const shareLink = `${req.headers?.origin || `https://${finalDomain}`}/invite?i=${invitationUrlB64Url}`
-
-      context.log(`Invitation created successfully: ${storedInviteId} for ${userDetails}`)
-
-      return {
-        status: 201,
-        headers: { 'Content-Type': 'application/json' },
-        body: {
-          invitationUrl, // Return for direct admin use
-          inviteId: storedInviteId,
-          shareLink
-        }
-      }
-
-    } catch (error: any) {
-      context.log.error('Failed to create invitation:', error)
-      
-      if (error.message && error.message.includes('App identity lacks Contributor')) {
-        return {
-          status: 403,
-          body: { 
-            error: 'Insufficient permissions',
-            message: 'App identity lacks Contributor permission on the Static Web App resource.',
-            suggestion: 'Please run the permissions verification script: scripts/verify-swa-permissions.ps1'
-          }
-        }
-      }
-
-      return {
-        status: 500,
-        body: { 
-          error: 'Failed to create invitation',
-          details: error.message || String(error)
-        }
-      }
-    }
-
-  } catch (error) {
-    context.log.error('Create invitation handler error:', error)
-    return {
-      status: 500,
-      body: { 
-        error: 'Internal server error', 
-        details: error instanceof Error ? error.message : String(error) 
-      }
-    }
+  const origin = invitationOrigin()
+  const invitationUrl = await createSWAInvitationService().createInvitation(
+    provider, userDetails.trim(), roles, origin.hostname, numHoursToExpiration
+  )
+  const target = new URL(invitationUrl)
+  if (target.origin !== origin.origin || target.username || target.password || target.hash ||
+      !((target.pathname === '/.auth/invitations/accept' && target.search) ||
+        (target.pathname === '/' && target.searchParams.get('invite') && !target.searchParams.toString().includes('&')))) {
+    throw new Error('Unexpected invitation destination')
   }
+
+  const inviteId = await db.createInvitation({
+    pk: 'invitations', provider, userDetails: userDetails.trim(), roles,
+    domain: origin.hostname, numHoursToExpiration, generatedAt: new Date().toISOString(),
+    status: 'valid', invitationUrlHash: AzureSWAInvitationService.createUrlHash(invitationUrl)
+  })
+  // Return the credential once. Fragments are not sent in HTTP requests or referrers.
+  const share = new URL('/invite.html', origin)
+  share.hash = 'i=' + AzureSWAInvitationService.createBase64UrlSafe(invitationUrl)
+  context.log('Invitation created', { actorId, inviteId, provider, roles })
+  return { status: 201, body: { inviteId, shareLink: share.href } }
 }
 
-/**
- * Handle listing of invitations
- */
-export async function handleListInvitations(
-  req: any,
-  context: any,
-  db: any,
-  reconcile: boolean
-): Promise<any> {
-  context.log('List invitations endpoint called')
-
-  try {
-    // Get all invitations from database
-    const invitations = await db.listInvitations()
-    
-    // Basic expiration check
-    const now = new Date()
-    const updatedInvitations = await Promise.all(
-      invitations.map(async (invitation: any) => {
-        if (invitation.status === 'valid') {
-          const expiryTime = new Date(invitation.generatedAt)
-          expiryTime.setHours(expiryTime.getHours() + invitation.numHoursToExpiration)
-          
-          if (now > expiryTime) {
-            await db.updateInvitationStatus(invitation.id, 'expired')
-            return { ...invitation, status: 'expired' }
-          }
-        }
-        return invitation
-      })
-    )
-
-    return {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-      body: { invitations: updatedInvitations, reconciled: reconcile }
-    }
-
-  } catch (error) {
-    context.log.error('List invitations handler error:', error)
-    return {
-      status: 500,
-      body: { 
-        error: 'Internal server error', 
-        details: error instanceof Error ? error.message : String(error) 
-      }
-    }
+// Select fields explicitly so legacy bearer URLs and hashes never leave storage.
+async function metadata(db: any, row: any) {
+  const { id, provider, userDetails, roles, domain, generatedAt, numHoursToExpiration } = row
+  let status = row.status
+  if (status === 'valid' && Date.now() >= Date.parse(generatedAt) + numHoursToExpiration * 3600000) {
+    await db.updateInvitationStatus(id, 'expired')
+    status = 'expired'
   }
+  return { id, provider, userDetails, roles, domain, generatedAt, numHoursToExpiration, status }
 }
 
-/**
- * Handle getting a single invitation
- */
-export async function handleGetInvitation(
-  req: any,
-  context: any,
-  db: any,
-  inviteId: string
-): Promise<any> {
-  context.log('Get invitation endpoint called')
+export async function handleListInvitations(req: any, context: any, db: any, reconcile: boolean) {
+  const rows = await db.listInvitations()
+  const invitations = await Promise.all(rows.map((row: any) => metadata(db, row)))
+  return { status: 200, body: { invitations, reconciled: reconcile } }
+}
 
-  try {
-    if (!inviteId) {
-      return {
-        status: 400,
-        body: { error: 'Missing invite ID' }
-      }
-    }
-
-    const invitation = await db.getInvitation(inviteId)
-    if (!invitation) {
-      return {
-        status: 404,
-        body: { error: 'Invitation not found' }
-      }
-    }
-
-    // Check if invitation has expired
-    const now = new Date()
-    const expiryTime = new Date(invitation.generatedAt)
-    expiryTime.setHours(expiryTime.getHours() + invitation.numHoursToExpiration)
-    
-    if (now > expiryTime && invitation.status === 'valid') {
-      await db.updateInvitationStatus(inviteId, 'expired')
-      invitation.status = 'expired'
-    }
-
-    return {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-      body: invitation
-    }
-
-  } catch (error) {
-    context.log.error('Get invitation handler error:', error)
-    return {
-      status: 500,
-      body: { 
-        error: 'Internal server error', 
-        details: error instanceof Error ? error.message : String(error) 
-      }
-    }
-  }
+export async function handleGetInvitation(req: any, context: any, db: any, inviteId: string) {
+  const row = await db.getInvitation(inviteId)
+  if (!row) return { status: 404, body: { error: 'Invitation not found' } }
+  return { status: 200, body: await metadata(db, row) }
 }

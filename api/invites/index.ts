@@ -1,18 +1,21 @@
+import { requireAdministrator } from '../shared/access'
 import '../shared/appInsights'
 import { getDatabase } from "../shared/db"
 import { handleCreateInvitation, handleListInvitations, handleGetInvitation } from "../shared/handlers"
 import { AzureFunction, Context, HttpRequest } from "@azure/functions"
 
 const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
+  const actorId = requireAdministrator(context, req)
+  if (!actorId) return
   const db = getDatabase()
   const action = req.params.action
 
   try {
-    let response
+    let response: { status: number, body: unknown }
 
     if (req.method === 'POST' && (!action || action === 'create')) {
       // Create new invitation
-      response = await handleCreateInvitation(req, context, db)
+      response = await handleCreateInvitation(req, context, db, actorId)
     } else if (req.method === 'GET' && action === 'reconcile') {
       // List with reconciliation
       response = await handleListInvitations(req, context, db, true)
@@ -31,17 +34,16 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
 
     context.res = {
       status: response.status,
-      headers: response.headers,
+      headers: { 'Cache-Control': 'no-store' },
       body: response.body
     }
 
   } catch (error) {
-    context.log.error("Invites endpoint error:", error)
+    context.log.error("Invitation request failed")
     context.res = {
       status: 500,
       body: { 
-        error: "Internal server error", 
-        details: error instanceof Error ? error.message : String(error) 
+        error: "Internal server error" 
       }
     }
   }

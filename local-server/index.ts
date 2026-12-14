@@ -10,7 +10,6 @@ import {
   handleChatRequest,
   handleConfigRequest,
   handleHealthRequest,
-  handleInvitationRequest,
   handleOptimizerRequest,
   handleSuggestionsRequest,
   handleUserDataRequest,
@@ -20,57 +19,25 @@ import {
 // ES module compatibility
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-// Load environment variables with defaults
+// This server supplies a synthetic identity for local development only.
 dotenv.config()
-
-// Default environment variables (from production .env and local.settings.json)
-const DEFAULT_ENV = {
-  // Frontend Application Insights
-  VITE_APPLICATIONINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb',
-  
-  // Azure Configuration
-  AZURE_TENANT_ID: 'dac595c6-a830-403d-a2a6-94702142e300',
-  AZURE_SUBSCRIPTION_ID: '1d916945-7fa6-427f-bef7-a3624b769cd8',
-  AZURE_RESOURCE_GROUP: 'mealplan', // Used by createSWAInvitationService
-  AZURE_SWA_NAME: 'cashflow-swa', // Used by createSWAInvitationService
-  
-  // Static Web App Configuration (legacy names)
-  SWA_RESOURCE_GROUP: 'mealplan',
-  SWA_RESOURCE_NAME: 'cashflow-swa',
-  SWA_SUBSCRIPTION_ID: '1d916945-7fa6-427f-bef7-a3624b769cd8',
-  SWA_PRIMARY_DOMAIN: 'cashflow.brugadin.com',
-  
-  // Azure Functions Configuration
-  AzureWebJobsStorage: 'UseDevelopmentStorage=true',
-  FUNCTIONS_WORKER_RUNTIME: 'node',
-  
-  // Cosmos DB Configuration
-  COSMOS_DB_ENDPOINT: 'https://mailplandb.documents.azure.com:443/',
-  COSMOS_DB_KEY: 'KQeKupRDf2IkSSnfOWPiXAOfXBAVRloCAUdqO99QypMvqREE397qD0BUUgtRsBygpiyNygSI28DOACDbkHEsnQ==',
-  COSMOS_DB_DATABASE: 'cashflow',
-  COSMOS_DB_CONTAINER: 'appdata',
-  
-  // Backend Application Insights
-  APPLICATIONINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=171bea5e-ad68-47a3-b5d0-17e5aafe0c97;IngestionEndpoint=https://westeurope-5.in.applicationinsights.azure.com/;LiveEndpoint=https://westeurope.livediagnostics.monitor.azure.com/;ApplicationId=cb21185d-e466-48b1-adc3-a345500c7edb',
-  
-  // OpenAI Configuration
-  OPENAI_API_KEY: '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',
-  OPENAI_MODEL: 'gpt-5',
-  
-  // Server Configuration
-  PORT: '8787'
-}
-
-// Apply defaults for any missing environment variables
-Object.entries(DEFAULT_ENV).forEach(([key, defaultValue]) => {
-  if (!process.env[key]) {
-    process.env[key] = defaultValue
-    console.log(`📝 Applied default ${key}`)
-  }
-})
+if (process.env.NODE_ENV === 'production') throw new Error('Use the Azure Functions API in production')
 
 const app = express()
-app.use(cors())
+app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }))
+app.use((req, res, next) => {
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
+  if (!local.test('http://' + req.get('host')) || (req.get('origin') && !local.test(req.get('origin')!))) {
+    res.sendStatus(403)
+    return
+  }
+  next()
+})
+// Never give the local mock principal access to Azure management operations.
+app.use('/api/invites', (_req, res) => {
+  res.status(403).json({ error: 'Invitations require the deployed administrator interface' })
+})
+
 app.use(express.json({ limit: '10mb' }))
 
 // Mock authentication middleware for development
@@ -339,44 +306,6 @@ app.post('/api/optimizer/:action', async (req, res) => {
   }
 })
 
-// Invites endpoints (using shared handler)
-app.get('/api/invites', async (req, res) => {
-  try {
-    const apiReq = convertRequest(req)
-    const context = createContext('/api/invites')
-    const response = await handleInvitationRequest(db, apiReq, context)
-    sendResponse(res, response)
-  } catch (error) {
-    console.error('Invites GET endpoint error:', error)
-    res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-app.post('/api/invites', async (req, res) => {
-  try {
-    const apiReq = convertRequest(req)
-    const context = createContext('/api/invites')
-    const response = await handleInvitationRequest(db, apiReq, context)
-    sendResponse(res, response)
-  } catch (error) {
-    console.error('Invites POST endpoint error:', error)
-    res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-app.get('/api/invites/:action', async (req, res) => {
-  try {
-    const apiReq = convertRequest(req)
-    const context = createContext(`/api/invites/${req.params.action}`)
-    const response = await handleInvitationRequest(db, apiReq, context)
-    sendResponse(res, response)
-  } catch (error) {
-    console.error('Invites action endpoint error:', error)
-    res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-// Chat endpoint
 app.post('/api/chat', async (req, res) => {
   try {
     const apiReq = convertRequest(req)
@@ -401,7 +330,7 @@ app.get('*', (req, res, next) => {
   res.sendFile(path.join(distPath, 'index.html'))
 })
 
-app.listen(port, () => {
+app.listen(port, '127.0.0.1', () => {
   console.log(`🚀 Local development server listening on http://localhost:${port}`)
   console.log(`📊 Minimal database initialized (no telemetry storage)`)
   console.log(`🔧 API endpoints available at http://localhost:${port}/api/`)

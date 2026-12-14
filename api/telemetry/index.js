@@ -1,46 +1,60 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.default = default_1;
-require("../shared/appInsights"); // Initialize Application Insights
-const db_1 = require("../shared/db");
-async function default_1(context, req) {
-    const db = (0, db_1.getDatabase)();
+const { requireAdministrator } = require('../shared/access');
+require('../shared/appInsights');
+const { getDatabase } = require("../shared/db");
+exports.default = async function (context, req) {
+    if (!requireAdministrator(context, req)) return;
+    const db = getDatabase();
     try {
         if (req.method === "POST") {
             const { event, ...payload } = req.body || {};
-            if (!event) {
+            if (typeof event !== 'string' || !event.trim() || event.length > 128) {
                 context.res = {
                     status: 400,
-                    body: { error: "Missing event field" }
+                    body: {
+                        error: "Missing event field"
+                    }
                 };
                 return;
             }
             const record = await db.insertTelemetry(event, payload);
             context.res = {
                 status: 200,
-                body: { ok: true, id: record.id, ts: record.ts }
+                headers: {
+                    'Cache-Control': 'no-store'
+                },
+                body: {
+                    ok: true,
+                    id: record.id,
+                    ts: record.ts
+                }
             };
-        }
-        else if (req.method === "GET") {
-            const limit = parseInt(req.query.limit) || 200;
+        } else if (req.method === "GET") {
+            const limit = Math.max(1, Math.min(200, parseInt(req.query?.limit, 10) || 200));
             const telemetry = await db.listTelemetry(limit);
             context.res = {
                 status: 200,
+                headers: {
+                    'Cache-Control': 'no-store'
+                },
                 body: telemetry
             };
-        }
-        else {
+        } else {
             context.res = {
                 status: 405,
-                body: { error: "Method not allowed" }
+                body: {
+                    error: "Method not allowed"
+                }
             };
         }
-    }
-    catch (error) {
+    } catch (error) {
         context.log.error("Telemetry endpoint error:", error);
         context.res = {
             status: 500,
-            body: { error: "Internal server error", details: error instanceof Error ? error.message : String(error) }
+            body: {
+                error: "Internal server error"
+            }
         };
     }
 }

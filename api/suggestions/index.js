@@ -1,56 +1,72 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.default = default_1;
-require("../shared/appInsights"); // Initialize Application Insights
-const db_1 = require("../shared/db");
-async function default_1(context, req) {
+const { requireAdministrator } = require('../shared/access');
+require('../shared/appInsights');
+const { getDatabase } = require("../shared/db");
+exports.default = async function (context, req) {
+    if (!requireAdministrator(context, req)) return;
     const action = req.params.action;
-    const db = (0, db_1.getDatabase)();
+    const db = getDatabase();
     try {
         if (req.method === "POST" && !action) {
-            // Record a suggestion
             const { kind, ...payload } = req.body || {};
-            if (!kind) {
+            if (typeof kind !== 'string' || !kind.trim() || kind.length > 128) {
                 context.res = {
                     status: 400,
-                    body: { error: "Missing kind field" }
+                    body: {
+                        error: "Missing kind field"
+                    }
                 };
                 return;
             }
             const record = await db.insertSuggestion(kind, payload);
             context.res = {
                 status: 200,
-                body: { ok: true, id: record.id, ts: record.ts }
+                headers: {
+                    'Cache-Control': 'no-store'
+                },
+                body: {
+                    ok: true,
+                    id: record.id,
+                    ts: record.ts
+                }
             };
-        }
-        else if (req.method === "GET" && !action) {
-            // List suggestions
-            const limit = parseInt(req.query.limit) || 100;
+        } else if (req.method === "GET" && !action) {
+            const limit = Math.max(1, Math.min(100, parseInt(req.query?.limit, 10) || 100));
             const suggestions = await db.listSuggestions(limit);
             context.res = {
                 status: 200,
+                headers: {
+                    'Cache-Control': 'no-store'
+                },
                 body: suggestions
             };
-        }
-        else if (req.method === "PUT" && action === "apply") {
-            // Apply suggestion - for now just acknowledge
+        } else if (req.method === "PUT" && action === "apply") {
             context.res = {
                 status: 200,
-                body: { ok: true, applied: true }
+                headers: {
+                    'Cache-Control': 'no-store'
+                },
+                body: {
+                    ok: true,
+                    applied: true
+                }
             };
-        }
-        else {
+        } else {
             context.res = {
                 status: 404,
-                body: { error: "Not found" }
+                body: {
+                    error: "Not found"
+                }
             };
         }
-    }
-    catch (error) {
+    } catch (error) {
         context.log.error("Suggestions endpoint error:", error);
         context.res = {
             status: 500,
-            body: { error: "Internal server error", details: error instanceof Error ? error.message : String(error) }
+            body: {
+                error: "Internal server error"
+            }
         };
     }
 }
