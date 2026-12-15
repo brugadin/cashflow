@@ -236,14 +236,14 @@ export default function ChatComponent({ simulationData, dateRange }: ChatCompone
     ];
 
     return (
-        <Card className="h-[600px] flex flex-col">
+        <Card className="h-[min(600px,75svh)] min-h-[360px] min-w-0 flex flex-col">
             <CardContent className="flex-1 flex flex-col p-4 min-h-0">
                 {/* Messages */}
                 <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-4 mb-4 pr-1 min-h-0">
                     {messages.map((message) => (
                         <div key={message.id} className={`flex ${message.type === 'user' ? 'justify-end' : 'justify-start'}`}>
                             <div
-                                className={`max-w-[80%] p-3 rounded-2xl border break-words shadow-sm ${
+                                className={`max-w-[90%] sm:max-w-[80%] min-w-0 p-3 rounded-2xl border break-words shadow-sm ${
                                     message.type === 'user'
                                         ? 'bg-black text-white ml-auto border-white/10'
                                         : 'bg-gray-100 text-gray-900 border-black/5'
@@ -342,7 +342,7 @@ export default function ChatComponent({ simulationData, dateRange }: ChatCompone
                             onKeyPress={handleKeyPress}
                             placeholder="Ask about your finances..."
                             disabled={isLoading}
-                            className="flex-1"
+                            className="flex-1 min-w-0"
                         />
                         <Button 
                             onClick={handleSend} 
