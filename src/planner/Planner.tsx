@@ -1756,11 +1756,11 @@ function StatusNotifier({ loading, syncing, pendingCount, offline, error, initia
   else if (recentlyDone){ tone='ok'; msg='All changes saved' }
   else return null
 
-  const baseCls = 'pointer-events-auto flex items-center gap-3 rounded-full shadow-lg px-4 py-2 text-sm border'
+  const baseCls = 'flex max-w-full items-center gap-3 rounded-full shadow-lg px-4 py-2 text-sm border'
   const toneCls = tone==='error' ? 'bg-red-600 text-white border-red-700' : tone==='warn' ? 'bg-amber-500 text-black border-amber-600' : tone==='ok' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-gray-900 text-white border-gray-800'
 
   return (
-    <div aria-live="polite" className="fixed z-[55] inset-x-0 bottom-3 flex justify-center md:justify-end md:bottom-auto md:top-4 md:right-4 md:left-auto px-3 md:px-0">
+    <div aria-live="polite" className="pointer-events-none fixed z-[55] inset-x-0 bottom-3 flex justify-center px-3 md:inset-x-auto md:right-4 md:bottom-4 md:justify-end md:px-0">
       <div className={`${baseCls} ${toneCls} backdrop-blur-md`}> 
         {(loading || syncing) && <Spinner small />}
         {tone==='ok' && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300" />}
