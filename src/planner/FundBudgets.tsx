@@ -22,10 +22,10 @@ export function FundBudgets({ goals, accounts, forecast: { days, txs } }: Props)
     const sources = [...new Set(deposits.map(t => t.from).filter((id): id is string =>
       id === 'personal' || id === 'shared'))]
     return (
-      <div key={goal.id} className="space-y-1">
+      <div key={goal.id} className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap justify-between gap-1 font-medium">
           <span>{goal.name}</span>
-          <span className="tabular-nums">{fmtEUR(Number(due[accountId]))} projected of {fmtEUR(targetAmount)} by {targetDate}</span>
+          <span className="min-w-0 tabular-nums">{fmtEUR(Number(due[accountId]))} projected of {fmtEUR(targetAmount)} by {targetDate}</span>
         </div>
         <div className="text-xs text-gray-600">Opening balance {fmtEUR(accounts[accountId] ?? 0)} on {days[0].date}</div>
         {deposits.map(t => <div key={t.id} className="text-sm">{t.date} · Planned transfer of {fmtEUR(t.amount)} from {t.from}</div>)}
@@ -43,7 +43,7 @@ export function FundBudgets({ goals, accounts, forecast: { days, txs } }: Props)
   }).filter(Boolean)
   if (!funds.length) return null
   return (
-    <section className="space-y-3 rounded border border-blue-200 bg-blue-50/50 p-3">
+    <section className="min-w-0 space-y-3 rounded border border-blue-200 bg-blue-50/50 p-3">
       <h4 className="text-xs font-semibold uppercase tracking-wide text-blue-800">Savings targets · Next 12 months</h4>
       {funds}
       <p className="text-xs text-gray-600">Transfers reduce available cash. Monthly spending totals exclude them.</p>
