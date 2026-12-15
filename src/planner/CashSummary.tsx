@@ -76,8 +76,9 @@ export function CashSummary({ days, entries, history, coverage, anchor, planned,
       <details>
         <summary className="cursor-pointer font-medium text-gray-800">Daily balances and transactions ({days.length} {days.length === 1 ? 'day' : 'days'})</summary>
         <p className="mt-1">Each date shows the closing balances. The rows below it show each transaction’s effect on bank cash.</p>
-        <div className="max-h-72 overflow-auto mt-2">
-          <table className="w-full text-right tabular-nums text-[11px] sm:text-xs">
+        <p className="mt-1 text-gray-600 sm:hidden">Swipe the table sideways to see every column.</p>
+        <div className="max-h-72 max-w-full overflow-auto mt-2" role="region" aria-label="Daily balance and transaction table" tabIndex={0}>
+          <table className="w-full min-w-[24rem] text-right tabular-nums text-xs">
             <thead className="sticky top-0 bg-white"><tr><th className="text-left">Date</th><th>Personal</th><th>Shared</th><th>Bank cash</th></tr></thead>
             <tbody>{days.map(d => <React.Fragment key={d.date}>
               <tr className="bg-gray-50 border-t"><td className="py-1 text-left">{d.date}</td>
@@ -85,7 +86,7 @@ export function CashSummary({ days, entries, history, coverage, anchor, planned,
               {(byDay.get(d.date) || []).map(t => {
                 const personal = signed(t, 'personal'), shared = signed(t, 'shared')
                 return <tr key={t.id}>
-                  <td className="text-left break-words py-1 min-w-32">{status(t)} · {t.treatment || t.budgetCategory || t.type} · {t.label}
+                  <td className="text-left break-words py-2 min-w-32">{status(t)} · {t.treatment || t.budgetCategory || t.type} · {t.label}
                     {t.type === 'transfer' && ' · ' + t.from + ' → ' + t.to}
                     {!personal && !shared && ' · ' + fmtEUR(t.amount)}</td>
                   <td className="whitespace-nowrap px-1">{personal ? movement(personal) : '—'}</td>
