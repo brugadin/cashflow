@@ -627,7 +627,7 @@ export default function Planner(){
   }
 
   return (
-    <div className="min-h-screen grid-cols-1 bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
+    <div className="cashflow-planner content-start min-h-screen grid-cols-1 bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
       {/* Global sync / loading notifier */}
       <StatusNotifier
         loading={dateRangeLoading || balancesStartLoading || accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
@@ -637,16 +637,16 @@ export default function Planner(){
         error={(dateRangeError||balancesStartError||accountsError||plannedError||oneOffsError||goalsError||uiPrefsError||budgetActualsError) as any}
         initial={isInitialLoad}
       />
-      <div className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b">
+      <header className="min-w-0 xl:sticky xl:top-0 z-10 bg-white/95 backdrop-blur border-b">
         <div className="flex flex-col gap-2 py-2 px-1 sm:px-0">
           {/* Top row: title, KPIs, date range, quick buttons, preset, export */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             {/* Left cluster: title, KPIs */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-semibold whitespace-nowrap flex items-center gap-2">
+            <div className="min-w-0 flex flex-col gap-2">
+              <h1 className="text-xl sm:text-2xl font-semibold leading-tight break-words">
                 {possessiveName ? (
                   <>
-                    <span className="text-gray-900">{possessiveName}</span>
+                    <span className="text-gray-900">{possessiveName}</span>{' '}
                     <span className="text-gray-800">Cashflow Planner</span>
                   </>
                 ) : (
@@ -664,16 +664,16 @@ export default function Planner(){
               </div>
             </div>
             {/* Right cluster: date range, quick buttons, preset, export */}
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2 sm:gap-3 text-xs sm:text-sm">
+            <div className="flex min-w-0 flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2 sm:gap-3 text-xs sm:text-sm">
               <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2">
-                  <div>
-                    <label className="block text-[10px] uppercase opacity-60">Start</label>
-                    <input type="date" value={start} onChange={e=> setStart(e.target.value)} className="border rounded px-2 py-1 text-sm w-full sm:w-auto" />
+                  <div className="min-w-0">
+                    <label htmlFor="planner-start" className="block text-xs text-gray-600">Start date</label>
+                    <input id="planner-start" type="date" value={start} onChange={e=> setStart(e.target.value)} className="border rounded px-2 py-1 text-sm min-w-0 w-full sm:w-auto" />
                   </div>
-                  <div>
-                    <label className="block text-[10px] uppercase opacity-60">End</label>
-                    <input type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm w-full sm:w-auto" />
+                  <div className="min-w-0">
+                    <label htmlFor="planner-end" className="block text-xs text-gray-600">End date</label>
+                    <input id="planner-end" type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm min-w-0 w-full sm:w-auto" />
                   </div>
                 </div>
                 <div className="grid grid-cols-4 gap-1 sm:flex sm:gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
@@ -683,10 +683,10 @@ export default function Planner(){
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,12))) }} className="text-xs">12m</Button>
                 </div>
               </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
-                <div>
-                  <label className="block text-[10px] uppercase opacity-60">Preset</label>
-                  <Select onValueChange={(v:any)=> applyPreset(v)} value={currentPreset} className="h-8 px-2 py-1 text-sm w-full sm:w-[120px]">
+              <div className="flex min-w-0 items-end gap-2">
+                <div className="min-w-0 flex-1 sm:flex-none">
+                  <label htmlFor="planner-preset" className="block text-xs text-gray-600">Chart preset</label>
+                  <Select id="planner-preset" onValueChange={(v:any)=> applyPreset(v)} value={currentPreset} className="h-8 px-2 py-1 text-sm w-full sm:w-[120px]">
                     <option value="" disabled>Apply…</option>
                     <SelectItem value="minimal">Minimal</SelectItem>
                     <SelectItem value="investing">Investing</SelectItem>
@@ -694,7 +694,7 @@ export default function Planner(){
                   </Select>
                 </div>
                 {isAdmin && (
-                  <div className="sm:ml-2 pt-1 sm:pt-0">
+                  <div className="shrink-0 sm:ml-2">
                     <Button 
                       size="sm" 
                       variant="outline" 
@@ -712,7 +712,7 @@ export default function Planner(){
           </div>
 
         </div>
-      </div>
+      </header>
 
       {banner && (
         <div className={`text-sm px-3 py-2 rounded-md ${banner.kind==='risk' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</div>
@@ -726,13 +726,13 @@ export default function Planner(){
         {!unavailable && <Card>
           <CardContent className="p-4 space-y-3">
             {/* Mobile tabs */}
-            <div className="md:hidden flex items-center gap-2">
-              <Button size="sm" variant={chartTab==='projection'?'secondary':'outline'} onClick={()=> setChartTab('projection')}>Projection</Button>
-              <Button size="sm" variant={chartTab==='balances'?'secondary':'outline'} onClick={()=> setChartTab('balances')}>Allocation</Button>
+            <div className="md:hidden flex flex-wrap items-center gap-2" role="group" aria-label="Chart view">
+              <Button size="sm" variant={chartTab==='projection'?'secondary':'outline'} aria-pressed={chartTab==='projection'} onClick={()=> setChartTab('projection')}>Projection</Button>
+              <Button size="sm" variant={chartTab==='balances'?'secondary':'outline'} aria-pressed={chartTab==='balances'} onClick={()=> setChartTab('balances')}>Spending</Button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
               {/* Projection (left) */}
-              <div className={`${chartTab==='projection' ? 'block' : 'hidden'} md:block`}>
+              <div className={`${chartTab==='projection' ? 'block' : 'hidden'} min-w-0 md:block`}>
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-xl font-semibold">Projection</h2>
                   <div className="flex items-center gap-3 flex-wrap" />
@@ -782,7 +782,7 @@ export default function Planner(){
               </div>
 
               {/* Conscious Spending (right, replaces previous allocation pie chart) */}
-              <div className={`${chartTab==='balances' ? 'block' : 'hidden'} md:block`}>
+              <div className={`${chartTab==='balances' ? 'block' : 'hidden'} min-w-0 md:block`}>
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-xl font-semibold">Conscious Spending</h2>
                 </div>
@@ -866,9 +866,9 @@ export default function Planner(){
         <Card>
           <CardContent className="p-4 space-y-3">
             {/* Main tabs */}
-            <div className="flex items-center gap-1 overflow-x-auto pb-1">
+            <div className="flex flex-wrap items-center gap-2 pb-1" role="group" aria-label="Planner views">
         {(['budgets','goals','planned','chat','editor'] as const).map(t => (
-                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
+                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} aria-pressed={mainTab===t} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
           {t==='budgets'?'Budgets':t==='goals'?'Goals':t==='planned'?'Planned':t==='chat'?'Chat':'Editor'}
                 </Button>
               ))}
@@ -986,7 +986,7 @@ export default function Planner(){
                     <Button
                       key={st}
                       size="sm"
-                      variant={plannedSubTab===st? 'secondary':'outline'}
+                      variant={plannedSubTab===st? 'secondary':'outline'} aria-pressed={plannedSubTab===st}
                       onClick={()=>{ setPlannedSubTab(st); sendTelemetry({ event:'planned_subtab_changed', subtab: st }) }}
                     >
                       {st==='flow' ? 'Flow' : 'Edit'}
@@ -1004,9 +1004,9 @@ export default function Planner(){
                 )}
                 {plannedSubTab==='edit' && (
                   <div className="flex flex-col gap-2">
-                    <div className="sticky top-0 z-10 bg-white/90 backdrop-blur-sm -mx-4 px-4 pt-1 pb-2 border-b">
+                    <div className="-mx-4 px-4 pt-1 pb-2 border-b">
                       <div className="flex flex-wrap items-center gap-2 w-full">
-                        <Input className="flex-1 min-w-[160px] w-full sm:w-56" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
+                        <Input className="flex-1 min-w-[160px] w-full sm:w-56" aria-label="Search planned items by label or account" placeholder="Search label/account…" value={plannedQuery} onChange={e=>setPlannedQuery(e.target.value)} />
                         <label className="text-xs sm:text-sm flex items-center gap-1 w-auto"><input type="checkbox" className="scale-90" checked={plannedActiveOnly} onChange={e=>setPlannedActiveOnly(e.target.checked)} /> Active only</label>
                         <Button size="sm" onClick={()=> setShowAddPlannedInline(s=>!s)} variant={showAddPlannedInline? 'secondary':'outline'} className="ml-auto order-3 sm:order-none">{showAddPlannedInline? 'Close form':'Add planned'}</Button>
                       </div>
@@ -1092,8 +1092,8 @@ export default function Planner(){
                 <div className="text-xs text-gray-600 max-w-prose">Posted purchases appear automatically. Manual entries inside imported history are held for review. Card and broker movements remain in Flow.</div>
                 <div className="flex flex-wrap gap-3 items-end">
                   <div>
-                    <Label>Month</Label>
-                    <Input type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
+                    <Label htmlFor="planner-budget-month">Month</Label>
+                    <Input id="planner-budget-month" type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
                   </div>
                 </div>
                 <FundBudgets goals={goals} accounts={accounts} forecast={kpiProjection} />
@@ -1756,11 +1756,11 @@ function StatusNotifier({ loading, syncing, pendingCount, offline, error, initia
   else if (recentlyDone){ tone='ok'; msg='All changes saved' }
   else return null
 
-  const baseCls = 'pointer-events-auto flex items-center gap-3 rounded-full shadow-lg px-4 py-2 text-sm border'
+  const baseCls = 'flex max-w-full items-center gap-3 rounded-full shadow-lg px-4 py-2 text-sm border'
   const toneCls = tone==='error' ? 'bg-red-600 text-white border-red-700' : tone==='warn' ? 'bg-amber-500 text-black border-amber-600' : tone==='ok' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-gray-900 text-white border-gray-800'
 
   return (
-    <div aria-live="polite" className="fixed z-[55] inset-x-0 bottom-3 flex justify-center md:justify-end md:bottom-auto md:top-4 md:right-4 md:left-auto px-3 md:px-0">
+    <div aria-live="polite" className="pointer-events-none fixed z-[55] inset-x-0 bottom-3 flex justify-center px-3 md:inset-x-auto md:right-4 md:bottom-4 md:justify-end md:px-0">
       <div className={`${baseCls} ${toneCls} backdrop-blur-md`}> 
         {(loading || syncing) && <Spinner small />}
         {tone==='ok' && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300" />}
@@ -1976,8 +1976,8 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
         </div>
       </div>
       {/* Table / card hybrid for responsiveness */}
-      <div className="border rounded-lg overflow-x-auto">
-        <table className="w-full text-[11px] sm:text-xs md:text-sm">
+      <div className="border rounded-lg overflow-x-auto max-w-full" role="region" aria-label="Cash flow by account" tabIndex={0}>
+        <table className="w-full min-w-[22rem] text-xs md:text-sm">
           <thead className="bg-gray-50 text-gray-600 sticky top-0 z-10">
             <tr>
               <th className="text-left font-medium px-3 py-2 w-[46%] sm:w-auto">Account</th>
@@ -2004,6 +2004,7 @@ function FlowAnalysisPanel({ start, end, projection, dynamicAccounts, accounts }
                             onClick={() => toggleAccountExpansion(r.id)}
                             className={`group shrink-0 h-6 w-6 inline-flex items-center justify-center rounded-md transition bg-transparent border-0 text-gray-600 hover:text-black hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-1 ${isExpanded ? 'rotate-90' : ''}`}
                             style={{ color: 'rgb(75 85 99)', backgroundColor: 'transparent' }}
+                            aria-expanded={isExpanded}
                             aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${r.id} transactions`}
                           >
                             <span className="transition-transform" aria-hidden>▶</span>

@@ -28,3 +28,23 @@ body { margin: 0; }
 .chat-bot-message code.language-json { color: #111827 !important; } /* slate-900 */
 .chat-bot-message pre.language-json { color: #111827 !important; }
 .chat-bot-message pre { overflow-x: auto; }
+
+/* Keep touch controls usable without making the desktop toolbar taller. */
+@media (max-width: 767px), (pointer: coarse) {
+  .cashflow-planner button,
+  .cashflow-planner input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+  .cashflow-planner select,
+  .cashflow-planner summary {
+    min-height: 44px;
+  }
+
+  .cashflow-planner input:not([type="checkbox"]):not([type="radio"]),
+  .cashflow-planner select,
+  .cashflow-planner textarea {
+    font-size: 16px;
+  }
+
+  .cashflow-planner summary {
+    align-content: center;
+  }
+}
