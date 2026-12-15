@@ -1087,13 +1087,13 @@ export default function Planner(){
 
             {/* BUDGETS TAB */}
             {mainTab==='budgets' && (
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4">
                 <h3 className="font-semibold">Budgets</h3>
                 <div className="text-xs text-gray-600 max-w-prose">Posted purchases appear automatically. Manual entries inside imported history are held for review. Card and broker movements remain in Flow.</div>
                 <div className="flex flex-wrap gap-3 items-end">
-                  <div>
+                  <div className="min-w-0 w-full sm:w-auto">
                     <Label htmlFor="planner-budget-month">Month</Label>
-                    <Input id="planner-budget-month" type="month" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
+                    <Input id="planner-budget-month" type="month" className="block min-w-0 w-full max-w-full sm:w-48" value={budgetMonth} onChange={e=> setBudgetMonth(e.target.value)} />
                   </div>
                 </div>
                 <FundBudgets goals={goals} accounts={accounts} forecast={kpiProjection} />
@@ -1134,17 +1134,17 @@ export default function Planner(){
                     return { cat, planned: v.planned, items: v.items, actuals: v.actuals, spent, overspend, pct, ideal, idealPct }
                   }).sort((a,b)=> a.cat.localeCompare(b.cat))
                   return (
-                    <div className="grid gap-4">
+                    <div className="grid grid-cols-1 gap-4">
                       {!rows.length && <p className="text-sm text-gray-500">No budget categories or posted spending this month.</p>}
                       {rows.map(r=>{
                         const pct = Math.min(1.3, r.pct)
                         const over = r.spent > r.planned && r.planned>0
                         const idealLeft = `${Math.min(100, Math.round(r.idealPct*100))}%`
                         return (
-                          <div key={r.cat} className="border rounded p-3 space-y-2 bg-white/60">
-                            <div className="flex items-center justify-between gap-4">
-                              <div className="font-medium flex items-center gap-2">{r.cat}{over && <span className="text-xs text-red-600 font-normal">Over by {fmtEUR(r.overspend)}</span>}</div>
-                              <div className={`text-sm ${over? 'text-red-600':'text-gray-700'}`}>{fmtEUR(r.spent)} / {r.planned ? fmtEUR(r.planned) : 'No target'}</div>
+                          <div key={r.cat} className="min-w-0 border rounded p-3 space-y-2 bg-white/60">
+                            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                              <div className="min-w-0 font-medium [overflow-wrap:anywhere]">{r.cat}{over && <span className="ml-2 text-xs text-red-600 font-normal">Over by {fmtEUR(r.overspend)}</span>}</div>
+                              <div className={`min-w-0 text-sm tabular-nums [overflow-wrap:anywhere] ${over? 'text-red-600':'text-gray-700'}`}>{fmtEUR(r.spent)} / {r.planned ? fmtEUR(r.planned) : 'No target'}</div>
                             </div>
                             <div className="relative h-3 bg-gray-100 rounded overflow-hidden">
                               {/* Actual spend fill */}
@@ -1157,22 +1157,24 @@ export default function Planner(){
                               )}
                             </div>
                             {isCurrentMonth && r.planned>0 && (
-                              <div className="flex items-center justify-between text-[10px] font-medium text-amber-600">
+                              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-medium text-amber-800">
                                 <span>Ideal by today: {fmtEUR(r.ideal)}</span>
                                 <span className="text-gray-500">Spent: {fmtEUR(r.spent)}</span>
                               </div>
                             )}
                             {r.actuals.length>0 && (
-                              <div className="text-xs divide-y border rounded bg-white max-h-60 overflow-y-auto">
+                              <ul role="list" aria-label={`${r.cat} transactions`} className="m-0 max-h-80 list-none divide-y overflow-y-auto rounded border bg-white p-0 text-xs sm:max-h-60">
                                 {r.actuals.map(a=> (
-                                  <div key={a.id} className="px-2 py-1 flex items-center gap-2">
-                                    <span className="opacity-60 w-12 tabular-nums">{a.date.slice(5)}</span>
-                                    <span className="flex-1 truncate" title={a.label}>{a.label||'Expense'}</span>
-                                    <span className="font-medium">{fmtEUR(a.amount)}</span>
-                                    {a.posted ? <span className="text-gray-500">Posted</span> : <Button size="sm" variant="outline" onClick={()=>{ setBudgetActuals(curr=> curr.filter(x=> x.id!==a.id)); sendTelemetry({ event:'budget_actual_removed', category: r.cat, amount: a.amount }) }}>Remove</Button>}
-                                  </div>
+                                  <li key={a.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 px-2 py-2 sm:grid-cols-[3rem_minmax(0,1fr)_auto_auto] sm:items-center">
+                                    <span className="col-start-1 row-start-1 text-gray-600 tabular-nums">{a.date.slice(5)}</span>
+                                    <span className="col-start-1 row-start-2 min-w-0 [overflow-wrap:anywhere] sm:col-start-2 sm:row-start-1">{a.label||'Expense'}</span>
+                                    <span className="col-start-2 row-start-1 text-right font-medium tabular-nums sm:col-start-3">{fmtEUR(a.amount)}</span>
+                                    <span className="col-start-2 row-start-2 justify-self-end sm:col-start-4 sm:row-start-1">
+                                      {a.posted ? <span className="text-gray-500">Posted</span> : <Button size="sm" variant="outline" onClick={()=>{ setBudgetActuals(curr=> curr.filter(x=> x.id!==a.id)); sendTelemetry({ event:'budget_actual_removed', category: r.cat, amount: a.amount }) }}>Remove</Button>}
+                                    </span>
+                                  </li>
                                 ))}
-                              </div>
+                              </ul>
                             )}
                             <AddBudgetActualInline category={r.cat} defaultAccount={(planned.find(p=> p.budgetCategory===r.cat && p.account)?.account as AccountId)||'personal'} onAdd={(amt,label,date,acct)=>{
                               setBudgetActuals(curr=> [...curr, { id:'ba-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), category:r.cat, amount: amt, label, date, account: acct }])
@@ -1661,6 +1663,7 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals
 
 // Inline component for adding a budget actual row
 const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: AccountId; onAdd:(amount:number,label:string,date:string,account:AccountId)=>void; monthRange:{start:string; end:string} }> = ({ category, defaultAccount, onAdd, monthRange }) => {
+  const fieldId = React.useId()
   const [amount,setAmount] = React.useState('')
   const [label,setLabel] = React.useState('')
   const [date,setDate] = React.useState(()=>{
@@ -1685,37 +1688,36 @@ const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: Account
     setAmount(''); setLabel('')
   }
   return (
-    <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-end gap-2 text-xs border rounded p-2 bg-gray-50">
-      <div className="font-medium text-gray-700 col-span-2 sm:col-span-1 sm:mr-2">Add</div>
-      <div className="col-span-1 sm:col-span-auto">
-        <label className="block text-[10px] uppercase opacity-60">Amount</label>
-        <input value={amount} onChange={e=> setAmount(e.target.value)} type="number" step="0.01" className="border rounded px-1 py-1 w-full sm:w-24" placeholder="0.00" />
+    <form aria-label={`Add expense to ${category}`} onSubmit={e=> { e.preventDefault(); submit() }}
+      className="grid min-w-0 grid-cols-1 gap-2 rounded border bg-gray-50 p-2 text-xs min-[360px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-end">
+      <div className="col-span-full font-medium text-gray-700 sm:basis-full">Add expense</div>
+      <div className="min-w-0 sm:w-24">
+        <label htmlFor={fieldId+'-amount'} className="block text-gray-700">Amount</label>
+        <input id={fieldId+'-amount'} value={amount} onChange={e=> setAmount(e.target.value)} type="number" min="0.01" step="0.01" className="block w-full min-w-0 rounded border px-2 py-1" placeholder="0.00" />
       </div>
-      <div className="col-span-2 sm:col-span-auto sm:w-auto">
-        <label className="block text-[10px] uppercase opacity-60">Label</label>
-        <input value={label} onChange={e=> setLabel(e.target.value)} type="text" className="border rounded px-1 py-1 w-full sm:w-36" placeholder="Optional" />
+      <div className="min-w-0 sm:w-36">
+        <label htmlFor={fieldId+'-label'} className="block text-gray-700">Label</label>
+        <input id={fieldId+'-label'} value={label} onChange={e=> setLabel(e.target.value)} type="text" className="block w-full min-w-0 rounded border px-2 py-1" placeholder="Optional" />
       </div>
-      <div className="col-span-1 sm:col-span-auto">
-        <label className="block text-[10px] uppercase opacity-60">Date</label>
-        <input value={date} min={monthRange.start} max={monthRange.end} onChange={e=> {
+      <div className="min-w-0 sm:w-40">
+        <label htmlFor={fieldId+'-date'} className="block text-gray-700">Date</label>
+        <input id={fieldId+'-date'} value={date} min={monthRange.start} max={monthRange.end} onChange={e=> {
           const v = e.target.value
           if (v < monthRange.start) setDate(monthRange.start)
           else if (v > monthRange.end) setDate(monthRange.end)
           else setDate(v)
-        }} type="date" className="border rounded px-1 py-1 w-full" />
+        }} type="date" className="block w-full min-w-0 max-w-full rounded border px-2 py-1" />
       </div>
-      <div className="col-span-1 sm:col-span-auto">
-        <label className="block text-[10px] uppercase opacity-60">Account</label>
-        <select value={account} onChange={e=> setAccount(e.target.value as AccountId)} className="border rounded px-1 py-1 w-full">
+      <div className="min-w-0 sm:w-28">
+        <label htmlFor={fieldId+'-account'} className="block text-gray-700">Account</label>
+        <select id={fieldId+'-account'} value={account} onChange={e=> setAccount(e.target.value as AccountId)} className="block w-full min-w-0 rounded border px-2 py-1">
           <option value="personal">Personal</option>
           <option value="shared">Shared</option>
           <option value="invest">Invest</option>
         </select>
       </div>
-      <div className="col-span-2 sm:ml-auto flex gap-2 items-end justify-end">
-        <button onClick={submit} className="bg-emerald-600 text-white px-3 py-1 rounded font-medium disabled:opacity-40 disabled:cursor-not-allowed" disabled={!amount}>Add</button>
-      </div>
-    </div>
+      <button type="submit" className="col-span-full w-full rounded bg-emerald-700 px-3 py-1 font-medium text-white disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto" disabled={!amount}>Add</button>
+    </form>
   )
 }
 
