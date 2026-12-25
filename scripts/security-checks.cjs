@@ -56,11 +56,11 @@ const imports = {
   '../shared/access': access, '../shared/appInsights': {}, '../shared/handlers': handlers,
   '../shared/db': { getDatabase: () => { calls.push('db'); return db } }
 }
-const invoke = async (group, method, raw, body = {}, action, key = 'planner_settings') => {
+const invoke = async (group, method, raw, body = {}, action, key = 'planner_settings', query = {}) => {
   const handler = load('api/' + group + '/index.js', imports).default
   const context = { log: Object.assign(() => {}, { error() {} }) }
   const headers = { 'x-ms-client-principal': raw, origin: 'https://unrelated.example' }
-  await handler(context, { method, headers, params: { action, key, dataType: 'accounts' }, query: {}, body })
+  await handler(context, { method, headers, params: { action, key, dataType: 'accounts' }, query, body })
   return context.res
 }
 const operations = {
@@ -99,6 +99,49 @@ test('admin operations work, config accepts only known settings and types', asyn
   assert.equal((await put({overdraftLimit:'bad'})).status, 400)
   assert.equal((await put({unrecognized:true})).status, 400)
   assert.equal((await put({},'unknown')).status, 404)
+})
+test('telemetry history pages are bounded, stable on insert and exclude private details', async () => {
+  const saved = db.listTelemetry
+  const rows = Array.from({length: 403}, (_, i) => ({
+    id: 403 - i, ts: '2026-01-01T00:00:00Z', event: 'main_tab_changed',
+    payload: JSON.stringify({tab:'planned', label:'private detail'})
+  }))
+  const page = (query = {}, raw = header(admin)) =>
+    invoke('telemetry', 'GET', raw, {}, undefined, undefined, {view:'history', ...query})
+  try {
+    db.listTelemetry = async limit => rows.slice(0, limit)
+    const start = calls.length
+    assert.equal((await page({before:'200'},header(subject))).status, 403)
+    assert.equal(calls.length, start)
+    for (const before of ['0', '-1', '1.2', '1x', '', '9007199254740992', ['10']]) {
+      assert.equal((await page({before})).status, 400)
+    }
+    const original = await invoke('telemetry', 'GET', header(admin))
+    assert.ok(Array.isArray(original.body))
+    assert.equal(original.body.length, 200)
+    rows[1].event = 'private detail'
+    rows[2].payload = '{"tab":"private detail"}'
+    rows[3].payload = '{'
+    const first = await page({limit:'999'})
+    assert.equal(first.headers['Cache-Control'], 'no-store')
+    assert.equal(first.body.total, 403)
+    assert.equal(first.body.items.length, 200)
+    assert.equal(first.body.nextBefore, 204)
+    assert.equal(first.body.items[0].view, 'planned')
+    assert.equal(first.body.items[1].event, 'other')
+    assert.doesNotMatch(JSON.stringify(first.body), /payload|private detail/)
+    rows.unshift({...rows[0], id:404})
+    const second = (await page({before:String(first.body.nextBefore)})).body
+    assert.equal(second.items[0].id, 203)
+    assert.equal(second.nextBefore, 4)
+    const last = (await page({before:'4'})).body
+    assert.equal(last.items.length, 3)
+    assert.equal(last.nextBefore, null)
+    assert.equal(new Set([...first.body.items, ...second.items, ...last.items].map(r=>r.id)).size,403)
+    const empty = (await page({before:'1'})).body
+    assert.equal(empty.items.length,0)
+    assert.equal(empty.nextBefore,null)
+  } finally { db.listTelemetry = saved }
 })
 test('plans require an authenticated user and remain personal', async () => {
   assert.equal((await invoke('userdata', 'GET', undefined)).status, 403)

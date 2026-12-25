@@ -17,8 +17,92 @@ interface InviteFormData {
   numHoursToExpiration: number
 }
 
+type HistoryRow = { id: number; ts: string; event: string; view?: string }
+type HistoryPage = { items: HistoryRow[]; nextBefore: number | null; total: number }
+
+function TelemetryHistory() {
+  const [pages, setPages] = useState<HistoryPage[]>([])
+  const [index, setIndex] = useState(0)
+  const [busy, setBusy] = useState(true)
+  const [error, setError] = useState(false)
+  const current = pages[index]
+
+  async function load(before?: number, signal?: AbortSignal) {
+    setBusy(true)
+    setError(false)
+    try {
+      const query = new URLSearchParams({ view: 'history', limit: '200' })
+      if (before !== undefined) query.set('before', String(before))
+      const response = await fetch('/api/telemetry?' + query, { signal, cache: 'no-store' })
+      if (!response.ok) throw new Error()
+      const result = await response.json()
+      // Local development servers can still return the original one-page response.
+      const page: HistoryPage = Array.isArray(result)
+        ? { items: result.map(({ id, ts, event }) => ({ id, ts, event })), nextBefore: null, total: result.length }
+        : result
+      if (signal?.aborted) return
+      if (!Array.isArray(page.items)) throw new Error()
+      if (before === undefined) {
+        setPages([page])
+        setIndex(0)
+      } else {
+        setPages(previous => [...previous, page])
+        setIndex(previous => previous + 1)
+      }
+    } catch {
+      if (!signal?.aborted) setError(true)
+    } finally {
+      if (!signal?.aborted) setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void load(undefined, controller.signal)
+    return () => controller.abort()
+  }, [])
+
+  const button = 'rounded border px-3 py-1.5 text-sm disabled:opacity-40'
+  return (
+    <section className="min-w-0 space-y-2" aria-labelledby="history-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="history-heading" className="font-medium">Recent telemetry</h2>
+        <button type="button" className={button} disabled={busy} onClick={() => load()}>Refresh history</button>
+      </div>
+      <p className="text-xs text-gray-600">Recent tracking covers administrators. Older records may include other roles. Automatic updates count as events.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span role="status" className="text-sm">
+          {busy ? 'Loading history…' : current && 'Page ' + (index + 1) + ' · ' + current.items.length + ' shown · ' + pages[0].total + ' events at refresh'}
+        </span>
+        <div className="flex gap-2">
+          <button type="button" className={button} disabled={busy || index === 0}
+            onClick={() => { setError(false); setIndex(index - 1) }}>Newer</button>
+          <button type="button" className={button} disabled={busy || current?.nextBefore == null}
+            onClick={() => {
+              if (pages[index + 1]) { setError(false); setIndex(index + 1) }
+              else if (current?.nextBefore != null) void load(current.nextBefore)
+            }}>Older</button>
+        </div>
+      </div>
+      {error && <p role="alert" className="text-sm text-red-700">Could not load history. Please retry.</p>}
+      {current && (current.items.length === 0
+        ? <p className="text-sm">No events available on this page.</p>
+        : <ol key={current.items[0].id} aria-label="Telemetry events" tabIndex={0}
+              className="max-h-80 overflow-auto divide-y rounded border text-xs">
+            {current.items.map(row => (
+              <li key={row.id} className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-2">
+                <span className="text-gray-500">#{row.id}</span>
+                <time dateTime={row.ts} className="text-gray-600">{row.ts}</time>
+                <span className="break-all">{row.event}</span>
+                {row.view && <span className="font-medium">{row.view}</span>}
+              </li>
+            ))}
+          </ol>)}
+    </section>
+  )
+}
+
 export function Admin(){
-  const [telemetry, setTelemetry] = useState<any[]>([])
   const [suggestions, setSuggestions] = useState<any[]>([])
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [key, setKey] = useState('planner_settings')
@@ -35,7 +119,6 @@ export function Admin(){
   const [lastInviteResult, setLastInviteResult] = useState<any>(null)
 
   useEffect(()=>{
-    fetch('/api/telemetry').then(r=>r.json()).then(setTelemetry).catch(()=>{})
     fetch('/api/suggestions').then(r=>r.json()).then(setSuggestions).catch(()=>{})
     loadInvitations()
   }, [])
@@ -273,17 +356,7 @@ export function Admin(){
           Refresh Invitations
         </button>
       </section>
-      <section>
-        <h2 className="font-medium mb-2">Recent telemetry</h2>
-        <div className="text-xs border rounded divide-y max-h-80 overflow-auto">
-          {telemetry.map((t:any)=> (
-            <div key={t.id} className="p-2">
-              <div className="opacity-70">{t.ts} · {t.event}</div>
-              <pre className="whitespace-pre-wrap">{t.payload}</pre>
-            </div>
-          ))}
-        </div>
-      </section>
+      <TelemetryHistory />
       <section className="grid gap-2">
         <h2 className="font-medium mb-1">Simulator</h2>
   <div className="text-xs text-gray-600">Runs a naive 30-day usage simulation using current settings to estimate interactions and potential pain points.</div>
