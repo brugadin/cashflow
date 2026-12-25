@@ -3,6 +3,35 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const { requireAdministrator } = require('../shared/access');
 require('../shared/appInsights');
 const { getDatabase } = require("../shared/db");
+// Historic payloads may contain financial data. Only expose known action names
+// and fixed navigation choices in the history view. Never return free text.
+const actionNames = new Set([
+  'settings_changed', 'planned_changed', 'date_range_changed', 'ui_toggle', 'risk_status',
+  'oneoff_added', 'planned_added', 'preset_applied', 'main_tab_changed', 'editor_panel_changed',
+  'planned_duplicated', 'planned_edited', 'safety_fix_applied', 'recurring_llm_proposed',
+  'recurring_llm_applied', 'safety_plan_generated', 'plan_backup_downloaded', 'plan_backup_restored',
+  'budget_actual_added', 'budget_actual_removed', 'planned_subtab_changed', 'flow_account_filter_changed'
+])
+const choices = new Map([
+  ['main_tab_changed', ['tab', ['budgets', 'goals', 'planned', 'chat', 'editor']]],
+  ['editor_panel_changed', ['panel', ['balances', 'settings']]],
+  ['planned_subtab_changed', ['subtab', ['flow', 'edit']]],
+  ['preset_applied', ['name', ['minimal', 'investing', 'detailed']]]
+])
+
+function historyEntry(row) {
+  const { id, ts, event, payload } = row
+  let view
+  const choice = choices.get(event)
+  if (choice && payload) {
+    try {
+      const value = JSON.parse(payload)?.[choice[0]]
+      if (choice[1].includes(value)) view = value
+    } catch { /* Older records can lack structured details. */ }
+  }
+  return { id, ts, event: actionNames.has(event) ? event : 'other', view }
+}
+
 exports.default = async function (context, req) {
     if (!requireAdministrator(context, req)) return;
     const db = getDatabase();
@@ -32,6 +61,23 @@ exports.default = async function (context, req) {
             };
         } else if (req.method === "GET") {
             const limit = Math.max(1, Math.min(200, parseInt(req.query?.limit, 10) || 200));
+            if (req.query?.view === 'history') {
+              const before = req.query.before
+              const headers = { 'Cache-Control': 'no-store' }
+              if (before !== undefined && (typeof before !== 'string' || !/^[1-9]\d*$/.test(before)
+                  || !Number.isSafeInteger(Number(before)))) {
+                context.res = { status: 400, headers, body: { error: 'Invalid history cursor' } }
+                return
+              }
+              // Cosmos already reads one capped aggregate, newest sequence first.
+              // An exclusive sequence cursor stays stable when new events arrive.
+              const retained = await db.listTelemetry(5000)
+              const older = before === undefined ? retained : retained.filter(row => row.id < Number(before))
+              const items = older.slice(0, limit).map(historyEntry)
+              const nextBefore = older.length > items.length ? items[items.length - 1].id : null
+              context.res = { status: 200, headers, body: { items, nextBefore, total: retained.length } }
+              return
+            }
             const telemetry = await db.listTelemetry(limit);
             context.res = {
                 status: 200,
