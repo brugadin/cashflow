@@ -139,19 +139,24 @@ export function SpendingPlan({plan,today,disabled,onSave,onAccounts}:Props) {
             {preview.proposal.invest>0&&<p>To investments · {money(preview.proposal.invest)} each · <b>{money(3*preview.proposal.invest)}</b> total</p>}
           </>}
           <p className="border-t pt-2 font-semibold">Lowest daily balances through {niceDate(data.until)}</p>
-          <p className="text-xs text-slate-600">Includes the lead-up and 31 days after the changes end. Both forecasts exclude pending income.</p>
+          <p className="text-xs text-slate-600">Includes the lead-up and 31 days after the changes end. Salary uses the scheduled pay dates, which can move.</p>
           <div className="grid min-w-0 gap-2 sm:grid-cols-2">
             {data.accounts.map(({account:key,before,after})=><div key={key} className={'rounded-lg p-2 '+(after.cautiousLow<0?'bg-orange-50':'bg-slate-50')}>
               <b className="capitalize">{key}</b>
-              <p>Now {money(before.cautiousLow)} · {niceDate(before.cautiousDate)}</p>
-              <p>Proposed <b>{money(after.cautiousLow)}</b> · {niceDate(after.cautiousDate)}</p>
-              {after.cautiousLow<0&&<p className="text-xs font-medium text-red-800">Projected overdraft</p>}
+              <p>Current forecast {money(before.amount)} · {niceDate(before.date)}</p>
+              <p>Proposed <b>{money(after.amount)}</b> · {niceDate(after.date)}</p>
+              {after.amount<0&&<p className="text-xs font-medium text-red-800">Projected overdraft</p>}
+              {after.unconfirmed>0&&<div className="mt-2 border-t pt-2 text-xs">
+                <p className="font-medium">If {money(after.unconfirmed)} in pending income never arrives</p>
+                <p>Current forecast {money(before.cautiousLow)} · {niceDate(before.cautiousDate)}</p>
+                <p>Proposed {money(after.cautiousLow)} · {niceDate(after.cautiousDate)}</p>
+              </div>}
             </div>)}
           </div>
           {data.clearingRisk&&<p role="alert" className="font-medium text-red-800">
             On {niceDate(data.clearingRisk.date)}, {account} could fall {money(data.clearingRisk.gap)} below your minimum if payments go out before income arrives. Choose a later start or reduce the transfers.
           </p>}
-          {data.blocked&&!data.clearingRisk&&<p role="alert" className="font-medium text-red-800">With these transfers, {account} falls {money(data.guard.cautiousGap)} below your {money(data.guard.floor)} minimum between {niceDate(start)} and {niceDate(data.until)}. Try a later start or set both extras to zero to preview the cuts alone.</p>}
+          {data.blocked&&!data.clearingRisk&&<p role="alert" className="font-medium text-red-800">Excluding pending income, {account} falls {money(data.guard.cautiousGap)} below your {money(data.guard.floor)} minimum between {niceDate(start)} and {niceDate(data.until)}. Try a later start or set both extras to zero to preview the cuts alone.</p>}
           <p className="text-xs text-slate-600">Saving changes only your forecast. You control any actual transfers, investments or cancellations.</p>
           <Button disabled={locked||data.blocked} onClick={()=>save()}>Save to forecast</Button>
         </section>}

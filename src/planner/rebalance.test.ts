@@ -120,3 +120,20 @@ it('does not fund transfers from a salary that could clear later the same day',(
   expect(preview.clearingRisk).toEqual({date:'2032-02-29',gap:2})
   expect(run({savings:34,invest:15,reserve:5},p).blocked).toBe(false)
 })
+
+it('keeps scheduled payroll with a provisional pay date and separates genuinely pending credits',()=>{
+  const pay:Planned={...want, id:'pay',type:'income',label:'Monthly payroll (pay date provisional)',
+    amount:300,spendClass:undefined,recurrence:{kind:'monthly_fixed',day:20}}
+  const p:Plan={...plan,anchor:today,accounts:{...plan.accounts,personal:50},planned:[
+    pay,{...want,amount:250}
+  ],oneOffs:[{id:'one',type:'income',account:'personal',amount:35,date:'2032-01-19',label:'Pending payment'}]}
+  const result=run({invest:20},p)
+  expect(result.accounts[0].after).toMatchObject({amount:50,unconfirmed:35,cautiousLow:50})
+  expect(result.guard.unconfirmed).toBe(35)
+  expect(result.blocked).toBe(false)
+  for(const label of ['Provisional payroll','Payroll, pay date provisional, payment not received','Payroll bonus, pay date tentative']){
+    const risk=run({invest:20},{...p,planned:[{...pay,label},p.planned[1]]})
+    expect(risk.guard.unconfirmed).toBeGreaterThan(35)
+    expect(risk.blocked).toBe(true)
+  }
+})

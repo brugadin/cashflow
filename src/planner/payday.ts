@@ -11,7 +11,12 @@ export const niceDate = (date:string) => new Date(date).toLocaleDateString('en-G
 // affects categorisation only. Never change bank coverage to classify a receipt.
 export function uncertain(t:OneOff):boolean {
   if(t.type!=='income'||isPosted(t)) return false
-  const label=t.label.replace(
+  // A provisional payday changes timing, not the existence of each
+  // scheduled salary. Keep any independent pending or unpaid marker.
+  const scheduledPay = t.source==='estimate' && /\b(salary|payroll|paycheck|paycheque|salaris|wages)\b/i.test(t.label)
+  const description = scheduledPay ? t.label.replace(
+    /\b(?:pay(?:ment)?[ -]?date (?:is )?(?:provisional|tentative)|(?:provisional|tentative) pay(?:ment)?[ -]?date)\b/gi,' ') : t.label
+  const label=description.replace(
     /\b(?:(?:breakdown|purpose|category|allocation|split)\s+(?:is\s+)?(?:unconfirmed|pending|unknown)|(?:unconfirmed|pending|unknown)\s+(?:breakdown|purpose|category|allocation|split))\b/gi,' ')
   // Negation and explicit pending status take precedence over "received" or "paid".
   if(/\b(not (?:yet )?(?:received|paid|credited|settled|confirmed)|unpaid|outstanding|awaiting|pending|unconfirmed|expected|provisional|possible|potential|tentative)\b/i.test(label)) return true

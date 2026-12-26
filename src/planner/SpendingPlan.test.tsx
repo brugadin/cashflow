@@ -94,3 +94,14 @@ it('does not silently pause a blank payment or report a failed save as successfu
   expect(host.querySelector('[role=alert]')?.textContent).toBe('Conflict')
   expect(button('Undo forecast changes')).toBeUndefined()
 })
+
+it('labels the scheduled and unpaid-income lows as alternatives',async()=>{
+  const {render}=mount()
+  act(()=>render({...plan,oneOffs:[{id:'p',label:'Expected refund',amount:50,account:'personal',type:'income',date:'2030-06-05'}]}))
+  fill('Wants','40')
+  await click('Preview 3 months')
+  const preview=host.querySelector('[aria-label="Spending plan preview"]')!
+  expect(preview.textContent).toContain('If '+fmtEUR(50)+' in pending income never arrives')
+  expect(preview.textContent).toContain('Proposed '+fmtEUR(370))
+  expect(preview.textContent).toContain('Proposed '+fmtEUR(320))
+})
