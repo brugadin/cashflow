@@ -1,6 +1,16 @@
 import { requirePrincipal } from '../shared/access'
 import '../shared/appInsights' // Initialize Application Insights
 import { getDatabase } from "../shared/db";
+import type { UserDataChange } from '../shared/cosmos'
+
+type DataType = UserDataChange['dataType']
+const validDataTypes: DataType[] = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range', 'balances_start']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const prototype = Object.getPrototypeOf(value)
+    return prototype === null || Object.getPrototypeOf(prototype) === null
+}
 
 function isIsoDate(value: unknown): value is string {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -8,12 +18,60 @@ function isIsoDate(value: unknown): value is string {
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+function validDataset(key: DataType, data: unknown): boolean {
+    switch (key) {
+        case 'balances_start': return isIsoDate(data)
+        case 'date_range': return isRecord(data) && isIsoDate(data.start) && isIsoDate(data.end) && data.start <= data.end
+        case 'accounts': return isRecord(data) && Object.values(data).every(Number.isFinite)
+        case 'ui_preferences': return isRecord(data)
+        default: return Array.isArray(data) && data.every(isRecord)
+    }
+}
+
+function guardedChanges(key: DataType | 'batch', body: unknown): UserDataChange[] | null {
+    if (!isRecord(body)) return null
+    const before = key === 'batch' ? body.before : { [key]: body.before }
+    const after = key === 'batch' ? body.after : { [key]: body.data }
+    if (!isRecord(before) || !isRecord(after)) return null
+    const keys = Object.keys(after) as DataType[]
+    if (!keys.length || keys.length !== Object.keys(before).length) return null
+    const changes: UserDataChange[] = []
+    for (const dataType of keys) {
+        if (!validDataTypes.includes(dataType) || !Object.prototype.hasOwnProperty.call(before, dataType)
+            || before[dataType] === undefined || !validDataset(dataType, after[dataType])) return null
+        changes.push({ dataType, before: before[dataType], data: after[dataType] })
+    }
+    return changes
+}
+
 export default async function (context: any, req: any): Promise<void> {
     const userId = requirePrincipal(context, req)
     if (!userId) return
     try {
+        const dataType = req.params.dataType as DataType | 'batch' | undefined
+        const guarded = dataType && Object.prototype.hasOwnProperty.call(req.body ?? {}, 'before')
+        if (dataType === 'batch' || (dataType && guarded && req.method !== 'GET')) {
+            const headers = { 'Cache-Control': 'no-store' }
+            if (req.method !== 'PUT') {
+                context.res = { status: 405, headers, body: { error: 'Use PUT for guarded writes' } }
+                return
+            }
+            const changes = guardedChanges(dataType, req.body)
+            if (!changes) {
+                context.res = { status: 400, headers, body: { error: 'Invalid plan changes' } }
+                return
+            }
+            const result = await getDatabase().compareAndSetUserData(userId, changes)
+            if (result === 'conflict') {
+                context.res = { status: 409, headers, body: { error: 'Plan changed. Reload before saving.' } }
+            } else if (result === 'too-large') {
+                context.res = { status: 413, headers, body: { error: 'Plan exceeds the transaction size limit' } }
+            } else {
+                context.res = { status: 200, headers, body: { success: true, dataType } }
+            }
+            return
+        }
         const db = getDatabase()
-        const dataType = req.params.dataType as 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | 'balances_start' | undefined;
         
         if (req.method === 'GET') {
             if (dataType) {
@@ -52,7 +110,6 @@ export default async function (context: any, req: any): Promise<void> {
                 return;
             }
             
-            const validDataTypes = ['accounts', 'planned', 'oneoffs', 'goals', 'ui_preferences', 'budget_actuals', 'date_range', 'balances_start'];
             if (!validDataTypes.includes(dataType)) {
                 context.res = {
                     status: 400,
@@ -91,8 +148,9 @@ export default async function (context: any, req: any): Promise<void> {
                 body: { error: 'Method not allowed' }
             };
         }
-    } catch (error) {
-        context.log.error('UserData API error:', error);
+    } catch {
+        // Storage errors may include document bodies or private identifiers.
+        context.log.error('UserData operation failed');
         context.res = {
             status: 500,
             body: { 

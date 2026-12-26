@@ -1,0 +1,85 @@
+import { addDays, iso, isIsoDate, type OneOff } from './model'
+import { cents, euros, isPosted, signed, coverageOf } from './ledger'
+import { project, candidates, stageChanges, type Plan } from './changes'
+
+export const cashKeys = ['personal','shared'] as const
+export type CashKey = typeof cashKeys[number]
+export type Projection = ReturnType<typeof project> & {carried?:Partial<Record<CashKey,number>>}
+export const shift = (date:string,days:number) => iso(addDays(new Date(date),days))
+export const niceDate = (date:string) => new Date(date).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+export const uncertain = (t:OneOff) => t.type==='income' && !isPosted(t) &&
+  /expected|provisional|unconfirmed|possible|potential|pending|tentative|repayment|refund|bonus|terugbetaling/i.test(t.label)
+
+export function cashProjection(plan:Plan,start:string,end:string):Projection {
+  const view=project(plan,start,end)
+  if(start<=plan.anchor) return view
+  const prior=project(plan,plan.anchor,shift(start,-1)).txs.filter(uncertain)
+  const held=(k:CashKey)=>prior.reduce((sum,t)=>sum+signed(t,k),0)
+  return {...view,carried:{personal:held('personal'),shared:held('shared')}}
+}
+
+export function localDay(){
+  const d=new Date()
+  return iso(new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())))
+}
+
+export function paydayWindow(plan:Plan,today:string,custom='') {
+  const start = today < plan.anchor ? plan.anchor : today
+  const pays = project(plan,start,shift(start,93)).txs.filter(t =>
+    t.type==='income' && t.account==='personal' && t.date>start && !isPosted(t) &&
+    /\b(salary|payroll|paycheck|paycheque|salaris|loon|wages|sueldo|nómina)\b/i.test(t.label) &&
+    !/gross|bruto|bonus|refund/i.test(t.label))
+  const chosen = isIsoDate(custom) && custom>start && custom<=shift(start,366) ? custom : undefined
+  const payday=chosen || pays[0]?.date
+  const end=shift(payday || shift(start,30),-1)
+  return {start,end,payday,source:chosen?'Selected date':payday?'From '+pays[0].label:'No scheduled salary found',suggested:pays[0]?.date}
+}
+
+// Use integer cents and the lowest point on the account paying the bill.
+// An incoming payment later today does not increase the opening cash available now.
+export function position(forecast:Projection,account:CashKey,floor:number) {
+  const {days,txs}=forecast
+  if(!days.length) throw Error('There are no balances for these dates.')
+  const first=days[0]
+  const opening=cents(first[account]??0)-txs.filter(t=>t.date===first.date).reduce((s,t)=>s+signed(t,account),0)
+  const low=days.reduce((a,b)=>(b[account]??0)<(a[account]??0)?b:a)
+  const amount=cents(low[account]??0)
+  const target=Math.max(0,cents(floor))
+  const dip=days.find(d=>cents(d[account]??0)<target)
+  const negative=days.find(d=>cents(d[account]??0)<0)
+  const unconfirmed=txs.filter(t=>t.account===account&&uncertain(t))
+  let withheld=forecast.carried?.[account]??0
+  const openingGap=opening-withheld<target
+  let firstUncovered=openingGap?first.date:undefined
+  let safe=opening-withheld
+  for(const d of days){
+    withheld+=unconfirmed.filter(t=>t.date===d.date).reduce((s,t)=>s+signed(t,account),0)
+    safe=Math.min(safe,cents(d[account]??0)-withheld)
+    if(!firstUncovered && safe<target) firstUncovered=d.date
+  }
+  const causeDate=firstUncovered || dip?.date || low.date
+  const debits=txs.filter(t=>t.date<=causeDate&&signed(t,account)<0)
+  const drivers=debits.filter(t=>t.date===causeDate).sort((a,b)=>signed(a,account)-signed(b,account))
+  const risk=drivers.length?drivers:debits.sort((a,b)=>signed(a,account)-signed(b,account))
+  return { account,openingGap,firstUncovered,opening:euros(opening),amount:euros(amount),date:low.date,floor:euros(target),
+    firstBelow:dip?.date,firstNegative:negative?.date, gap:euros(Math.max(0,target-amount)),
+    available:euros(Math.max(0,safe-target)),cautiousGap:euros(Math.max(0,target-safe)),
+    unconfirmed:euros(withheld),drivers:risk.slice(0,3) }
+}
+export function paydaySummary(plan:Plan,today:string,custom:string,floor:number) {
+  const window=paydayWindow(plan,today,custom)
+  let viewPlan=plan
+  if(custom && window.payday===custom && window.suggested && window.suggested<custom){
+    const row=candidates(plan,window.suggested,window.suggested).find(r=>r.editable&&r.tx.type==='income'&&r.tx.account==='personal'&&
+      /\b(salary|payroll|paycheck|paycheque|salaris|loon|wages|sueldo|nómina)\b/i.test(r.tx.label)&&!/gross|bruto|bonus|refund/i.test(r.tx.label))
+    if(row) viewPlan=stageChanges(plan,[{key:row.key,date:custom,scope:'once',amount:row.tx.amount}])
+  }
+  const projection=cashProjection(viewPlan,window.start,window.end)
+  const range=coverageOf(plan.oneOffs)
+  const accounts=cashKeys.map(key=>{
+    const last=range[key]?.last
+    const through=last && last>=plan.anchor && last<=today ? last : plan.anchor
+    return {...position(projection,key,floor),through,last,stale:through<shift(today,-7)}
+  })
+  return {...window,accounts,projection,viewPlan}
+}

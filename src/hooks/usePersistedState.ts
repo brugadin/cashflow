@@ -27,6 +27,16 @@ export function usePersistedState<T>(
 
   const dataSync = getDataSync()
 
+  // Adopt a verified server transaction without issuing another write.
+  useEffect(()=>dataSync.onCommit(values=>{
+    if(!Object.prototype.hasOwnProperty.call(values,dataType)) return
+    const saved=values[dataType]
+    latest.current=deserialize?deserialize(saved):saved
+    setDataState(latest.current)
+    setIsOffline(false)
+    setError(null)
+  }),[dataSync,dataType,deserialize])
+
   // Load data on mount
   useEffect(() => {
     let mounted = true
@@ -76,6 +86,7 @@ export function usePersistedState<T>(
   const setData: SetterFunction<T> = useCallback((value) => {
     // Keep side effects outside React state updaters. Strict Mode may replay
     // them, and rapidly edited fields must compose against the newest value.
+    if(dataSync.requiresReload() || dataSync.isApplying()) return
     const next = typeof value === 'function' ? (value as (prev:T) => T)(latest.current) : value
     latest.current = next
     setDataState(next)
@@ -142,12 +153,16 @@ export function useUserData() {
 // Hook for sync status monitoring
 export function useSyncStatus() {
   const [pendingCount, setPendingCount] = useState(0)
+  const [verified,setVerified]=useState(0)
+  const [reload,setReload]=useState(false)
   
   useEffect(() => {
     const dataSync = getDataSync()
     
     const checkStatus = () => {
       setPendingCount(dataSync.getPendingSyncCount())
+      setVerified(dataSync.getVerifiedCount())
+      setReload(dataSync.requiresReload())
     }
     
     const unsubscribe = dataSync.subscribe(checkStatus)
@@ -171,7 +186,7 @@ export function useSyncStatus() {
   }, [])
 
   return {
-    pendingCount,
+    pendingCount, verified, reload,
     forceSyncAll,
     hasPendingSync: pendingCount > 0
   }

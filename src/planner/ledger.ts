@@ -13,6 +13,7 @@ export type Actual = {
   category: string
   label?: string
   posted?: boolean
+  matchedBankId?: string
 }
 export type Coverage = Record<string, { first: string; last: string }>
 
@@ -87,6 +88,7 @@ export function uniqueEntries(entries: OneOff[]) {
 export function ledger(entries: OneOff[], manual: Actual[], planned: Planned[], anchor: string) {
   const bank = uniqueEntries(entries.filter(isPosted)).map(classify)
   const coverage = coverageOf(bank)
+  const postedIds = new Set(bank.map(t => t.id))
   const actuals: Actual[] = []
   const transactions = [...bank]
   const superseded: OneOff[] = []
@@ -96,10 +98,12 @@ export function ledger(entries: OneOff[], manual: Actual[], planned: Planned[], 
       category: t.budgetCategory || 'Unclassified', label: t.label, posted: true })
   }
   for (const t of entries.filter(t => !isPosted(t))) {
+    if (t.matchedBankId && postedIds.has(t.matchedBankId)) continue
     if (covered(t, coverage, anchor)) superseded.push(t)
     else transactions.push(t)
   }
   for (const a of manual) {
+    if (a.matchedBankId && postedIds.has(a.matchedBankId)) continue
     const rule = planned.find(p => p.budgetCategory === a.category && p.account && (!a.account || a.account === p.account))
     const t: OneOff = {
       id: 'budgetactual-' + a.id, date: a.date, account: a.account || rule?.account || 'personal',

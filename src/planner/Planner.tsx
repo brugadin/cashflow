@@ -31,6 +31,15 @@ import {
   getDefaultAccountsForNewUser,
   ensureCoreAccounts,
 } from '@/planner/model'
+import { BulkReview } from './BulkReview'
+import { Accuracy } from './ForecastTracker'
+import type { Week } from './accuracy'
+import { paydayWindow,localDay } from './payday'
+import { Payday } from './PaydayPanel'
+import type { Plan } from './changes'
+import { RestoreReview } from './RestoreReview'
+import { sameJSON } from '@/lib/equality'
+import { getDataSync, type Snapshot } from '@/lib/dataSync'
 import { CashSummary } from './CashSummary'
 import { FundBudgets } from './FundBudgets'
 import { Actual, bankHistoryStart, cents, euros, ledger, rangeFlow, status } from './ledger'
@@ -81,6 +90,15 @@ function getAllDynamicAccounts(accounts: Record<string, number>, goals?: GoalMod
 }
 
 export default function Planner(){
+  const [day,setDay]=useState(localDay)
+  useEffect(()=>{
+    const refresh=()=>setDay(localDay())
+    const timer=setInterval(refresh,30000)
+    document.addEventListener('visibilitychange',refresh)
+    window.addEventListener('focus',refresh)
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh)}
+  },[])
+
   // --- User identity (for personalized title) ---
   const [userName, setUserName] = useState<string | null>(null)
   const [userNameLoaded, setUserNameLoaded] = useState(false)
@@ -206,11 +224,12 @@ export default function Planner(){
   // UI preferences stored together
   const { data: uiPrefs, setData: setUiPrefs, isLoading: uiPrefsLoading, error: uiPrefsError, isOffline: uiPrefsOffline } = usePersistedState<{
     showCats: { ai: boolean; tech: boolean; global: boolean }
+    forecastWeeks?:Week[]
     showScens: { bear: boolean; base: boolean; bull: boolean }
   }>('ui_preferences', defaultUiPrefs)
 
   // Sync status for UI feedback
-  const { pendingCount, hasPendingSync } = useSyncStatus()
+  const { pendingCount, hasPendingSync, verified, reload } = useSyncStatus()
 
   // Ensure we always have core accounts, even if the API doesn't return them yet
   // Also migrate legacy hardcoded accounts for existing users
@@ -283,6 +302,44 @@ export default function Planner(){
   URL.revokeObjectURL(url)
   sendTelemetry({ event:'plan_backup_downloaded' })
   }
+  type Backup=ReturnType<typeof readBackup>
+  const [incoming,setIncoming]=useState<Backup>()
+  const [restoreStatus,setRestoreStatus]=useState('')
+  const [rollback,setRollback]=useState<{before:Snapshot;settings:SettingsState;after:Snapshot}>()
+  const current:Backup={accounts,planned,goals,oneOffs,settings,extra:{dateRange,balancesStart,budgetActuals,uiPrefs}}
+  const stored=(b:Backup):Snapshot=>({
+    accounts:b.accounts,planned:b.planned,goals:b.goals,oneoffs:b.oneOffs,
+    ...(b.extra?{balances_start:b.extra.balancesStart,date_range:b.extra.dateRange,budget_actuals:b.extra.budgetActuals,ui_preferences:b.extra.uiPrefs}:{})
+  })
+  const live=stored(current)
+  const canRollback=rollback && Object.keys(rollback.after).every(k=>sameJSON(live[k],rollback.after[k]))
+  async function restore(){
+    if(!incoming||planBlocked) throw Error('Wait for a fully synced plan before restoring.')
+    const after=stored(incoming)
+    if(sameJSON(after,stored({...current,extra:incoming.extra?current.extra:undefined})) && sameJSON(incoming.settings,settings)){
+      setIncoming(undefined)
+      setRestoreStatus('This backup already matches your plan.')
+      return
+    }
+    const before=await getDataSync().commit(after)
+    setRollback({before,after,settings})
+    settingsEdited.current=false
+    setSettings(incoming.settings)
+    setIncoming(undefined)
+    setRestoreStatus('Restore verified. You can undo here until another edit or reload.')
+    sendTelemetry({ event:'plan_backup_restored',planned:incoming.planned.length,oneOffs:incoming.oneOffs.length })
+  }
+  async function undoRestore(){
+    if(!rollback||!canRollback||planBlocked) return
+    try {
+      await getDataSync().commit(rollback.before)
+      settingsEdited.current=false
+      setSettings(rollback.settings)
+      setRollback(undefined)
+      setRestoreStatus('Previous plan restored and verified.')
+    }catch(e){ setRestoreStatus(e instanceof Error?e.message:'Could not undo this restore.') }
+  }
+
   const restorePlanFromFile = () => {
     const input = document.createElement('input')
     input.type = 'file'
@@ -294,21 +351,10 @@ export default function Planner(){
       reader.onload = () => {
         try{
           const next = readBackup(String(reader.result))
-          if (!window.confirm('Replace this plan with the selected backup? Save a current backup first to enable rollback.')) return
-          setAccounts(next.accounts)
-          setPlanned(next.planned)
-          setOneOffs(next.oneOffs)
-          settingsEdited.current = false
-          setSettings(next.settings)
-          setGoals(next.goals)
-          if (next.extra) {
-            setBalancesStart(next.extra.balancesStart)
-            setDateRange(next.extra.dateRange)
-            setBudgetActuals(next.extra.budgetActuals)
-            setUiPrefs(next.extra.uiPrefs)
-          }
-          sendTelemetry({ event:'plan_backup_restored', planned: next.planned.length, oneOffs: next.oneOffs.length })
-          alert('Backup loaded. Check sync status before reloading.')
+          next.planned=sanitizePlanned(syncGoalsIntoPlanned(next.planned as unknown as GoalPlanned[],next.goals,next.extra?.balancesStart??balancesStart))
+          // Restoring a plan must not rewrite a forecast after its results are known.
+          if(next.extra) next.extra.uiPrefs={...next.extra.uiPrefs,forecastWeeks:uiPrefs.forecastWeeks}
+          setIncoming(next)
         }catch(err){
           alert('Invalid or conflicting backup. Check the file format and transaction IDs.')
         }
@@ -344,7 +390,7 @@ export default function Planner(){
       const adaptedPlanned = sanitizePlanned(planned) as unknown as GoalPlanned[]
       const adaptedGoals = (stableGoals||[]) as unknown as GoalModel[]
       const next = syncGoalsIntoPlanned(adaptedPlanned, adaptedGoals, balancesStart) as unknown as Planned[]
-       if (JSON.stringify(next) !== JSON.stringify(planned)){
+       if (!sameJSON(sanitizePlanned(next),planned)){
          setPlanned(next)
        }
      }catch{}
@@ -535,42 +581,33 @@ export default function Planner(){
 
   // send lightweight telemetry on settings change and one-off additions
   // Use JSON.stringify to compare settings deeply and avoid infinite loops
-  // Skip telemetry during initial load to prevent spam
-  const settingsJson = JSON.stringify(settings)
-  useEffect(()=> { 
-    if (!isInitialLoad) {
-      sendTelemetry({ event:'settings_changed', settings })
-    }
-  }, [settingsJson, isInitialLoad])
-  
+  // Count successful loads once. Hydration and scenario rendering are not edits.
+  const activityStarted=React.useRef(false)
+  const lastSettings=React.useRef(settings)
   useEffect(()=>{
-    if (!isInitialLoad) {
-      sendTelemetry({ event:'planned_changed', plannedCount: planned.length })
+    if(isInitialLoad || !isAdmin || dateRangeError || uiPrefsError || accountsError || plannedError ||
+      oneOffsError || goalsError || balancesStartError || budgetActualsError) return
+    if(!activityStarted.current){
+      activityStarted.current=true
+      lastSettings.current=settings
+      void sendTelemetry({event:'planner_loaded'})
     }
-  }, [planned.length, isInitialLoad])
-  
-  useEffect(()=>{
-    if (!isInitialLoad) {
-      sendTelemetry({ event:'date_range_changed', start, end })
+    if(settingsEdited.current && !sameJSON(lastSettings.current,settings)){
+      void sendTelemetry({event:'settings_changed',settings})
     }
-  }, [start, end, isInitialLoad])
-  
-  useEffect(()=>{
-    if (!isInitialLoad) {
-      sendTelemetry({ event:'ui_toggle', showCats, showScens })
-    }
-  }, [showCats, showScens, isInitialLoad])
-
-  // Post current risk zone for analysis (use KPI horizon)
-  // Skip telemetry during initial load to prevent spam
-  useEffect(()=>{
-    if (!isInitialLoad) {
-      const kpiMinPersonal = Math.min(...kpiProjection.days.map((d:any)=>d.personal))
-      const riskZone = kpiMinPersonal < settings.overdraftLimit ? 'overdraft' : kpiMinPersonal < settings.guardrailFloor ? 'guardrail' : 'ok'
-      sendTelemetry({ event:'risk_status', minPersonal: kpiMinPersonal, overdraftLimit: settings.overdraftLimit, guardrailFloor: settings.guardrailFloor, riskZone })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kpiProjection.days, isInitialLoad])
+    lastSettings.current=settings
+    let previousPrefs={showCats,showScens}
+    return getDataSync().onCommit(saved=>{
+      if(saved.date_range) void sendTelemetry({event:'date_range_changed',start:saved.date_range.start,end:saved.date_range.end})
+      if(saved.planned) void sendTelemetry({event:'planned_changed',plannedCount:saved.planned.length})
+      if(saved.ui_preferences){
+        const {showCats,showScens}=saved.ui_preferences
+        if(!sameJSON(previousPrefs,{showCats,showScens})) void sendTelemetry({event:'ui_toggle',showCats,showScens})
+        previousPrefs={showCats,showScens}
+      }
+      void sendTelemetry({event:'plan_verified'})
+    })
+  },[isInitialLoad,isAdmin,settings,dateRangeError,uiPrefsError,accountsError,plannedError,oneOffsError,goalsError,balancesStartError,budgetActualsError])
 
   function addOneOff(o: Partial<OneOff>){
     const id = `oo-${Date.now()}`
@@ -626,10 +663,39 @@ export default function Planner(){
   sendTelemetry({ event:'preset_applied', name })
   }
 
+  const plan=useMemo<Plan>(()=>({accounts,planned,oneOffs,budgetActuals,settings:ensureSettings(settings),anchor:balancesStart}),
+    [accounts,planned,oneOffs,budgetActuals,settings,balancesStart])
+  const [cutoff,setCutoff]=useState('')
+  useEffect(()=>{if(cutoff&&cutoff<=day)setCutoff('')},[day,cutoff])
+  const pay=useMemo(()=>paydayWindow(plan,day,cutoff),[plan,day,cutoff])
+  function openView(tab:'planned'|'editor'|'goals'){
+    setMainTab(tab)
+    if(tab==='editor')setPanel('balances')
+    requestAnimationFrame(()=>{
+      const view=document.getElementById('planner-views')
+      const review=view?.parentElement?.querySelector('details')
+      if(tab==='planned'&&review) review.open=true
+      view?.scrollIntoView?.({block:'start'})
+      view?.focus({preventScroll:true})
+    })
+  }
+  const loadFailure=!!(accountsError || plannedError || oneOffsError || budgetActualsError || balancesStartError || goalsError)
+  const planBlocked = isInitialLoad || hasPendingSync || reload || !!(dateRangeError || uiPrefsError || accountsError || plannedError || oneOffsError || budgetActualsError || balancesStartError || goalsError)
+  async function saveReview(next: Plan) {
+    if (planBlocked) throw Error('Wait for sync before saving.')
+    await getDataSync().commit({planned:sanitizePlanned(next.planned),oneoffs:next.oneOffs,budget_actuals:next.budgetActuals})
+  }
   return (
     <div className="cashflow-planner content-start min-h-screen grid-cols-1 bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
       {/* Global sync / loading notifier */}
-      <StatusNotifier
+      {incoming && <RestoreReview current={current} incoming={incoming} onApply={restore} onCancel={()=>setIncoming(undefined)}/>}
+      {getDataSync().isApplying() && <div role="status" className="fixed inset-0 z-[80] grid place-items-center bg-white/80">Verifying the saved plan…</div>}
+      {reload && <div role="alert" className="bg-red-50 p-3">The save could not be verified. Editing is paused. <button className="underline" onClick={()=>window.location.reload()}>Reload from server</button></div>}
+      {restoreStatus&&<div role="status" className="rounded border bg-slate-50 p-3">
+        {rollback&&!canRollback?'The plan has changed. Undo is unavailable.':restoreStatus}
+        {canRollback&&<Button disabled={planBlocked} variant="outline" onClick={undoRestore}>Undo restore</Button>}
+      </div>}
+      <StatusNotifier verified={verified}
         loading={dateRangeLoading || balancesStartLoading || accountsLoading || plannedLoading || oneOffsLoading || goalsLoading || uiPrefsLoading || budgetActualsLoading}
         syncing={hasPendingSync}
         pendingCount={pendingCount}
@@ -656,13 +722,27 @@ export default function Planner(){
                   </span>
                 )}
               </h1>
+            </div>
+          </div>
+        </div>
+      </header>
+      {!isInitialLoad && (loadFailure||reload
+        ? <p role="alert" className="rounded border bg-amber-50 p-4">The plan is incomplete or unverified. <button className="underline" onClick={()=>window.location.reload()}>Reload your plan</button></p>
+        : <Payday plan={plan} today={day} goals={goals} custom={cutoff} onDate={setCutoff}
+            onGoals={()=>openView('goals')} onPlanned={()=>openView('planned')} onAccounts={()=>openView('editor')}/>)}
+      <section aria-label="Projection controls" className="min-w-0 space-y-3">
+        <details className="rounded-lg border p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">12-month outlook · {warnings.length?'Review upcoming risks':'Annual balances'}</summary>
               {/* KPI chips - responsive layout */}
               <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
                 <span className="text-xs text-gray-600">Personal · 12 months from {balancesStart}</span>
                 <Chip label={`Guardrail breach: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
                 <Chip label={`Min: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < Math.max(0, settings.guardrailFloor) ? 'warn' : 'ok'} />
               </div>
-            </div>
+          {banner && <p className={banner.kind==='risk'?'mt-2 text-red-800':'mt-2 text-teal-900'}>{banner.text}</p>}
+        </details>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-lg font-semibold">Explore the forecast</h2>
             {/* Right cluster: date range, quick buttons, preset, export */}
             <div className="flex min-w-0 flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2 sm:gap-3 text-xs sm:text-sm">
               <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
@@ -677,6 +757,8 @@ export default function Planner(){
                   </div>
                 </div>
                 <div className="grid grid-cols-4 gap-1 sm:flex sm:gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
+                  <Button size="sm" variant="outline" className="col-span-4 text-xs" disabled={planBlocked}
+                    onClick={()=>{setDateRange({start:pay.start,end:pay.end});setChartTab('projection')}}>{pay.payday?'Until payday':'Next 30 days'}</Button>
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,1))) }} className="text-xs">1m</Button>
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,3))) }} className="text-xs">3m</Button>
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,6))) }} className="text-xs">6m</Button>
@@ -709,15 +791,8 @@ export default function Planner(){
                 )}
               </div>
             </div>
-          </div>
-
         </div>
-      </header>
-
-      {banner && (
-        <div className={`text-sm px-3 py-2 rounded-md ${banner.kind==='risk' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</div>
-      )}
-      
+      </section>
       {/* Chart + Balances (responsive with tabs on mobile) */}
       {historyNotice && (
         <div role="status" className="text-sm px-3 py-2 rounded-md bg-amber-50 text-amber-900">{historyNotice}</div>
@@ -861,12 +936,14 @@ export default function Planner(){
           </CardContent>
         </Card>}
 
+        {!isInitialLoad && <Accuracy plan={plan} today={day} history={uiPrefs.forecastWeeks} disabled={planBlocked}
+          onSave={async forecastWeeks=>{await getDataSync().commit({ui_preferences:{...uiPrefs,forecastWeeks}})}}/>}
   {/* Editor Section */}
         {/* Tabs below the chart */}
         <Card>
           <CardContent className="p-4 space-y-3">
             {/* Main tabs */}
-            <div className="flex flex-wrap items-center gap-2 pb-1" role="group" aria-label="Planner views">
+            <div className="flex flex-wrap items-center gap-2 pb-1" role="group" tabIndex={-1} id="planner-views" aria-label="Planner views">
         {(['budgets','goals','planned','chat','editor'] as const).map(t => (
                 <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} aria-pressed={mainTab===t} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
           {t==='budgets'?'Budgets':t==='goals'?'Goals':t==='planned'?'Planned':t==='chat'?'Chat':'Editor'}
@@ -946,7 +1023,7 @@ export default function Planner(){
                         <div className="sm:col-span-2 text-sm text-gray-600">Download your plan as JSON or restore from a previous backup.</div>
                         <div className="flex gap-2 sm:justify-end">
                           <Button size="sm" variant="outline" onClick={exportPlanJson}>Download JSON</Button>
-                          <Button size="sm" onClick={restorePlanFromFile}>Restore from JSON</Button>
+                          <Button size="sm" disabled={planBlocked} onClick={restorePlanFromFile}>Restore from JSON</Button>
                         </div>
                       </div>
                     </div>
@@ -980,6 +1057,7 @@ export default function Planner(){
             {/* PLANNED TAB */}
             {mainTab==='planned' && (
               <div className="flex flex-col gap-4">
+                <BulkReview plan={plan} today={day} onSave={saveReview} disabled={planBlocked} />
                 {/* Subtab switcher */}
                 <div className="flex items-center gap-2 flex-wrap">
                   {(['flow','edit'] as const).map(st => (
@@ -1051,12 +1129,17 @@ export default function Planner(){
                         onDuplicate={()=>{
                           const base = editPlanned
                           const id = `pl-${Date.now()}-${Math.random().toString(36).slice(2,7)}`
-                          const copy: Planned = { ...base, id, label: base.label + ' (copy)' }
+                          const copy: Planned = { ...base, overrides: undefined, id, label: base.label + ' (copy)' }
                           setPlanned(curr=> [...sanitizePlanned(curr), copy])
                           sendTelemetry({ event:'planned_duplicated', id: base.id })
                           setEditPlanned(null)
                         }}
                         onSave={(updated)=>{
+                          if(editPlanned.overrides?.length && (editPlanned.start!==updated.start ||
+                            !sameJSON(editPlanned.recurrence,updated.recurrence))){
+                            window.alert('This schedule has individual changes or matched entries. Keep its original dates and frequency to avoid duplicate payments.')
+                            return
+                          }
                           setPlanned(curr=> sanitizePlanned(curr).map(x=> x.id===updated.id ? sanitizePlanned([updated])[0] : x))
                           sendTelemetry({ event:'planned_edited', id: updated.id })
                           setEditPlanned(null)
@@ -1117,7 +1200,7 @@ export default function Planner(){
                     const occurrences = expandPlanned(p, new Date(rangeStart), new Date(rangeEnd), safeSettings)
                     if (!occurrences.length) continue
                     const row = categoryMap[p.budgetCategory] ??= { planned:0, items:[], actuals:[] }
-                    row.planned = euros(cents(row.planned) + cents(p.amount) * occurrences.length)
+                    row.planned = euros(cents(row.planned) + occurrences.reduce((sum,t) => sum + cents(t.amount), 0))
                     row.items.push(p.label)
                   }
                   for (const a of book.actuals){
@@ -1722,16 +1805,16 @@ const AddBudgetActualInline: React.FC<{ category:string; defaultAccount: Account
 }
 
 // --- Global status notifier (toast / modal hybrid) ---
-function StatusNotifier({ loading, syncing, pendingCount, offline, error, initial }:{ loading:boolean; syncing:boolean; pendingCount:number; offline:boolean; error?: any; initial:boolean }){
+function StatusNotifier({ loading, syncing, pendingCount, offline, error, initial, verified }:{ verified:number; loading:boolean; syncing:boolean; pendingCount:number; offline:boolean; error?: any; initial:boolean }){
   const [recentlyDone, setRecentlyDone] = useState(false)
-  // Track transitions to show a brief "Saved" state
+  const shown=React.useRef(0)
   useEffect(()=>{
-    if (!loading && !syncing){
-      setRecentlyDone(true)
-      const t = setTimeout(()=> setRecentlyDone(false), 2000)
-      return ()=> clearTimeout(t)
-    }
-  }, [loading, syncing])
+    if(verified<=shown.current || loading || syncing || error || offline) { setRecentlyDone(false); return }
+    shown.current=verified
+    setRecentlyDone(true)
+    const t=setTimeout(()=>setRecentlyDone(false),2200)
+    return ()=>clearTimeout(t)
+  }, [verified,loading,syncing,error,offline])
 
   // Full-screen modal during very first load for clearer feedback
   if (initial && loading){
@@ -1751,11 +1834,11 @@ function StatusNotifier({ loading, syncing, pendingCount, offline, error, initia
   // Decide content
   let tone: 'info'|'warn'|'error'|'ok' = 'info'
   let msg = ''
-  if (error){ tone='error'; msg='Error syncing data. Some changes may not be saved.' }
+  if (error){ tone='error'; msg='Could not verify the plan. Check your connection or reload to review changes.' }
   else if (offline){ tone='warn'; msg='Offline – working locally. Sync will resume automatically.' }
   else if (loading){ tone='info'; msg='Loading…' }
   else if (syncing){ tone='info'; msg = pendingCount>1 ? `Syncing ${pendingCount} changes…` : 'Syncing change…' }
-  else if (recentlyDone){ tone='ok'; msg='All changes saved' }
+  else if (recentlyDone){ tone='ok'; msg='Plan save verified' }
   else return null
 
   const baseCls = 'flex max-w-full items-center gap-3 rounded-full shadow-lg px-4 py-2 text-sm border'

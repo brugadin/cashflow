@@ -10,6 +10,7 @@ vi.mock('./monitoredFetch', () => ({
 
 import { DataSync } from './dataSync'
 
+const read=(data:unknown)=>new Response(JSON.stringify({data}))
 const successResponse = () => new Response(JSON.stringify({ success: true }), {
   status: 200,
   headers: { 'Content-Type': 'application/json' },
@@ -29,7 +30,7 @@ describe('DataSync', () => {
     await expect(dataSync.set('balances_start', '2026-09-14')).rejects.toThrow(error)
     expect(dataSync.getPendingSyncCount()).toBe(1)
 
-    monitoredFetchMock.mockResolvedValueOnce(successResponse())
+    monitoredFetchMock.mockResolvedValueOnce(successResponse()).mockResolvedValueOnce(read("2026-09-14"))
     await dataSync.forceSyncAll()
 
     expect(dataSync.getPendingSyncCount()).toBe(0)
@@ -44,7 +45,9 @@ describe('DataSync', () => {
     })
     monitoredFetchMock
       .mockReturnValueOnce(firstResponse)
+      .mockResolvedValueOnce(read('2026-09-14'))
       .mockResolvedValueOnce(successResponse())
+      .mockResolvedValueOnce(read('2026-09-15'))
 
     const firstWrite = dataSync.set('balances_start', '2026-09-14')
     await vi.waitFor(() => expect(monitoredFetchMock).toHaveBeenCalledTimes(1))
@@ -53,7 +56,7 @@ describe('DataSync', () => {
 
     await Promise.all([firstWrite, secondWrite])
 
-    const sentValues = monitoredFetchMock.mock.calls.map(([, options]) =>
+    const sentValues = monitoredFetchMock.mock.calls.filter(c=>c[1].method==="PUT").map(([, options]) =>
       JSON.parse(String(options?.body)).data
     )
     expect(sentValues).toEqual(['2026-09-14', '2026-09-15'])
@@ -70,6 +73,7 @@ describe('DataSync', () => {
     monitoredFetchMock
       .mockReturnValueOnce(firstResponse)
       .mockResolvedValueOnce(successResponse())
+      .mockResolvedValueOnce(read({ start: '2026-09-14', end:'2026-10-14' }))
 
     const failedWrite = dataSync.set('balances_start', '2026-09-14')
     await vi.waitFor(() => expect(monitoredFetchMock).toHaveBeenCalledTimes(1))
@@ -80,7 +84,7 @@ describe('DataSync', () => {
 
     expect(failedResult).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: 'invalid balance date' }) })
     expect(successfulResult).toEqual({ status: 'fulfilled', value: undefined })
-    expect(monitoredFetchMock).toHaveBeenCalledTimes(2)
+    expect(monitoredFetchMock).toHaveBeenCalledTimes(3)
     expect(dataSync.getPendingSyncCount()).toBe(1)
     consoleError.mockRestore()
   })
@@ -94,6 +98,7 @@ describe('DataSync', () => {
     monitoredFetchMock
       .mockReturnValueOnce(hydrationResponse)
       .mockResolvedValueOnce(successResponse())
+      .mockResolvedValueOnce(read('2026-09-15'))
 
     const hydration = dataSync.get<string>('balances_start')
     await vi.waitFor(() => expect(monitoredFetchMock).toHaveBeenCalledTimes(1))
@@ -125,4 +130,70 @@ describe('DataSync', () => {
     const reload = new DataSync({ enableAutoSync: false, retryAttempts: 1 })
     expect(await reload.get('date_range')).toEqual(final)
   })
+})
+
+describe('verified changes',()=>{
+  const ok=(data?:unknown)=>new Response(JSON.stringify({data}),{status:200})
+  beforeEach(()=>{monitoredFetchMock.mockReset()})
+  it('does not trust its optimistic cache and never replays an acknowledged PUT to retry a read',async()=>{
+    const sync=new DataSync({enableAutoSync:false,retryAttempts:1})
+    const log=vi.spyOn(console,'error').mockImplementation(()=>{})
+    monitoredFetchMock.mockResolvedValueOnce(ok({personal:10})).mockResolvedValueOnce(ok()).mockResolvedValueOnce(ok({personal:3}))
+    await sync.get('accounts')
+    await expect(sync.set('accounts',{personal:9})).rejects.toThrow(/verif/i)
+    expect(sync.getPendingSyncCount()).toBe(1)
+    monitoredFetchMock.mockResolvedValueOnce(ok({personal:9}))
+    await sync.forceSyncAll()
+    expect(monitoredFetchMock.mock.calls.map(c=>c[1].method)).toEqual(['GET','PUT','GET','GET'])
+    expect(monitoredFetchMock.mock.calls[2][1].cache).toBe('no-store')
+    expect(JSON.parse(monitoredFetchMock.mock.calls[1][1].body).before).toEqual({personal:10})
+    log.mockRestore()
+  })
+  it('hydrates a batch only after fresh reads and undoes against the verified version',async()=>{
+    const sync=new DataSync({enableAutoSync:false,retryAttempts:1})
+    let server:any={oneoffs:[],accounts:{personal:100,shared:23}}
+    const writes:any[]=[]
+    monitoredFetchMock.mockImplementation(async(url,options)=>{
+      if(options.method==='PUT'){
+        const {before,after}=JSON.parse(options.body)
+        writes.push(before)
+        if(JSON.stringify(before)!==JSON.stringify(server)) return new Response('',{status:409})
+        server=after
+        return ok()
+      }
+      return ok(server[url.split('/').pop()])
+    })
+    await sync.get('oneoffs');await sync.get('accounts')
+    const after={oneoffs:[{id:'one'}],accounts:{personal:52,shared:23}}
+    const apply=vi.fn()
+    sync.onCommit(apply)
+    const original=await sync.commit(after)
+    expect(apply).toHaveBeenCalledWith(after)
+    expect((await sync.get('accounts')).personal).toBe(52)
+    await sync.commit(original)
+    expect(server).toEqual({oneoffs:[],accounts:{personal:100,shared:23}})
+    server.accounts.personal=125
+    await expect(sync.commit(after)).rejects.toThrow(/changed/i)
+    expect(server.accounts.personal).toBe(125)
+    expect(writes.length).toBe(3)
+  })
+  it('never applies a partial verification or allows later writes over an unknown server state',async()=>{
+    const sync=new DataSync({enableAutoSync:false,retryAttempts:1})
+    const apply=vi.fn()
+    sync.onCommit(apply)
+    monitoredFetchMock.mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok()).mockResolvedValueOnce(ok([1])).mockResolvedValueOnce(ok())
+    await sync.get('planned');await sync.get('oneoffs')
+    await expect(sync.commit({planned:[1],oneoffs:[2]})).rejects.toThrow(/verif/i)
+    expect(apply).not.toHaveBeenCalled()
+    expect(await sync.get('planned')).toEqual([])
+    await expect(sync.set('oneoffs',[])).rejects.toThrow(/reload/i)
+  })
+})
+
+it('prevents a missing read from becoming an unconditional overwrite',async()=>{
+  monitoredFetchMock.mockReset().mockRejectedValueOnce(Error('Offline')).mockResolvedValueOnce(successResponse())
+  const sync=new DataSync({enableAutoSync:false,retryAttempts:1})
+  await expect(sync.get('accounts')).rejects.toThrow()
+  await expect(sync.set('accounts',{personal:10})).rejects.toThrow(/reload/i)
+  expect(monitoredFetchMock).toHaveBeenCalledTimes(1)
 })

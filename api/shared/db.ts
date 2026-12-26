@@ -1,4 +1,4 @@
-import { getCosmosAdapter, CosmosAdapter } from './cosmos'
+import { getCosmosAdapter, CosmosAdapter, type UserDataChange, type SaveResult } from './cosmos'
 
 // Local type definitions to avoid import issues
 type InvitationStatus = 'valid' | 'expired'
@@ -99,6 +99,11 @@ export class Database {
       console.error('Cosmos DB setUserData error:', error)
       throw error
     }
+  }
+
+  async compareAndSetUserData(userId: string, changes: UserDataChange[]): Promise<SaveResult> {
+    if (!this.cosmosAdapter) throw new Error('Cosmos DB adapter not available')
+    return this.cosmosAdapter.compareAndSetUserData(userId, changes)
   }
 
   async getAllUserData(userId: string): Promise<Record<string, any>> {
