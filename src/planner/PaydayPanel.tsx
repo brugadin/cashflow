@@ -45,33 +45,47 @@ export function Payday({plan:original,today,goals,onGoals,onPlanned,onAccounts,c
             <span className="text-xs">Reserve {fmtEUR(a.floor)}</span></div>
           <div className="mt-1 flex flex-wrap items-baseline gap-2"><strong className="text-3xl tracking-tight tabular-nums">{empty?'—':fmtEUR(a.available)}</strong>
             <span className="text-sm">extra spending room</span></div>
-          {a.cautiousGap>0&&<p className="font-semibold text-red-800">{fmtEUR(a.cautiousGap)} needed to protect the reserve</p>}
+          {a.gap>0&&<p className="font-semibold text-red-800">
+            {a.floor===0?'Projected shortfall':'Projected gap to reserve'} · {fmtEUR(a.gap)}
+          </p>}
           <p className="mt-3 text-sm">Lowest close <b>{fmtEUR(a.amount)}</b> on {niceDate(a.date)}</p>
-          {a.firstBelow&&<p className="text-sm">First below reserve on {niceDate(a.firstBelow)}</p>}
-          {a.firstUncovered && a.firstUncovered!==a.firstBelow&&<p className="text-sm">Without uncertain income, the reserve is at risk from {niceDate(a.firstUncovered)}.</p>}
+          {a.firstBelow&&<p className="text-sm">{a.floor===0?'First below zero':'First below reserve'} on {niceDate(a.firstBelow)} · {fmtEUR(a.firstClose!)}</p>}
+
           {a.firstNegative&&a.firstNegative!==a.firstBelow&&<p className="text-sm">First negative on {niceDate(a.firstNegative)}</p>}
           {!!a.drivers.length&&<p className="mt-2 text-xs font-semibold">{a.firstUncovered?'Payments behind the first dip':'Payments leading to the low'}</p>}
           {a.drivers.map(t=><div key={t.id} className="mt-1 flex flex-wrap justify-between gap-1 text-sm">
             <span>{niceDate(t.date)} · {t.label}</span><b>−{fmtEUR(t.amount)}</b></div>)}
           {!a.drivers.length&&<p className="text-sm">{a.gap?'Check the opening balance.':'No outgoing payments through this low.'}</p>}
-          {a.unconfirmed>0&&<p className="mt-2 text-xs">The closing forecast includes {fmtEUR(a.unconfirmed)} of uncertain income. Spending room excludes it.</p>}
+          {a.unconfirmed>0&&<div className="mt-3 space-y-1 rounded-lg bg-white/80 p-3 text-sm">
+            <p>{a.pending.length===1
+              ?<>If the {fmtEUR(a.unconfirmed)} expected on {niceDate(a.pending[0].date)} doesn’t arrive</>
+              :<>If the {fmtEUR(a.unconfirmed)} in pending income doesn’t arrive</>}, the lowest close would be <b>{fmtEUR(a.cautiousLow)}</b> on {niceDate(a.cautiousDate)}.</p>
+            {a.floor>0&&a.cautiousLow<a.floor&&<p>Gap to reserve in that case · {fmtEUR(a.floor-a.cautiousLow)}</p>}
+            {a.firstUncovered&&a.firstUncovered!==a.firstBelow&&<p>First at risk on {niceDate(a.firstUncovered)} in that case.</p>}
+            <details className="text-xs"><summary className="cursor-pointer">Income excluded from spending room</summary>
+              {a.pending.map(t=><p key={t.id} className="mt-1">{niceDate(t.date)} · {t.label} · {fmtEUR(t.amount)}</p>)}
+            </details>
+          </div>}
+          {a.openingGap&&a.cautiousOpening<a.cautiousLow&&<p className="mt-2 text-sm">Opening balance {a.unconfirmed>0?'excluding pending income ':''}· {fmtEUR(a.cautiousOpening)}. Check it before spending.</p>}
           {a.account==='personal'&&a.amount<0&&<p className="mt-1 text-xs">{a.amount<plan.settings.overdraftLimit?'Beyond the overdraft limit by ':'Remaining overdraft headroom at the low '}
             {fmtEUR(Math.abs(a.amount-plan.settings.overdraftLimit))}</p>}
           {move&&<div className="mt-3 space-y-1 rounded-lg bg-white/80 p-3 text-sm">
             <h4 className="font-semibold">What could I change?</h4>
             <p>Moving {move.tx.label} ({fmtEUR(move.tx.amount)}) to {niceDate(move.date)} would lift this low to <b>{fmtEUR(move.after.amount)}</b>. {move.tx.to?.replace(/_/g,' ')} would receive it later.</p>
-            {move.after.cautiousGap>0&&<p>Still needed before payday · {fmtEUR(move.after.cautiousGap)}</p>}
+            {move.after.cautiousGap>0&&<p>Remaining gap{move.after.unconfirmed>0?' without pending income':''} · {fmtEUR(move.after.cautiousGap)}</p>}
             {move.reduction&&<p>Or reduce this transfer by {fmtEUR(move.reduction)}. That leaves {fmtEUR(move.reduction)} less in {move.tx.to?.replace(/_/g,' ')}.</p>}
             {move.later.amount<minimum&&<p>Through {niceDate(shift(end,8))}, the revised low is {fmtEUR(move.later.amount)}.</p>}
             <button type="button" className="font-semibold text-teal-900 underline" onClick={()=>showPreview(move.key)}>Preview the move</button>
           </div>}
-          {!move&&a.cautiousGap>0&&<p className="mt-2 text-sm">To protect the reserve, cover {fmtEUR(a.cautiousGap)} {a.openingGap?'in the opening balance':'before the first dip on '+niceDate(a.firstUncovered??a.date)}. <button className="font-semibold underline" onClick={a.openingGap?onAccounts:onPlanned}>{a.openingGap?'Check balances':'Review upcoming payments'}</button></p>}
+          {!move&&a.cautiousGap>0&&<button className="mt-2 text-sm font-semibold underline" onClick={a.openingGap?onAccounts:onPlanned}>
+            {a.openingGap?'Check balances':'Review upcoming payments'}
+          </button>}
           <p className={'mt-2 text-xs '+(a.stale?'font-semibold text-amber-900':'text-slate-600')}>
             {a.stale?'Update balances before relying on this estimate. ':''}Opening date {niceDate(plan.anchor)} · {a.last?'Last posting '+niceDate(a.last):'No bank history'}</p>
-          {a.stale&&<button className="text-sm font-semibold underline" onClick={onAccounts}>Check opening balances</button>}
+          {a.stale&&!a.openingGap&&<button className="text-sm font-semibold underline" onClick={onAccounts}>Check opening balances</button>}
         </article>)})}</div>
       <GoalOutlook plan={plan} goals={goals} start={start} end={end} onGoals={onGoals}/>
-      <p className="text-xs text-slate-600">Estimate after listed payments, using the lower of opening cash and daily closes. Excludes borrowing. Check same-day clearing order. Date and reserve adjustments apply to this view only.</p>
+      <p className="text-xs text-slate-600">Spending room uses the lower of opening cash and daily closes, after listed payments and your reserve. It excludes borrowing and pending income. Check same-day clearing order. Date and reserve adjustments apply to this view only.</p>
       <details className="text-sm"><summary className="cursor-pointer font-semibold">What if I spend at my recent pace?</summary>
         {accounts.map(({account},i)=>{const p=pace[i];return <p key={account} className="mt-2"><b className="capitalize">{account}</b> · {p?<>Low {fmtEUR(p.low.amount)} on {niceDate(p.low.date)}. Estimated {fmtEUR(p.estimate)} replaces {fmtEUR(p.replaced)} in allowances, based on {p.months} full prior month(s).</>:"Need recent bank history with a full month of identifiable variable spending."}</p>})}
         <p className="mt-1 text-xs">Spreads groceries, wants and tagged retail evenly across days. One-off commitments stay in the plan. Check for gaps in imports.</p></details>

@@ -4,18 +4,28 @@ import { project, candidates, stageChanges, type Plan } from './changes'
 
 export const cashKeys = ['personal','shared'] as const
 export type CashKey = typeof cashKeys[number]
-export type Projection = ReturnType<typeof project> & {carried?:Partial<Record<CashKey,number>>}
+export type Projection = ReturnType<typeof project> & {carried?:OneOff[]}
 export const shift = (date:string,days:number) => iso(addDays(new Date(date),days))
 export const niceDate = (date:string) => new Date(date).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
-export const uncertain = (t:OneOff) => t.type==='income' && !isPosted(t) &&
-  /expected|provisional|unconfirmed|possible|potential|pending|tentative|repayment|refund|bonus|terugbetaling/i.test(t.label)
+// A recorded credit may have an unknown purpose or payroll breakdown. That
+// affects categorisation only. Never change bank coverage to classify a receipt.
+export function uncertain(t:OneOff):boolean {
+  if(t.type!=='income'||isPosted(t)) return false
+  const label=t.label.replace(
+    /\b(?:(?:breakdown|purpose|category|allocation|split)\s+(?:is\s+)?(?:unconfirmed|pending|unknown)|(?:unconfirmed|pending|unknown)\s+(?:breakdown|purpose|category|allocation|split))\b/gi,' ')
+  // Negation and explicit pending status take precedence over "received" or "paid".
+  if(/\b(not (?:yet )?(?:received|paid|credited|settled|confirmed)|unpaid|outstanding|awaiting|pending|unconfirmed|expected|provisional|possible|potential|tentative)\b/i.test(label)) return true
+  const recorded=t.source==='manual'||t.source===undefined
+  if(recorded && /\b(received|paid in full|credited|settled|actual (?:combined )?deposit)\b/i.test(label)) return false
+  // A noun describes the type of credit, not whether a manual receipt cleared.
+  return t.source!=='manual' && /\b(repayment|refund|bonus|terugbetaling)\b/i.test(label)
+}
 
 export function cashProjection(plan:Plan,start:string,end:string):Projection {
   const view=project(plan,start,end)
   if(start<=plan.anchor) return view
   const prior=project(plan,plan.anchor,shift(start,-1)).txs.filter(uncertain)
-  const held=(k:CashKey)=>prior.reduce((sum,t)=>sum+signed(t,k),0)
-  return {...view,carried:{personal:held('personal'),shared:held('shared')}}
+  return {...view,carried:prior}
 }
 
 export function localDay(){
@@ -48,21 +58,29 @@ export function position(forecast:Projection,account:CashKey,floor:number) {
   const dip=days.find(d=>cents(d[account]??0)<target)
   const negative=days.find(d=>cents(d[account]??0)<0)
   const unconfirmed=txs.filter(t=>t.account===account&&uncertain(t))
-  let withheld=forecast.carried?.[account]??0
-  const openingGap=opening-withheld<target
+  const prior=(forecast.carried??[]).filter(t=>t.account===account)
+  const pending=[...prior,...unconfirmed]
+  let withheld=prior.reduce((sum,t)=>sum+signed(t,account),0)
+  const cautiousOpening=opening-withheld
+  let cautiousLow=Infinity
+  let cautiousDate=first.date
+  const openingGap=cautiousOpening<target
   let firstUncovered=openingGap?first.date:undefined
-  let safe=opening-withheld
+  let safe=cautiousOpening
   for(const d of days){
     withheld+=unconfirmed.filter(t=>t.date===d.date).reduce((s,t)=>s+signed(t,account),0)
-    safe=Math.min(safe,cents(d[account]??0)-withheld)
+    const close=cents(d[account]??0)-withheld
+    if(close<cautiousLow){cautiousLow=close;cautiousDate=d.date}
+    safe=Math.min(safe,close)
     if(!firstUncovered && safe<target) firstUncovered=d.date
   }
-  const causeDate=firstUncovered || dip?.date || low.date
+  const causeDate=dip?.date || firstUncovered || low.date
   const debits=txs.filter(t=>t.date<=causeDate&&signed(t,account)<0)
   const drivers=debits.filter(t=>t.date===causeDate).sort((a,b)=>signed(a,account)-signed(b,account))
   const risk=drivers.length?drivers:debits.sort((a,b)=>signed(a,account)-signed(b,account))
   return { account,openingGap,firstUncovered,opening:euros(opening),amount:euros(amount),date:low.date,floor:euros(target),
-    firstBelow:dip?.date,firstNegative:negative?.date, gap:euros(Math.max(0,target-amount)),
+    pending,cautiousLow:euros(cautiousLow),cautiousDate,cautiousOpening:euros(cautiousOpening),
+    firstBelow:dip?.date,firstClose:dip?euros(cents(dip[account]??0)):undefined,firstNegative:negative?.date, gap:euros(Math.max(0,target-amount)),
     available:euros(Math.max(0,safe-target)),cautiousGap:euros(Math.max(0,target-safe)),
     unconfirmed:euros(withheld),drivers:risk.slice(0,3) }
 }
