@@ -66,6 +66,8 @@ export function ConsciousSpending({entries,start,end,goalAccounts,overrides,disa
   const report=useMemo(()=>spendingReport(entries,start,end,goalAccounts,overrides),[entries,start,end,goalAccounts,overrides])
   const {total,recorded,planned,groups,classes,separate}=report
   const rows=byPurpose ? groups : classes
+  const funded=new Set(groups.flatMap(g=>g.items.flatMap(({tx})=>tx.type==='transfer'&&tx.to?[tx.to]:[])))
+  const drawsOnFund=groups.some(g=>g.items.some(({tx})=>tx.type==='expense'&&tx.account&&funded.has(tx.account)))
   const extra=separate.reduce((sum,r)=>sum+r.amount,0)
   function clear(){setError('');setNotice('')}
   async function save(key:string,choice:string){
@@ -136,6 +138,7 @@ export function ConsciousSpending({entries,start,end,goalAccounts,overrides,disa
         <span>Recorded {money(recorded)}</span><span>Planned {money(planned)}</span>
       </div>
       <div>{rows.map((r,i)=>rowView(r,i))}</div>
+      {drawsOnFund&&<p className="text-xs text-slate-600">Gross activity includes both transfers into a fund and purchases from that fund. See Flow for the net cash change.</p>}
     </> : <p className="text-slate-600">No spending or allocations in this range.</p>}
     {error&&<p role="alert" className="text-red-800">{error}</p>}
     {notice&&<p role="status" className="text-teal-800">{notice}</p>}

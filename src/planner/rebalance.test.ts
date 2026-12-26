@@ -108,3 +108,15 @@ describe('three-month spending plan', () => {
     for (const change of invalid) expect(() => run(change)).toThrow()
   })
 })
+
+it('does not fund transfers from a salary that could clear later the same day',()=>{
+  const p:Plan={...plan,planned:[],accounts:{...plan.accounts,personal:115},oneOffs:[
+    {id:'pay',date:'2032-02-29',account:'personal',type:'income',amount:400,label:'Salary'},
+    {id:'bill',date:'2032-02-29',account:'personal',type:'expense',amount:12,label:'Bill'}
+  ]}
+  const preview=run({savings:35,invest:15,reserve:5},p)
+  expect(preview.guard.cautiousGap).toBe(0)
+  expect(preview.blocked).toBe(true)
+  expect(preview.clearingRisk).toEqual({date:'2032-02-29',gap:2})
+  expect(run({savings:34,invest:15,reserve:5},p).blocked).toBe(false)
+})

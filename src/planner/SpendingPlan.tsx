@@ -148,7 +148,10 @@ export function SpendingPlan({plan,today,disabled,onSave,onAccounts}:Props) {
               {after.cautiousLow<0&&<p className="text-xs font-medium text-red-800">Projected overdraft</p>}
             </div>)}
           </div>
-          {data.blocked&&<p role="alert" className="font-medium text-red-800">With these transfers, {account} falls {money(data.guard.cautiousGap)} below your {money(data.guard.floor)} minimum between {niceDate(start)} and {niceDate(data.until)}. Try a later start or set both extras to zero to preview the cuts alone.</p>}
+          {data.clearingRisk&&<p role="alert" className="font-medium text-red-800">
+            On {niceDate(data.clearingRisk.date)}, {account} could fall {money(data.clearingRisk.gap)} below your minimum if payments go out before income arrives. Choose a later start or reduce the transfers.
+          </p>}
+          {data.blocked&&!data.clearingRisk&&<p role="alert" className="font-medium text-red-800">With these transfers, {account} falls {money(data.guard.cautiousGap)} below your {money(data.guard.floor)} minimum between {niceDate(start)} and {niceDate(data.until)}. Try a later start or set both extras to zero to preview the cuts alone.</p>}
           <p className="text-xs text-slate-600">Saving changes only your forecast. You control any actual transfers, investments or cancellations.</p>
           <Button disabled={locked||data.blocked} onClick={()=>save()}>Save to forecast</Button>
         </section>}

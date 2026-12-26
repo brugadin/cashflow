@@ -1,7 +1,7 @@
 import type { Plan } from './changes'
-import { cents, coverageOf, covered, euros } from './ledger'
+import { cents, coverageOf, covered, euros, signed } from './ledger'
 import { addMonths, isCoreRequiredAccount, isIsoDate, iso, type Planned } from './model'
-import { cashKeys, cashProjection, position, shift, type CashKey, type Projection } from './payday'
+import { cashKeys, cashProjection, position, shift, uncertain, type CashKey, type Projection } from './payday'
 import { expandPlanned } from './sim'
 
 export type Proposal = {
@@ -108,7 +108,25 @@ export function rebalance(plan: Plan, today: string, proposal: Proposal, optiona
   const accounts = cashKeys.map(key => ({
     account: key, before: position(before, key, reserve), after: position(after, key, reserve)
   }))
-  const guard = position(cashProjection(next, start, until), account, reserve)
-  const blocked = additions.length > 0 && guard.cautiousGap > 0
-  return { next, end, until, dates, freed, accounts, guard, blocked }
+  const view = cashProjection(next, start, until)
+  const guard = position(view, account, reserve)
+  // Day-end balances can hide an overdraft if a transfer clears before
+  // payroll. On transfer days, test every debit before crediting inflows.
+  let clearingRisk: { date: string; gap: number } | undefined
+  if (additions.length && !guard.cautiousGap) {
+    for (const date of dates) {
+      let available = cents(guard.cautiousOpening)
+      for (const t of view.txs) {
+        if (t.date > date || uncertain(t)) continue
+        const delta = signed(t, account)
+        if (t.date < date || delta < 0) available += delta
+      }
+      if (available < cents(reserve)) {
+        clearingRisk = { date, gap: euros(cents(reserve) - available) }
+        break
+      }
+    }
+  }
+  const blocked = additions.length > 0 && (guard.cautiousGap > 0 || !!clearingRisk)
+  return { next, end, until, dates, freed, accounts, guard, clearingRisk, blocked }
 }
