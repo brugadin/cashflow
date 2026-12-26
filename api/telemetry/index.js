@@ -5,7 +5,9 @@ require('../shared/appInsights');
 const { getDatabase } = require("../shared/db");
 // Historic payloads may contain financial data. Only expose known action names
 // and fixed navigation choices in the history view. Never return free text.
+const nameOnlyEvents = new Set(['balance_day_checked', 'insights_opened'])
 const actionNames = new Set([
+  ...nameOnlyEvents,
   'planner_loaded', 'plan_verified', 'scenario_compared', 'settings_changed', 'planned_changed', 'date_range_changed', 'ui_toggle', 'risk_status',
   'oneoff_added', 'planned_added', 'preset_applied', 'main_tab_changed', 'editor_panel_changed',
   'planned_duplicated', 'planned_edited', 'safety_fix_applied', 'recurring_llm_proposed',
@@ -47,7 +49,7 @@ exports.default = async function (context, req) {
                 };
                 return;
             }
-            const record = await db.insertTelemetry(event, payload);
+            const record = await db.insertTelemetry(event, nameOnlyEvents.has(event) ? {} : payload);
             context.res = {
                 status: 200,
                 headers: {

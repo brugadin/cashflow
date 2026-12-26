@@ -143,6 +143,28 @@ test('telemetry history pages are bounded, stable on insert and exclude private 
     assert.equal(empty.nextBefore,null)
   } finally { db.listTelemetry = saved }
 })
+test('balance and insight activity stores and displays only event names and system metadata', async () => {
+  const { insertTelemetry, listTelemetry } = db
+  const rows = []
+  const events = ['balance_day_checked', 'insights_opened']
+  const extra = { date: '2099-12-31', amount: 9876, label: 'private detail', tab: 'goals' }
+  try {
+    db.insertTelemetry = async (event, payload) => {
+      const row = { id: rows.length + 1, ts: '2027-01-01T12:00:00Z', event, payload: JSON.stringify(payload) }
+      rows.push(row)
+      return row
+    }
+    for (const event of events) {
+      assert.equal((await invoke('telemetry', 'POST', header(subject), {event})).status, 403)
+      assert.equal((await invoke('telemetry', 'POST', header(admin), {event, ...extra})).status, 200)
+    }
+    assert.deepEqual(rows.map(row => JSON.parse(row.payload)), [{}, {}])
+    // Even an old record with a payload must never surface its contents as a navigation choice.
+    db.listTelemetry = async () => rows.map(row => ({ ...row, payload: JSON.stringify(extra) }))
+    const page = await invoke('telemetry', 'GET', header(admin), {}, undefined, undefined, {view:'history'})
+    assert.deepEqual(JSON.parse(JSON.stringify(page.body.items)), rows.map(({id, ts, event}) => ({id, ts, event})))
+  } finally { db.insertTelemetry = insertTelemetry; db.listTelemetry = listTelemetry }
+})
 test('plans require an authenticated user and remain personal', async () => {
   assert.equal((await invoke('userdata', 'GET', undefined)).status, 403)
   const res = await invoke('userdata', 'GET', header(subject))

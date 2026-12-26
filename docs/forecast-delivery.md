@@ -44,3 +44,9 @@ The Functions suite also passed 13 access and privacy checks and six transaction
 Set a payday if the salary label is unrecognised. The fallback covers 30 days. The two cash cards share a nonnegative reserve and exclude borrowing and identifiable uncertain income from extra spending room. Posting dates and income labels alone cannot establish completeness. Check the last posting before using a projection. The chart range is independent of previews.
 
 In Forecast accuracy, save the next seven days before they begin. Once the week ends, enter or check seven bank closing balances for each account and indicate any change in the plan. Comparisons are private, prospective and voluntary. No past accuracy is inferred from a current plan. Sign-off requires real observations before drawing conclusions about improved finances.
+
+## Chart and Insights follow-up
+
+The default screen opens on the projection. Tap a point or use the day picker and arrows to check the selected closing balances without writing a date range. Insights contains payday guidance, the separately labelled scenario without pending income, goal progress, comparison tools, the annual outlook and forecast accuracy. Planned retains multi-entry review.
+
+Administrator activity history records `balance_day_checked` for a selection or a pause of at least 650 ms on a day. Rapid checks count together until ten seconds of inactivity. `insights_opened` records opening the tab. Neither event carries the day, balances or transaction details. Previous activity logs cannot establish how often someone checked a day on the chart.
