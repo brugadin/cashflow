@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectItem } from '@/components/ui/select'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell, BarChart, Bar, Legend } from 'recharts'
+import { BalanceChart } from './BalanceChart'
+import { Line, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell, BarChart, Bar, Legend } from 'recharts'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 import { usePersistedState, useSyncStatus } from '@/hooks/usePersistedState'
@@ -370,7 +371,7 @@ export default function Planner(){
   const [plannedQuery, setPlannedQuery] = useState<string>('')
   const [plannedActiveOnly, setPlannedActiveOnly] = useState<boolean>(false)
   // Reordered main tabs: Budgets → Goals → Planned → Chat → Editor (per request)
-  const [mainTab, setMainTab] = useState<'planned'|'budgets'|'goals'|'chat'|'editor'>(()=>{
+  const [mainTab, setMainTab] = useState<'planned'|'budgets'|'goals'|'chat'|'editor'|'insights'>(()=>{
     const t = sessionStorage.getItem('planner.initialTab') as any
     // Default now Budgets if no stored preference
     return t==='editor' ? 'editor' : t==='planned' ? 'planned' : t==='goals' ? 'goals' : t==='chat' ? 'chat' : 'budgets'
@@ -726,23 +727,10 @@ export default function Planner(){
           </div>
         </div>
       </header>
-      {!isInitialLoad && (loadFailure||reload
-        ? <p role="alert" className="rounded border bg-amber-50 p-4">The plan is incomplete or unverified. <button className="underline" onClick={()=>window.location.reload()}>Reload your plan</button></p>
-        : <Payday plan={plan} today={day} goals={goals} custom={cutoff} onDate={setCutoff}
-            onGoals={()=>openView('goals')} onPlanned={()=>openView('planned')} onAccounts={()=>openView('editor')}/>)}
+      {!isInitialLoad && (loadFailure||reload) &&
+        <p role="alert" className="rounded border bg-amber-50 p-4">The plan is incomplete or unverified. <button className="underline" onClick={()=>window.location.reload()}>Reload your plan</button></p>}
       <section aria-label="Projection controls" className="min-w-0 space-y-3">
-        <details className="rounded-lg border p-3 text-sm">
-          <summary className="cursor-pointer font-semibold">12-month outlook · {warnings.length?'Review upcoming risks':'Annual balances'}</summary>
-              {/* KPI chips - responsive layout */}
-              <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
-                <span className="text-xs text-gray-600">Personal · 12 months from {balancesStart}</span>
-                <Chip label={`Guardrail breach: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
-                <Chip label={`Min: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < Math.max(0, settings.guardrailFloor) ? 'warn' : 'ok'} />
-              </div>
-          {banner && <p className={banner.kind==='risk'?'mt-2 text-red-800':'mt-2 text-teal-900'}>{banner.text}</p>}
-        </details>
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <h2 className="text-lg font-semibold">Explore the forecast</h2>
             {/* Right cluster: date range, quick buttons, preset, export */}
             <div className="flex min-w-0 flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2 sm:gap-3 text-xs sm:text-sm">
               <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
@@ -756,8 +744,8 @@ export default function Planner(){
                     <input id="planner-end" type="date" value={end} onChange={e=> setEnd(e.target.value)} className="border rounded px-2 py-1 text-sm min-w-0 w-full sm:w-auto" />
                   </div>
                 </div>
-                <div className="grid grid-cols-4 gap-1 sm:flex sm:gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
-                  <Button size="sm" variant="outline" className="col-span-4 text-xs" disabled={planBlocked}
+                <div className="grid grid-cols-[auto_repeat(4,minmax(0,1fr))] gap-1 sm:flex sm:gap-1 mt-1 sm:mt-0 sm:mb-[-2px] sm:ml-1">
+                  <Button size="sm" variant="outline" className="text-xs" disabled={planBlocked}
                     onClick={()=>{setDateRange({start:pay.start,end:pay.end});setChartTab('projection')}}>{pay.payday?'Until payday':'Next 30 days'}</Button>
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,1))) }} className="text-xs">1m</Button>
                   <Button size="sm" variant="outline" onClick={()=>{ const s=new Date(start); setEnd(iso(addMonths(s,3))) }} className="text-xs">3m</Button>
@@ -808,16 +796,7 @@ export default function Planner(){
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
               {/* Projection (left) */}
               <div className={`${chartTab==='projection' ? 'block' : 'hidden'} min-w-0 md:block`}>
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-xl font-semibold">Projection</h2>
-                  <div className="flex items-center gap-3 flex-wrap" />
-                </div>
-                <div className="h-56 md:h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ left: 12, right: 12, top: 10, bottom: 10 }}>
-                      <XAxis dataKey="date" hide/>
-                      <YAxis />
-                      <Tooltip content={<CompactTooltip />} />
+                <BalanceChart days={chartData} today={day}>
                       <ReferenceLine y={settings.overdraftLimit} strokeDasharray="3 3" label="Overdraft" />
                       <ReferenceLine y={settings.guardrailFloor} strokeDasharray="3 3" label="Guardrail" />
                       <Line type="monotone" dataKey="personal" name="Personal" stroke="#1d4ed8" dot={false} strokeWidth={2} />
@@ -850,10 +829,7 @@ export default function Planner(){
                       {showCats.global && showScens.bear && (
                         <Line type="monotone" dataKey="global_bear_profit" name="Global bear profit" dot={false} stroke={COLORS.global.bear} strokeDasharray="6 3" />
                       )}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-                {/* Removed footer labels under the chart per feedback */}
+                </BalanceChart>
               </div>
 
               {/* Conscious Spending (right, replaces previous allocation pie chart) */}
@@ -936,20 +912,42 @@ export default function Planner(){
           </CardContent>
         </Card>}
 
-        {!isInitialLoad && <Accuracy plan={plan} today={day} history={uiPrefs.forecastWeeks} disabled={planBlocked}
-          onSave={async forecastWeeks=>{await getDataSync().commit({ui_preferences:{...uiPrefs,forecastWeeks}})}}/>}
   {/* Editor Section */}
         {/* Tabs below the chart */}
         <Card>
           <CardContent className="p-4 space-y-3">
             {/* Main tabs */}
-            <div className="flex flex-wrap items-center gap-2 pb-1" role="group" tabIndex={-1} id="planner-views" aria-label="Planner views">
-        {(['budgets','goals','planned','chat','editor'] as const).map(t => (
-                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} aria-pressed={mainTab===t} onClick={()=>{ setMainTab(t); sendTelemetry({ event:'main_tab_changed', tab:t }) }} className="flex-shrink-0">
-          {t==='budgets'?'Budgets':t==='goals'?'Goals':t==='planned'?'Planned':t==='chat'?'Chat':'Editor'}
+            <div className="flex flex-wrap items-center gap-2 pb-1" role="group" tabIndex={-1} id="planner-views" style={{scrollMarginTop:72}} aria-label="Planner views">
+              {(['budgets','insights','goals','planned','chat','editor'] as const).map(t => (
+                <Button key={t} size="sm" variant={mainTab===t?'secondary':'outline'} aria-pressed={mainTab===t} onClick={()=>{
+                  if(mainTab===t)return
+                  setMainTab(t)
+                  void sendTelemetry(t==='insights'?{event:'insights_opened'}:{event:'main_tab_changed',tab:t})
+                }} className="flex-shrink-0">
+                  {t==='budgets'?'Budgets':t==='insights'?'Insights':t==='goals'?'Goals':t==='planned'?'Planned':t==='chat'?'Chat':'Editor'}
                 </Button>
               ))}
             </div>
+
+            {mainTab==='insights' && !isInitialLoad && (
+              loadFailure||reload ? <p>Reload the plan to see your insights.</p> :
+              <section className="min-w-0 space-y-3" aria-label="Insights">
+                <Payday plan={plan} today={day} goals={goals} custom={cutoff} onDate={setCutoff}
+                  onGoals={()=>openView('goals')} onPlanned={()=>openView('planned')} onAccounts={()=>openView('editor')}/>
+                <details className="rounded-lg border p-3 text-sm">
+                  <summary className="cursor-pointer font-semibold">12-month outlook · {warnings.length?'Review upcoming risks':'Annual balances'}</summary>
+                      {/* KPI chips - responsive layout */}
+                      <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
+                        <span className="text-xs text-gray-600">Personal · 12 months from {balancesStart}</span>
+                        <Chip label={`Guardrail breach: ${nextDip || '—'}`} tone={nextDip ? 'warn' : 'ok'} />
+                        <Chip label={`Min: ${fmtEUR(minPersonal)}`} tone={minPersonal < settings.overdraftLimit ? 'risk' : minPersonal < Math.max(0, settings.guardrailFloor) ? 'warn' : 'ok'} />
+                      </div>
+                  {banner && <p className={banner.kind==='risk'?'mt-2 text-red-800':'mt-2 text-teal-900'}>{banner.text}</p>}
+                </details>
+                <Accuracy plan={plan} today={day} history={uiPrefs.forecastWeeks} disabled={planBlocked}
+                  onSave={async forecastWeeks=>{await getDataSync().commit({ui_preferences:{...uiPrefs,forecastWeeks}})}}/>
+              </section>
+            )}
 
             {/* EDITOR TAB */}
             {mainTab==='editor' && (
@@ -1370,30 +1368,6 @@ export default function Planner(){
           </CardContent>
         </Card>
       </div>
-    </div>
-  )
-}
-
-function CompactTooltip({ active, payload, label }: any){
-  if (!active || !payload || payload.length===0) return null
-  const rows = payload
-    .filter((p:any)=> p && p.value != null && isFinite(p.value))
-    .filter((p:any)=> !(String(p.name).toLowerCase().includes('profit')))
-    .map((p:any)=> ({ name: String(p.name), value: Number(p.value), color: p.stroke || '#000' }))
-  const seen = new Set<string>()
-  const uniq = rows.filter(r=>{ if (seen.has(r.name)) return false; seen.add(r.name); return true })
-  uniq.sort((a,b)=> b.value - a.value)
-  return (
-    <div className="bg-white/95 backdrop-blur rounded-md shadow p-2 text-xs">
-      <div className="font-medium mb-1">{label}</div>
-      {uniq.slice(0,6).map(r=> (
-        <div key={r.name} className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded" style={{ background: r.color }}/>
-          <span className="opacity-80">{r.name}</span>
-          <span className="ml-auto font-medium">{fmtEUR(r.value)}</span>
-        </div>
-      ))}
-      {uniq.length>6 && <div className="mt-1 text-[10px] text-muted-foreground">(+{uniq.length-6} more…)</div>}
     </div>
   )
 }

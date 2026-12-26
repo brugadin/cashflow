@@ -47,7 +47,7 @@ function click(scope: Element, text: string) {
 }
 
 // Both viewport settings exercise the same live component tree. jsdom does not measure CSS layout.
-it.each([360, 1280])('opens cash guidance and previews a transfer without writing at %ipx', async width => {
+it.each([360, 1280])('opens on the chart and offers guidance through Insights without writing at %ipx', async width => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('innerWidth', width)
   // Give Recharts a measurable container even in jsdom.
@@ -70,6 +70,24 @@ it.each([360, 1280])('opens cash guidance and previews a transfer without writin
   const nav = host.querySelector('[aria-label="Planner views"]')!
   const selected = () => nav.querySelector('[aria-pressed=true]')?.textContent
   expect(selected()).toBe('Budgets')
+  const chart=host.querySelector('[aria-label="Daily balance projection"]')!
+  expect(chart).toBeTruthy()
+  expect(chart.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(host.querySelector('[aria-label="Cash until payday"]')).toBeNull()
+  expect(host.textContent).not.toContain('Forecast accuracy')
+  expect(host.textContent).not.toContain('12-month outlook')
+  const day=chart.querySelector<HTMLInputElement>('input[type=date]')!
+  expect(day.value).toBe('2027-01-18')
+  act(()=>{chart.querySelector<HTMLButtonElement>('[aria-label="Next day"]')!.click()})
+  expect(day.value).toBe('2027-01-19')
+  act(()=>{chart.querySelector<HTMLButtonElement>('[aria-label="Next day"]')!.click()})
+  expect(day.value).toBe('2027-01-20')
+  expect(chart.textContent).toContain(fmtEUR(420))
+  expect(chart.textContent).toContain(fmtEUR(310))
+  click(nav,'Insights')
+  expect(selected()).toBe('Insights')
+  expect(host.textContent).toContain('Forecast accuracy')
+  expect(host.textContent).toContain('12-month outlook')
   const home = host.querySelector('[aria-label="Cash until payday"]')
   expect(home).toBeTruthy()
   expect(home!.closest('details:not([open]),[hidden]')).toBeNull()
@@ -97,12 +115,16 @@ it.each([360, 1280])('opens cash guidance and previews a transfer without writin
 
   for (const tab of ['Planned', 'Goals', 'Editor', 'Budgets']) {
     if (tab === 'Planned') click(home!, 'Review and reconcile planned payments')
-    else if (tab === 'Goals') click(savings, 'Review goals')
+    else if (tab === 'Goals') {
+      click(nav,'Insights')
+      click(host.querySelector('[aria-label="Savings goal outlook"]')!,'Review goals')
+    }
     else click(nav, tab)
     await act(async () => { await vi.advanceTimersByTimeAsync(20) })
     expect(selected()).toBe(tab)
     if (tab === 'Planned' || tab === 'Goals') expect(document.activeElement).toBe(nav)
-    expect(host.querySelectorAll('[aria-label="Cash until payday"]')).toHaveLength(1)
+    expect(host.querySelector('[aria-label="Cash until payday"]')).toBeNull()
+    expect(day.value).toBe('2027-01-20')
     if (tab === 'Planned') expect(host.textContent).toContain('Review multiple entries')
     if (tab === 'Goals') expect(host.textContent).toContain('Goals Overview')
     if (tab === 'Budgets') expect(host.querySelector('#planner-budget-month')).toBeTruthy()
@@ -126,9 +148,13 @@ it('records just one administrator load and only anonymous event names on intent
   await act(async()=>root.render(<React.StrictMode><Planner/></React.StrictMode>))
   await act(async()=>{await vi.advanceTimersByTimeAsync(600)})
   expect(activity).toEqual([{event:'planner_loaded'}])
+  const next=host.querySelector<HTMLButtonElement>('[aria-label="Next day"]')!
+  act(()=>{next.click();next.click()})
+  click(host,'Insights')
+  click(host,'Insights')
   click(host,'Preview the move')
   await act(async()=>{await vi.advanceTimersByTimeAsync(40)})
-  expect(activity).toEqual([{event:'planner_loaded'},{event:'scenario_compared'}])
+  expect(activity).toEqual([{event:'planner_loaded'},{event:'balance_day_checked'},{event:'insights_opened'},{event:'scenario_compared'}])
   vi.setSystemTime(new Date(2027,0,19,12))
   act(()=>{window.dispatchEvent(new Event('focus'))})
   expect(host.querySelector('[aria-label="Cash until payday"]')?.textContent).toContain('19 Jan 2027')

@@ -4,6 +4,7 @@ import { trackEvent } from '../lib/appInsights'
 import { monitoredFetch } from '../lib/monitoredFetch'
 
 export type TelemetryEvent =
+  | { event:'balance_day_checked'|'insights_opened' }
   | { event:'planner_loaded'|'plan_verified'|'scenario_compared' }
   | { event: 'settings_changed'; settings: any }
   | { event: 'planned_changed'; plannedCount: number }
