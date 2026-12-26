@@ -84,7 +84,12 @@ it.each([360, 1280])('opens on the chart and offers guidance through Insights wi
   expect(day.value).toBe('2027-01-20')
   expect(chart.textContent).toContain(fmtEUR(420))
   expect(chart.textContent).toContain(fmtEUR(310))
-  click(nav,'Insights')
+  const spending=host.querySelector('[aria-label="Conscious Spending"]')!
+  click(host.querySelector('[aria-label="Chart view"]')!,'Spending')
+  expect(spending.textContent).toContain('Living costs')
+  click(spending,'Adjust wants, savings & investments')
+  await act(async()=>{ await vi.advanceTimersByTimeAsync(30) })
+  expect(host.querySelector<HTMLDetailsElement>('#spending-plan')?.open).toBe(true)
   expect(selected()).toBe('Insights')
   expect(host.textContent).toContain('Forecast accuracy')
   expect(host.textContent).toContain('12-month outlook')

@@ -5,7 +5,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectItem } from '@/components/ui/select'
 import { BalanceChart } from './BalanceChart'
-import { Line, Tooltip, ResponsiveContainer, ReferenceLine, PieChart, Pie, Cell, BarChart, Bar, Legend } from 'recharts'
+import { Line, ReferenceLine } from 'recharts'
+import { SpendingPlan } from './SpendingPlan'
+import { ConsciousSpending } from './ConsciousSpending'
 import { syncGoalsIntoPlanned, isOnTrack as goalIsOnTrack } from '@/lib/goals'
 import type { Planned as GoalPlanned, Goal as GoalModel } from '@/lib/goals'
 import { usePersistedState, useSyncStatus } from '@/hooks/usePersistedState'
@@ -68,17 +70,6 @@ const COLORS = {
   tech: { base: '#2563eb', bull: '#60a5fa', bear: '#1e3a8a' },
   global: { base: '#16a34a', bull: '#86efac', bear: '#14532d' },
 } as const
-
-const PIE_COLORS: Record<string, string> = {
-  personal: '#0ea5e9', // sky-500
-  shared: '#f59e0b',   // amber-500
-  invest: '#16a34a',   // green-600
-  dr_flights: '#ef4444', // red-500
-  dr_resort: '#8b5cf6',  // violet-500
-  dr_car: '#f97316',     // orange-500
-  dr_excursions: '#22c55e', // green-500
-  ski_fund: '#06b6d4',   // cyan-500
-}
 
 // simulate and computeProfitSeries now imported from '@/planner/sim'
 
@@ -226,6 +217,7 @@ export default function Planner(){
   const { data: uiPrefs, setData: setUiPrefs, isLoading: uiPrefsLoading, error: uiPrefsError, isOffline: uiPrefsOffline } = usePersistedState<{
     showCats: { ai: boolean; tech: boolean; global: boolean }
     forecastWeeks?:Week[]
+    spendingCategories?:Record<string,string>
     showScens: { bear: boolean; base: boolean; bull: boolean }
   }>('ui_preferences', defaultUiPrefs)
 
@@ -520,65 +512,7 @@ export default function Planner(){
     })
   }, [projection.days, projection.etfInflowsByDate, settings, viewDays])
 
-  // Removed weekly snapshot logic (weekly sub-tab deprecated in v0.28)
-
-  // Balances at the end date for the pie chart
-  const endBalancesData = useMemo(()=>{
-    const last = viewDays[viewDays.length - 1] as any
-    if (!last) return [] as { key:string; name:string; value:number; color:string }[]
-    const keys = dynamicAccounts
-    const rows = keys.map((k)=> ({ key: k, name: k.replace(/_/g,' '), value: Math.max(0, Number(last[k]||0)), color: PIE_COLORS[k] || '#94a3b8' }))
-    // Hide tiny/zero segments
-    return rows.filter(r=> r.value > 0.01)
-  }, [viewDays, dynamicAccounts])
-  const endTotal = useMemo(()=> endBalancesData.reduce((a,b)=> a + b.value, 0), [endBalancesData])
-
-  // Conscious spending aggregation (Fixed / Investments / Savings / Wants) over current filtered range (pie segments)
-  const consciousSpending = useMemo(()=>{
-    const sums: Record<string, number> = { unclassified:0, fixed:0, investments:0, savings:0, wants:0 }
-    
-    // Process all transactions from the simulation (which already includes budget logic)
-    for (const t of projection.txs){
-      if (t.date < start || t.date > end) continue
-      if (t.type !== 'expense' && t.type !== 'transfer') continue // Only count outflows
-      
-      const absAmount = Math.abs(t.amount)
-      if (absAmount < 0.01 || t.treatment) continue
-      
-      const cls = (t as any).spendClass as keyof typeof sums | undefined
-      
-      // Handle expenses by spendClass
-      if (t.type === 'expense') {
-        const key = cls && Object.prototype.hasOwnProperty.call(sums, cls) ? cls : 'unclassified'
-        sums[key] += cents(absAmount)
-      }
-      // Handle transfers by spendClass or destination inference
-      else if (t.type === 'transfer') {
-        if (cls && sums[cls] != null) {
-          // Use explicit spendClass if available
-          sums[cls] += cents(absAmount)
-        } else {
-          // Infer category from destination account
-          if (t.to === 'invest') {
-            sums.investments += cents(absAmount)
-          } else if (['dr_flights','dr_resort','dr_car','dr_excursions','ski_fund'].includes(String(t.to))) {
-            sums.savings += cents(absAmount)
-          }
-          // Note: transfers without explicit classification don't count in conscious spending
-        }
-      }
-    }
-    
-    const segments = [
-      { key:'unclassified', label:'Unclassified', value:sums.unclassified, color:'#94a3b8' },
-      { key:'fixed', label:'Fixed', value: sums.fixed, color:'#64748b' },
-      { key:'investments', label:'Investments', value: sums.investments, color:'#2563eb' },
-      { key:'savings', label:'Savings', value: sums.savings, color:'#16a34a' },
-      { key:'wants', label:'Wants', value: sums.wants, color:'#d97706' }
-    ]
-    return segments.filter(s=> s.value > 0).map(s => ({ ...s, value: euros(s.value) }))
-  }, [projection.txs, start, end])
-  const consciousTotal = useMemo(()=> consciousSpending.reduce((a,b)=> a + b.value, 0), [consciousSpending])
+  const goalAccounts = useMemo(() => goals.map(g=>g.accountId).filter(Boolean), [goals])
 
   // send lightweight telemetry on settings change and one-off additions
   // Use JSON.stringify to compare settings deeply and avoid infinite loops
@@ -832,79 +766,18 @@ export default function Planner(){
                 </BalanceChart>
               </div>
 
-              {/* Conscious Spending (right, replaces previous allocation pie chart) */}
               <div className={`${chartTab==='balances' ? 'block' : 'hidden'} min-w-0 md:block`}>
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-xl font-semibold">Conscious Spending</h2>
-                </div>
-        <div className="h-56 md:h-80 flex flex-col">
-                  {consciousTotal > 0 ? (
-          <div className="flex-1 relative">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={consciousSpending}
-                            dataKey="value"
-                            nameKey="label"
-                            innerRadius={60}
-                            outerRadius={"80%"}
-                            paddingAngle={2}
-                            stroke="#fff"
-                            strokeWidth={2}
-                            isAnimationActive={true}
-                            labelLine={false}
-                            label={(p:any)=>{
-                              const pct = (p.value / consciousTotal) * 100
-                              if (pct < 6) return null
-                              return `${p.name} ${pct.toFixed(pct<10?1:0)}%`
-                            }}
-                          >
-                            {consciousSpending.map(s=> (
-                              <Cell key={s.key} fill={s.color} />
-                            ))}
-                          </Pie>
-                          <Tooltip formatter={(v:any,n:any)=> [fmtEUR(Number(v)), n as string]} />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      {/* Center label overlay */}
-                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-xs sm:text-sm select-none">
-                        <div className="font-semibold tracking-wide">Total</div>
-                        <div className="font-medium tabular-nums">{fmtEUR(consciousTotal)}</div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex-1 flex items-center justify-center text-xs text-gray-500">No classified spending in range</div>
-                  )}
-                  {/* Legend (desktop) */}
-                  <div className="hidden md:flex flex-wrap justify-center gap-x-6 gap-y-2 mt-4 text-xs">
-                    {consciousSpending.map(s=>{
-                      const pct = consciousTotal ? (s.value / consciousTotal) * 100 : 0
-                      return (
-                        <div key={s.key} className="flex items-center gap-2" title={`${s.label} ${fmtEUR(s.value)} (${pct.toFixed(1)}%)`}>
-                          <span className="w-3 h-3 rounded-sm" style={{ background:s.color }} />
-                          <span className="font-medium">{s.label}</span>
-                          <span className="tabular-nums text-gray-600">{pct.toFixed(1)}%</span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  {/* Legend (mobile) */}
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-2 text-[11px] sm:text-xs md:hidden">
-                    {consciousSpending.map(s=>{
-                      const pct = consciousTotal ? (s.value / consciousTotal) * 100 : 0
-                      return (
-                        <div key={s.key} className="flex items-center gap-1 truncate" title={`${s.label} ${fmtEUR(s.value)} (${pct.toFixed(1)}%)`}>
-                          <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ background:s.color }} />
-                          <span className="truncate">{s.label}</span>
-                          <span className="ml-auto tabular-nums text-gray-600">{pct.toFixed(1)}%</span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-                <div className="mt-2 text-[11px] text-gray-500 leading-snug">
-                  Includes unclassified debits. Card settlements and broker movements appear in Flow only.
-                </div>
+                <ConsciousSpending entries={projection.txs} start={start} end={end} goalAccounts={goalAccounts}
+                  overrides={uiPrefs.spendingCategories} disabled={planBlocked}
+                  onSave={async spendingCategories=>{await getDataSync().commit({ui_preferences:{...uiPrefs,spendingCategories}})}}
+                  onPlan={()=>{
+                    if (mainTab!=='insights') void sendTelemetry({event:'insights_opened'})
+                    setMainTab('insights')
+                    requestAnimationFrame(()=>{
+                      const view=document.querySelector<HTMLDetailsElement>('#spending-plan')
+                      if (view) { view.open=true; view.scrollIntoView?.({block:'start'}); view.querySelector('summary')?.focus({preventScroll:true}) }
+                    })
+                  }}/>
               </div>
             </div>
             <CashSummary days={viewDays} entries={projection.txs} history={book.transactions} coverage={book.coverage}
@@ -932,6 +805,8 @@ export default function Planner(){
             {mainTab==='insights' && !isInitialLoad && (
               loadFailure||reload ? <p>Reload the plan to see your insights.</p> :
               <section className="min-w-0 space-y-3" aria-label="Insights">
+                <SpendingPlan key={day} plan={plan} today={day} disabled={planBlocked} onAccounts={()=>openView('editor')}
+                  onSave={async next=>{await getDataSync().commit({planned:sanitizePlanned(next.planned)})}}/>
                 <Payday plan={plan} today={day} goals={goals} custom={cutoff} onDate={setCutoff}
                   onGoals={()=>openView('goals')} onPlanned={()=>openView('planned')} onAccounts={()=>openView('editor')}/>
                 <details className="rounded-lg border p-3 text-sm">
@@ -1641,7 +1516,7 @@ function EditPlannedDialog({ item, onClose, onDelete, onDuplicate, onSave, goals
               <Button size="sm" variant={draft.active?'secondary':'outline'} onClick={()=> update({ active: !draft.active })}>{draft.active?'On':'Off'}</Button>
             </div>
             <div className="col-span-2">
-              <Label title="Classification for conscious spending pie">Spending class</Label>
+              <Label title="Classification for conscious spending">Spending class</Label>
               <Select value={draft.spendClass||''} onValueChange={(v:any)=> update({ spendClass: v || undefined })}>
                 <SelectItem value="">(none)</SelectItem>
                 <SelectItem value="fixed">fixed</SelectItem>
