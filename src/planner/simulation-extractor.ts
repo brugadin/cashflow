@@ -137,7 +137,7 @@ function calculateBudgetTotals(
     if (p.recurrence.kind === 'weekly') recurrenceReset = 'weekly'
     if (p.recurrence.kind.startsWith('monthly')) recurrenceReset = 'monthly'
     const occurrences = expandPlanned(p, new Date(startDate), new Date(endDate), defaultSettings)
-    budgetedAmount = euros(cents(budgetedAmount) + occurrences.length * cents(p.amount))
+    budgetedAmount = euros(cents(budgetedAmount) + occurrences.reduce((total,t)=>total+cents(t.amount),0))
   }
 
   // Calculate actual spent from budget actuals

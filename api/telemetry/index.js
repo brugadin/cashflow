@@ -6,7 +6,7 @@ const { getDatabase } = require("../shared/db");
 // Historic payloads may contain financial data. Only expose known action names
 // and fixed navigation choices in the history view. Never return free text.
 const actionNames = new Set([
-  'settings_changed', 'planned_changed', 'date_range_changed', 'ui_toggle', 'risk_status',
+  'planner_loaded', 'plan_verified', 'scenario_compared', 'settings_changed', 'planned_changed', 'date_range_changed', 'ui_toggle', 'risk_status',
   'oneoff_added', 'planned_added', 'preset_applied', 'main_tab_changed', 'editor_panel_changed',
   'planned_duplicated', 'planned_edited', 'safety_fix_applied', 'recurring_llm_proposed',
   'recurring_llm_applied', 'safety_plan_generated', 'plan_backup_downloaded', 'plan_backup_restored',

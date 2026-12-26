@@ -83,6 +83,7 @@ export function clampBorrowAmount(goal: Goal, accounts: Record<string, number>, 
 // Utilities to sync goals with Planned rows for contributions
 export type Recurrence = { kind: 'weekly' | 'monthly_fixed' | 'monthly_lbd'; dayOfWeek?: number; day?: number }
 export type Planned = {
+  overrides?: import('../planner/model').OccurrenceChange[]
   id: string
   active: boolean
   type: 'income' | 'expense' | 'transfer'
@@ -114,5 +115,9 @@ export function plannedFromGoal(goal: Goal, todayISO: string): Planned | null {
 export function syncGoalsIntoPlanned(planned: Planned[], goals: Goal[], todayISO: string): Planned[] {
   const keep = planned.filter(p => !String(p.id).startsWith('goal-auto-'))
   const adds = goals.map(g => plannedFromGoal(g, todayISO)).filter(Boolean) as Planned[]
+  for (const p of adds) {
+    const prior = planned.find(item => item.id === p.id)
+    if (prior?.overrides) p.overrides = prior.overrides
+  }
   return [...keep, ...adds]
 }

@@ -1,4 +1,5 @@
-import { CosmosClient, Database, Container, ItemResponse, FeedResponse } from '@azure/cosmos'
+import { CosmosClient, Database, Container, ItemResponse, FeedResponse, type OperationInput } from '@azure/cosmos'
+import { isDeepStrictEqual } from 'node:util'
 
 let cosmosClient: CosmosClient | null = null
 let database: Database | null = null
@@ -112,6 +113,9 @@ export interface UserDataItem extends CosmosItem {
   dataType: 'accounts' | 'planned' | 'oneoffs' | 'goals' | 'ui_preferences' | 'budget_actuals' | 'date_range' | 'balances_start'
   data: any
 }
+
+export type UserDataChange = Pick<UserDataItem, 'dataType'> & { before: unknown; data: unknown }
+export type SaveResult = 'saved' | 'conflict' | 'too-large'
 
 export interface InvitationItem extends CosmosItem {
   pk: 'invitations'
@@ -308,6 +312,58 @@ export class CosmosAdapter {
     }
     
     await container.items.upsert(item)
+  }
+
+  // Point reads let us check the client's snapshot, then the batch preconditions
+  // guard the interval between these reads and the atomic commit.
+  async compareAndSetUserData(userId: string, changes: UserDataChange[]): Promise<SaveResult> {
+    const container = await this.ensureContainer()
+    const pk = `user#${userId}`
+    const previous = await Promise.all(changes.map(async ({ dataType }) => {
+      try {
+        const { resource, statusCode } = await container.item(dataType, pk).read<UserDataItem>()
+        if (statusCode === 404) return null
+        if (!resource || !resource._etag) throw new Error('Missing document version')
+        return resource
+      } catch (error: any) {
+        if (error.code === 404) return null
+        throw error
+      }
+    }))
+
+    const ts = new Date().toISOString()
+    const operations: OperationInput[] = []
+    for (const [i, { dataType, before, data }] of changes.entries()) {
+      const current = previous[i]
+      // JSON objects are unordered, whereas the order of ledger entries matters.
+      if (!isDeepStrictEqual(current ? current.data : null, before)) return 'conflict'
+      const resourceBody: UserDataItem = { id: dataType, pk, ts, userId, dataType, data }
+      operations.push(current
+        ? { operationType: 'Replace', id: dataType, ifMatch: current._etag, resourceBody }
+        : { operationType: 'Create', resourceBody })
+    }
+
+    // Never split an oversized transaction into partially successful writes.
+    if (Buffer.byteLength(JSON.stringify(operations)) > 2 * 1024 * 1024) return 'too-large'
+    let response
+    try {
+      response = await container.items.batch(operations, pk)
+    } catch (error: any) {
+      const code = error.code ?? error.statusCode
+      if (code === 413) return 'too-large'
+      if ([404, 409, 412].includes(code)) return 'conflict'
+      throw error
+    }
+    // A multi-status response can carry one failed operation and 424s for the rest.
+    const results = response.result ?? []
+    const codes = results.map(row => row.statusCode)
+    if (response.code !== undefined) codes.push(response.code)
+    if (codes.includes(413)) return 'too-large'
+    if (codes.some(code => [404, 409, 412].includes(code))) return 'conflict'
+    if (results.length !== operations.length || !codes.every(code => code >= 200 && code < 300)) {
+      throw new Error('Unconfirmed user data transaction')
+    }
+    return 'saved'
   }
 
   async getAllUserData(userId: string): Promise<Record<string, any>> {

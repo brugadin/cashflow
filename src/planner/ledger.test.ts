@@ -151,11 +151,11 @@ describe('forecast and calendar boundaries', () => {
     expect(dates({kind:'weekly',dayOfWeek:0})).toContain('2027-04-04')
   })
 
-  it('uses the executed investment amount in daily balances and Flow', () => {
+  it('keeps the full scheduled investment amount in daily balances and Flow', () => {
     const etf: Planned = {...rule, type:'transfer',from:'personal',to:'invest',start:anchor,recurrence:{kind:'none'}}
     const r = simulate(accounts,[etf],[],new Date(anchor),new Date(anchor),{...defaultSettings,guardrailFloor:80})
-    expect(r.txs[0].amount).toBe(20)
-    expect(r.days[0]).toMatchObject({personal:80,invest:520})
+    expect(r.txs[0].amount).toBe(900)
+    expect(r.days[0]).toMatchObject({personal:-800,invest:1400})
   })
 
   it('deducts posted spending from one matching weekly allowance only', () => {

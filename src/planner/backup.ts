@@ -1,5 +1,5 @@
 import { ensureSettings, isIsoDate, sanitizePlanned } from './model'
-import { uniqueEntries } from './ledger'
+import { isPosted, uniqueEntries } from './ledger'
 
 const invalid = () => { throw new Error('Invalid plan') }
 function validAmount(n: unknown) {
@@ -22,7 +22,24 @@ export function readBackup(json: string) {
       (t.type === 'transfer' ? !has(t.from) || !has(t.to) || t.from === t.to : !has(t.account))) invalid()
   }
   for (const t of b.oneOffs) if (!isIsoDate(t.date)) invalid()
+  const bankIds = new Set(b.oneOffs.filter(isPosted).map((t:any)=>t.id))
+  const matched = new Set()
+  function checkLink(t:any) {
+    if (t.matchedBankId === undefined) return
+    if (!bankIds.has(t.matchedBankId) || matched.has(t.matchedBankId)) invalid()
+    matched.add(t.matchedBankId)
+  }
+  for (const t of b.oneOffs) checkLink(t)
   for (const p of b.planned) {
+    if (p.overrides !== undefined) {
+      if (!Array.isArray(p.overrides)) invalid()
+      const seen = new Set()
+      for (const o of p.overrides) {
+        if (!o || !isIsoDate(o.original) || seen.has(o.original) || !isIsoDate(o.date) || !validAmount(o.amount) || o.amount<=0) invalid()
+        checkLink(o)
+        seen.add(o.original)
+      }
+    }
     if (!isIsoDate(p.start) || (p.recurrence?.until && !isIsoDate(p.recurrence.until)) ||
       !['none','weekly','monthly_fixed','monthly_eom','monthly_lbd'].includes(p.recurrence?.kind)) invalid()
   }
@@ -32,6 +49,7 @@ export function readBackup(json: string) {
     if (!isIsoDate(b.balancesStart) || !isIsoDate(b.dateRange?.start) || !isIsoDate(b.dateRange?.end)
       || b.dateRange.start > b.dateRange.end || !Array.isArray(b.budgetActuals)
       || !b.uiPrefs?.showCats || !b.uiPrefs?.showScens) invalid()
+    for (const a of b.budgetActuals) checkLink(a)
     for (const a of b.budgetActuals) if (!a.id || !a.category || !isIsoDate(a.date) || !validAmount(a.amount) || a.amount < 0) invalid()
   }
   return {

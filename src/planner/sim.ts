@@ -3,7 +3,7 @@
 
 import { AccountsMap, OneOff, Planned, ScenarioSet, SettingsState, addDays, endOfMonth, iso, lastBusinessDay, monthDate } from './model'
 
-import { Actual, accountsOf, bankHistoryStart, cents, covered, euros, isPosted, ledger, signed } from './ledger'
+import { Actual, accountsOf, bankHistoryStart, cents, covered, euros, ledger, signed } from './ledger'
 
 export function dailyFactor(annual: number) {
   return Math.pow(1 + annual, 1 / 365)
@@ -22,19 +22,24 @@ export function classifyPlanned(pl: Planned) {
 // would shift a month-end payment back a day in positive-offset time zones.
 export function expandPlanned(p: Planned, start: Date, end: Date, _settings: SettingsState,
   actuals: Pick<Actual, 'category' | 'amount' | 'date' | 'account'>[] = [], anchor = iso(new Date())): OneOff[] {
-  if (!p.active || p.start > iso(end)) return []
+  if (!p.active) return []
   const rec = p.recurrence ?? { kind: 'none' }
   const lower = [p.start, iso(start)].sort()[1]
   const upper = [rec.until || iso(end), iso(end)].sort()[0]
-  if (lower > upper) return []
+  // Include moved occurrences when their original date is outside the viewport.
+  const overrides = new Map((p.overrides || []).map(o => [o.original, o]))
+  const windowStart = iso(start), windowEnd = iso(end)
   const out: OneOff[] = []
-  const push = (d: Date) => {
-    const date = iso(d)
-    if (date < lower || date > upper) return
-    let amount = cents(p.amount)
+  const push = (d: Date, changed = false) => {
+    const original = iso(d)
+    if (!changed && (original < lower || original > upper || overrides.has(original))) return
+    const override = overrides.get(original)
+    const date = override?.date ?? original
+    if (override?.matchedBankId || date < windowStart || date > windowEnd) return
+    let amount = cents(override?.amount ?? p.amount)
     if (p.type === 'expense' && p.budgetCategory && rec.kind !== 'none') {
-      const first = rec.kind === 'weekly' ? iso(addDays(d, -6)) : date.slice(0,7) + '-01'
-      const last = rec.kind === 'weekly' ? date : iso(endOfMonth(d))
+      const first = rec.kind === 'weekly' ? iso(addDays(new Date(date), -6)) : date.slice(0,7) + '-01'
+      const last = rec.kind === 'weekly' ? date : iso(endOfMonth(new Date(date)))
       const spent = actuals.filter(a => a.category === p.budgetCategory && (!a.account || a.account === p.account)
         && a.date >= first && a.date <= last).reduce((sum, a) => sum + cents(a.amount), 0)
       if (spent && date < anchor) return
@@ -42,10 +47,12 @@ export function expandPlanned(p: Planned, start: Date, end: Date, _settings: Set
     }
     if (amount < 1) return
     const estimate = rec.kind !== 'none' || /expected|estimate|around|provisional/i.test(p.label)
-    out.push({ id: p.id + '-' + date, date, label: p.label, type: p.type, amount: euros(amount),
+    out.push({ id: p.id + '-' + original, date, label: p.label, type: p.type, amount: euros(amount),
       from: p.from, to: p.to, account: p.account, source: estimate ? 'estimate' : 'scheduled',
       spendClass: p.spendClass, budgetCategory: p.budgetCategory })
   }
+  for (const o of overrides.values()) push(new Date(o.original), true)
+  if (lower > upper) return out
   if (rec.kind === 'none') push(new Date(p.start))
   else if (rec.kind === 'weekly') {
     const first = new Date(lower)
@@ -62,7 +69,7 @@ export function expandPlanned(p: Planned, start: Date, end: Date, _settings: Set
       month.setUTCMonth(month.getUTCMonth() + 1)
     }
   }
-  return out
+  return out.sort((a,b) => a.date.localeCompare(b.date))
 }
 
 export function simulate(
@@ -84,13 +91,46 @@ export function simulate(
   const lower = from < anchor ? from : anchor
   const upper = to < anchor ? iso(addDays(new Date(anchor), -1)) : to
   const entries = book.transactions.filter(t => t.date >= lower && t.date <= upper)
+  const allowances: { tx: OneOff; weekly: boolean }[] = []
   for (const p of planned) {
-    for (const t of expandPlanned(p, new Date(lower), new Date(upper), settings, book.actuals, anchor)) {
+    const allowance = p.type === 'expense' && p.budgetCategory && p.recurrence.kind !== 'none'
+    let ruleStart = lower
+    // Earlier rules can already have used an actual that overlaps this window.
+    // Include its full month for allocation, even across a weekly boundary.
+    // Imported history replaces pre-anchor rules, so it needs no lookback.
+    if (allowance && p.account && !(book.coverage[p.account]?.first < anchor)) {
+      for (const a of book.actuals) {
+        if (a.account === p.account && a.category === p.budgetCategory && a.date < ruleStart) ruleStart = a.date
+      }
+      ruleStart = ruleStart.slice(0, 7) + '-01'
+    }
+    for (const t of expandPlanned(p, new Date(ruleStart), new Date(upper), settings, [], anchor)) {
       // An imported account may first post later than its counterpart.
       // A scheduled item is not evidence that it moved before that posting.
       if (t.date < anchor && accountsOf(t).some(key => book.coverage[key]?.first < anchor)) continue
-      if (!covered(t, book.coverage, anchor)) entries.push(t)
+      if (covered(t,book.coverage,anchor)) continue
+      if (allowance) {
+        allowances.push({tx:t,weekly:p.recurrence.kind === 'weekly'})
+      } else entries.push(t)
     }
+  }
+  // Allocate each cent of actual spending once across overlapping rules, in due order.
+  const unallocated = book.actuals.map(a=>({...a,left:cents(a.amount)}))
+  allowances.sort((a,b)=>a.tx.date.localeCompare(b.tx.date) || a.tx.id.localeCompare(b.tx.id))
+  for (const {tx,weekly} of allowances) {
+    const first = weekly ? iso(addDays(new Date(tx.date),-6)) : tx.date.slice(0,7)+'-01'
+    const last = weekly ? tx.date : iso(endOfMonth(new Date(tx.date)))
+    let left = cents(tx.amount)
+    for (const a of unallocated) {
+      if (!left) break
+      if (a.category!==tx.budgetCategory || a.account!==tx.account || a.date<first || a.date>last) continue
+      const used = Math.min(left,a.left)
+      a.left -= used
+      left -= used
+    }
+    // Earlier allowances only allocate spending. The opening balance already includes that history.
+    if (tx.date >= lower && left > 0 && !(tx.date < anchor && left < cents(tx.amount)))
+      entries.push({...tx,amount:euros(left)})
   }
   entries.sort((a,b) => a.date.localeCompare(b.date))
   const balances = Object.fromEntries(Object.entries(accounts).map(([k,v]) => [k, cents(v)]))
@@ -103,13 +143,9 @@ export function simulate(
   for (let d = new Date(lower); iso(d) <= upper; d = addDays(d,1)) {
     const date = iso(d)
     while (index < entries.length && entries[index].date === date) {
-      let t = entries[index++]
+      const t = entries[index++]
       if (date >= anchor && t.type === 'transfer' && t.from === 'personal' && t.to === 'invest') {
-        if (!isPosted(t)) {
-          const limit = Math.max(0, balances.personal - cents(settings.guardrailFloor))
-          t = { ...t, amount: euros(Math.min(cents(t.amount), limit)) }
-        }
-        if (!t.amount) continue
+        // A cash threshold can trigger a warning, never rewrite a payment.
         etfInflowsByDate[date] = euros(cents(etfInflowsByDate[date] || 0) + cents(t.amount))
       }
       move(t, 1)

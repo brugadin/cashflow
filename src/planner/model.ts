@@ -24,7 +24,10 @@ export type Recurrence = {
   until?: string
 }
 
+export type OccurrenceChange = { original: string; date: string; amount: number; matchedBankId?: string }
+
 export type Planned = {
+  overrides?: OccurrenceChange[]
   id: string
   active: boolean
   type: 'income' | 'expense' | 'transfer'
@@ -42,6 +45,7 @@ export type Planned = {
 }
 
 export type OneOff = {
+  matchedBankId?: string
   source?: 'bank' | 'manual' | 'estimate' | 'scheduled'
   treatment?: string
   variableRetail?: boolean
@@ -211,6 +215,9 @@ export function sanitizePlanned(list: any[]): Planned[] {
   const arr = Array.isArray(list) ? list : []
   return arr.map((p: any) => ({
     id: String(p.id ?? `pl-${Date.now()}`),
+    overrides: Array.isArray(p.overrides) ? p.overrides.filter((o: any) =>
+      o && isIsoDate(o.original) && isIsoDate(o.date) && Number.isFinite(o.amount) && o.amount >= 0
+    ).map(({original,date,amount,matchedBankId}: OccurrenceChange) => ({original,date,amount,matchedBankId})) : undefined,
     active: typeof p.active === 'boolean' ? p.active : true,
     type: p.type === 'income' || p.type === 'expense' || p.type === 'transfer' ? p.type : 'expense',
     amount: Number(p.amount ?? 0),
