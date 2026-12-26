@@ -47,18 +47,21 @@ export function position(forecast:Projection,account:CashKey,floor:number) {
   const target=Math.max(0,cents(floor))
   const dip=days.find(d=>cents(d[account]??0)<target)
   const negative=days.find(d=>cents(d[account]??0)<0)
-  const causeDate=dip?.date || low.date
-  const debits=txs.filter(t=>t.date<=causeDate&&signed(t,account)<0)
-  const drivers=debits.filter(t=>t.date===causeDate).sort((a,b)=>signed(a,account)-signed(b,account))
-  const risk=drivers.length?drivers:debits.sort((a,b)=>signed(a,account)-signed(b,account))
   const unconfirmed=txs.filter(t=>t.account===account&&uncertain(t))
   let withheld=forecast.carried?.[account]??0
+  const openingGap=opening-withheld<target
+  let firstUncovered=openingGap?first.date:undefined
   let safe=opening-withheld
   for(const d of days){
     withheld+=unconfirmed.filter(t=>t.date===d.date).reduce((s,t)=>s+signed(t,account),0)
     safe=Math.min(safe,cents(d[account]??0)-withheld)
+    if(!firstUncovered && safe<target) firstUncovered=d.date
   }
-  return { account,opening:euros(opening),amount:euros(amount),date:low.date,floor:euros(target),
+  const causeDate=firstUncovered || dip?.date || low.date
+  const debits=txs.filter(t=>t.date<=causeDate&&signed(t,account)<0)
+  const drivers=debits.filter(t=>t.date===causeDate).sort((a,b)=>signed(a,account)-signed(b,account))
+  const risk=drivers.length?drivers:debits.sort((a,b)=>signed(a,account)-signed(b,account))
+  return { account,openingGap,firstUncovered,opening:euros(opening),amount:euros(amount),date:low.date,floor:euros(target),
     firstBelow:dip?.date,firstNegative:negative?.date, gap:euros(Math.max(0,target-amount)),
     available:euros(Math.max(0,safe-target)),cautiousGap:euros(Math.max(0,target-safe)),
     unconfirmed:euros(withheld),drivers:risk.slice(0,3) }

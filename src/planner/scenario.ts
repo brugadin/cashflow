@@ -72,9 +72,9 @@ export function atRecentPace(plan:Plan,baseline:ReturnType<typeof project>,accou
 // Restrict it to a savings destination. Moving money between cash accounts may move the shortfall.
 export function suggestion(plan:Plan,start:string,end:string,account:CashKey,floor:number) {
   const base=position(project(plan,start,end),account,floor)
-  if(!base.cautiousGap || base.opening<floor) return
+  if(!base.cautiousGap || base.openingGap) return
   const options=choices(plan,start,end,'transfer').filter(r=>r.tx.from===account&&r.tx.to&&
-    !cashKeys.some(k=>k===r.tx.to)&&r.tx.date<=(base.firstBelow??base.date))
+    !cashKeys.some(k=>k===r.tx.to)&&r.tx.date<=(base.firstUncovered??base.date))
     .sort((a,b)=>b.tx.amount-a.tx.amount)
   for(const row of options){
     const date=shift(end,2)

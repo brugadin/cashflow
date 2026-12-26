@@ -41,3 +41,9 @@ it('previews later payday without spending the original earlier credit',()=>{
   expect(paydaySummary(plan,today,'2027-01-22',0).accounts[0]).toMatchObject({available:0,amount:-50})
   expect(plan.oneOffs[0].date).toBe('2027-01-20')
 })
+it('sets the funding deadline to the first uncovered day even when a later low needs more',()=>{
+  const plan={...sample,oneOffs:[...sample.oneOffs,tx('Expected bonus',350,'19','income')]}
+  const a=paydaySummary(plan,today,'',0).accounts[0]
+  expect(a).toMatchObject({cautiousGap:120,firstUncovered:'2027-01-22'})
+  expect(a.drivers[0].label).toBe('Bill')
+})

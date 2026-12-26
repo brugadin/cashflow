@@ -48,8 +48,9 @@ export function Payday({plan:original,today,goals,onGoals,onPlanned,onAccounts,c
           {a.cautiousGap>0&&<p className="font-semibold text-red-800">{fmtEUR(a.cautiousGap)} needed to protect the reserve</p>}
           <p className="mt-3 text-sm">Lowest close <b>{fmtEUR(a.amount)}</b> on {niceDate(a.date)}</p>
           {a.firstBelow&&<p className="text-sm">First below reserve on {niceDate(a.firstBelow)}</p>}
+          {a.firstUncovered && a.firstUncovered!==a.firstBelow&&<p className="text-sm">Without uncertain income, the reserve is at risk from {niceDate(a.firstUncovered)}.</p>}
           {a.firstNegative&&a.firstNegative!==a.firstBelow&&<p className="text-sm">First negative on {niceDate(a.firstNegative)}</p>}
-          {!!a.drivers.length&&<p className="mt-2 text-xs font-semibold">{a.firstBelow?'Payments behind the first dip':'Payments leading to the low'}</p>}
+          {!!a.drivers.length&&<p className="mt-2 text-xs font-semibold">{a.firstUncovered?'Payments behind the first dip':'Payments leading to the low'}</p>}
           {a.drivers.map(t=><div key={t.id} className="mt-1 flex flex-wrap justify-between gap-1 text-sm">
             <span>{niceDate(t.date)} · {t.label}</span><b>−{fmtEUR(t.amount)}</b></div>)}
           {!a.drivers.length&&<p className="text-sm">{a.gap?'Check the opening balance.':'No outgoing payments through this low.'}</p>}
@@ -64,7 +65,7 @@ export function Payday({plan:original,today,goals,onGoals,onPlanned,onAccounts,c
             {move.later.amount<minimum&&<p>Through {niceDate(shift(end,8))}, the revised low is {fmtEUR(move.later.amount)}.</p>}
             <button type="button" className="font-semibold text-teal-900 underline" onClick={()=>showPreview(move.key)}>Preview the move</button>
           </div>}
-          {!move&&a.cautiousGap>0&&<p className="mt-2 text-sm">To protect the reserve, cover {fmtEUR(a.cautiousGap)} {a.opening<minimum?'in the opening balance':'by '+niceDate(a.date)}. <button className="font-semibold underline" onClick={a.opening<minimum?onAccounts:onPlanned}>{a.opening<minimum?'Check balances':'Review upcoming payments'}</button></p>}
+          {!move&&a.cautiousGap>0&&<p className="mt-2 text-sm">To protect the reserve, cover {fmtEUR(a.cautiousGap)} {a.openingGap?'in the opening balance':'before the first dip on '+niceDate(a.firstUncovered??a.date)}. <button className="font-semibold underline" onClick={a.openingGap?onAccounts:onPlanned}>{a.openingGap?'Check balances':'Review upcoming payments'}</button></p>}
           <p className={'mt-2 text-xs '+(a.stale?'font-semibold text-amber-900':'text-slate-600')}>
             {a.stale?'Update balances before relying on this estimate. ':''}Opening date {niceDate(plan.anchor)} · {a.last?'Last posting '+niceDate(a.last):'No bank history'}</p>
           {a.stale&&<button className="text-sm font-semibold underline" onClick={onAccounts}>Check opening balances</button>}

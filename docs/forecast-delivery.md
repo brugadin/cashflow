@@ -27,7 +27,7 @@ Install the root and API lockfiles with `npm ci` and `npm ci --prefix api`. Run 
 | Scenarios | 48 | Moving a transfer changed the interim balance and preserved the final deposit |
 | Verified saves | 55 | Fresh reads, interruption, conflicts, backup review and rollback passed |
 | Accuracy | 60 | Frozen weeks and separately confirmed daily closes passed |
-| Homepage and retest | 76 | Synthetic user journeys at 360 and 1280 CSS pixel settings, error cases and administrator event isolation passed |
+| Homepage and retest | 77 | Synthetic user journeys at 360 and 1280 CSS pixel settings, error cases and administrator event isolation passed |
 
 The Functions suite also passed 13 access and privacy checks and six transactional save checks. The DOM tests simulate viewport inputs and chart sizes. They do not measure device-specific CSS layout.
 
