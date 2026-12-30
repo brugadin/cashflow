@@ -2,6 +2,12 @@
 
 Start with the [cash account workflow](docs/CASHFLOW-CLOUD.md) and [repository handoff](README-AGENTS.md). Use [product rules](docs/PRODUCT.md), [design checks](docs/DESIGN.md) and [security boundaries](docs/SECURITY.md) for Personal and Shared.
 
+## Prefer CLI and MCP
+
+- Use Git, npm and the repository scripts for local work. For service operations prefer a scoped CLI command or an authorised MCP tool, whichever gives the narrowest access and a verifiable result. Check which tools and connections are available in this task.
+- Use a browser when requested, for visual and interaction checks, or when the available CLI and MCP tools cannot perform a required step. Explain a fallback briefly. Keep the same authorisation boundaries across tools.
+- Keep this development environment synthetic. For a separately authorised Azure task, verify the tenant, subscription, resource and permissions before any change. Never copy a private key, token or browser session into the repository or task. Verify changes with a read-only query.
+
 ## Work on cash accounts
 
 - Start from the requested revision. Check the branch, status and diff before editing. Preserve existing work. Split independent code review and testing when helpful.

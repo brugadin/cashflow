@@ -10,11 +10,7 @@ This doc is the first read for any autonomous/code agent picking up this project
     - Do not create a single giant component
     - Generate scaffolding first: 1. Have it output empty component files & imports 2. Then fill each file in a separate step
  **UI/UX**: Use a beatiful UI/UX that fits in with the existing applications
-- **Validating & Troubleshooting**: 
-    - Use MCP when possible
-    - CLI commands to check GitHub actions workflows, deployment statuses
-    - Azure CLI to troubleshoot azure resources if MCP is not available
-    - HTTP Commands to test endpoints and functionality, try to avoid UI testing
+- Follow the [CLI and MCP defaults](AGENTS.md#prefer-cli-and-mcp) for verification and troubleshooting. Use local browser checks for layout and interaction.
 - **Documentation**: Always update this file once done with the action, and update the README.md when appropiate
 - **Architecture Guideline**: Follow The Clean Architecture (Uncle Bob)
     - Organize code into concentric layers:
@@ -227,7 +223,7 @@ The application includes comprehensive Azure Application Insights integration fo
 
 ### Verification & Troubleshooting
 - **Local**: Check console for "Application Insights initialized" messages
-- **Production**: Verify Live Metrics Stream in Azure Portal
+- For authorised production diagnostics, query Application Insights with Azure CLI or MCP. Use the portal for a live visual check when needed.
 - **Common Issues**: 
   - Frontend not working: Check `VITE_APPLICATIONINSIGHTS_CONNECTION_STRING` in SWA config
   - Backend not working: Check `APPLICATIONINSIGHTS_CONNECTION_STRING` in Functions settings
@@ -340,17 +336,13 @@ curl -s https://cashflow.brugadin.com/api/health | jq .
 # Expected: {"ok": true, "ts": "2025-08-14T..."}
 ```
 
-#### GitHub Actions Logs
-1. Navigate to Actions tab in repository
-2. Check latest deployment run
-3. Review "Build and Deploy Job" logs
-4. Look for Azure Functions build/deploy output
+#### GitHub Actions checks
 
-#### Azure Portal Debugging
-1. Resource Group: `AZURE_RESOURCE_GROUP`
-2. Static Web App: `AZURE_SWA_NAME`
-3. Functions tab shows all deployed functions
-4. Logs tab shows runtime errors
+Use GitHub MCP or `gh run list --repo brugadin/cashflow --limit 5`. Match the branch and commit, then inspect the relevant run with `gh run view RUN_ID --repo brugadin/cashflow`. Summarise the failing step without copying raw logs.
+
+#### Azure diagnostics
+
+For separately authorised operations, verify the account and scope first. Use Azure CLI or an approved Azure MCP tool to inspect the intended resource and relevant errors. Keep production access outside the synthetic planner environment.
 
 ### Performance Considerations
 - **Cold Start**: Azure Functions v3 has ~2-3 second cold start

@@ -8,6 +8,22 @@ On ChatGPT web or desktop, choose **Settings → Codex Cloud → Environments �
 
 > Name the environment Cashflow. Use only brugadin/cashflow. Check out codex/cash-accounts-setup and confirm the commit, AGENTS.md and scripts/setup-cash.sh are present before installation. Use Linux with Bash, Git, GNU tar, Node.js 24 and npm 11. Keep sharing private. Use restricted internet for dependency installation from registry.npmjs.org. Add no secrets, real data or external services. Use bash scripts/setup-cash.sh as the install script. Run bash scripts/verify-cash.sh --full, then set the start command to bash scripts/start-cash.sh. Test it and report the revision and results. Do not push, open a PR or deploy.
 
+### Check the tools in a new task
+
+Follow the [CLI and MCP defaults](../AGENTS.md#prefer-cli-and-mcp). Check the revision and installed commands without reading credentials.
+
+```bash
+git status --short --branch
+git rev-parse HEAD
+for tool in git node npm gh az; do
+  command -v "$tool" || printf 'Unavailable in this task: %s\n' "$tool"
+done
+```
+
+Check the task's available MCP tools separately. A CLI on the path does not establish a signed-in session. For GitHub, verify read access with the repository connector or `gh repo view brugadin/cashflow --json nameWithOwner`. The local preview works without GitHub or Azure credentials.
+
+For an explicitly authorised infrastructure task in an Azure-enabled environment, use `az account show --query '{tenant:tenantId,subscription:id}' --output table` or the equivalent read-only Azure MCP lookup. Match both identifiers to the intended target before making changes. Keep the PEM in the vault and leave this development environment credential-free.
+
 ### Install script
 
 Run from the repository root on the setup branch.
