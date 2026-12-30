@@ -1,5 +1,7 @@
 # Cashflow Planner — Agent Handoff Guide
 
+For Personal and Shared, see the [cash account environment](docs/CASHFLOW-CLOUD.md) and [verification guide](.agents/skills/verify-cashflow/SKILL.md).
+
 This doc is the first read for any autonomous/code agent picking up this project.
 
 ### **IMPORTANT Way of Working**

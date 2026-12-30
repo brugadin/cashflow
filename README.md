@@ -1,5 +1,7 @@
 # Cashflow Planner
 
+For Personal and Shared, see the [cash account environment](docs/CASHFLOW-CLOUD.md) and [verification guide](.agents/skills/verify-cashflow/SKILL.md).
+
 [![Deploy Static Web App](https://github.com/brugadin/cashflow/actions/workflows/deploy-static-web-app.yml/badge.svg)](https://github.com/brugadin/cashflow/actions/work### Goals System Integration
 The application features a comprehensive Goals system that seamlessly integrates custom savings accounts throughout the entire interface:
 

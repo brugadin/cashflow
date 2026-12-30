@@ -44,3 +44,5 @@ local.settings*.json
 *.PublishSettings
 *.pfx
 *.pem
+*.key
+*.p12
