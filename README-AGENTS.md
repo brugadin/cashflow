@@ -1,6 +1,6 @@
 # Cashflow Planner — Agent Handoff Guide
 
-For Personal and Shared, see the [cash account environment](docs/CASHFLOW-CLOUD.md) and [verification guide](.agents/skills/verify-cashflow/SKILL.md).
+For Personal and Shared, see the [cash account environment](docs/CASHFLOW-CLOUD.md) and [verification guide](.agents/skills/verify-cashflow/SKILL.md). The [sandbox signing plan](docs/SECURITY.md#sandbox-signing-plan) runs outside that environment.
 
 This doc is the first read for any autonomous/code agent picking up this project.
 

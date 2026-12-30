@@ -61,6 +61,8 @@ If the skill is unavailable in a client, [follow the steps directly](../.agents/
 
 ## Next milestone
 
+Run the offline import replay in parallel with the [sandbox signing plan](SECURITY.md#sandbox-signing-plan). Keep the signing test in a separate, authorised runtime. Do not pass an Entra credential or bank key to a Dotto or Codex task.
+
 Build an offline read-only import preview for two mock accounts. Test overlapping pages, transfer pairing, pending-to-booked changes, interrupted sync and revoked access. Preserve the last verified balances on any failure. A preview must leave the saved plan unchanged. Review [the provider boundaries](SECURITY.md) before introducing a sandbox client.
 
 The existing [planner tests](../src/planner/cashAccounts.contract.test.ts) start after account mapping and pairing. A provider adapter, consent callback and scheduled bank sync are outside this setup.

@@ -6,6 +6,17 @@
 
 The [Azure deployment workflow](../.github/workflows/deploy-static-web-app.yml) can publish previews when a pull request targeting `main` opens, reopens or receives updates. Pushing to `main` triggers production deployment. Use isolated synthetic checks for development.
 
+## Sandbox signing plan
+
+The managed Functions API on Azure Static Web Apps cannot use the site's managed identity for arbitrary Key Vault operations. Treat network access and identity as two separate requirements. Keep the existing firewall restrictions while testing.
+
+1. From an authorised network, check the exact vault and key with an operator CLI session. Use the fixed [Enable Banking application metadata endpoint](https://enablebanking.com/docs/api/reference/) only. A successful response must match the intended key ID, active sandbox registration, AIS service and registered callback. It does not prove callback delivery or account access.
+2. For an unattended sandbox test, use a dedicated single-tenant Microsoft Entra application and a short-lived client secret. Scope the sole Key Vault data action `Microsoft.KeyVault/vaults/keys/sign/action` to the intended key. Pin the version in the client. Never grant the API permission to manage keys or read secrets. Distinguish the Entra client ID from the Enable Banking application ID.
+3. In an isolated server process, pass `CF_EB_TENANT_ID`, `CF_EB_CLIENT_ID` and `CF_EB_CLIENT_SECRET` directly to `ClientSecretCredential`. Do not use global Azure credential variables. Other code uses `DefaultAzureCredential`. Keep credentials out of Git, build and frontend settings, developer agents and PR previews. Rotate before expiry and revoke on retirement.
+4. Before hosting, verify a narrow outbound network path and isolation of runtime settings from staging. If either is missing, keep the test on the authorised network. Do not enable all networks. A separate worker with a managed identity and dedicated subnet remains a fallback requiring an infrastructure decision.
+
+Keep private identifiers and deployment details outside this public repository. The development preview and tests stay offline. See [Static Web Apps identity limitations](https://learn.microsoft.com/en-us/azure/static-web-apps/faq), [application settings](https://learn.microsoft.com/en-us/azure/static-web-apps/application-settings) and [Key Vault network controls](https://learn.microsoft.com/en-us/azure/key-vault/general/network-security).
+
 ## Requirements for a future Enable Banking sandbox connection
 
 These are acceptance criteria for the integration. A registered callback alone does not establish a bank connection.
