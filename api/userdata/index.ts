@@ -71,6 +71,10 @@ export default async function (context: any, req: any): Promise<void> {
             }
             return
         }
+        if (req.method === 'GET' && dataType !== undefined && !validDataTypes.includes(dataType as DataType)) {
+            context.res = { status: 400, headers: { 'Cache-Control': 'no-store' }, body: { error: 'Invalid dataType' } }
+            return
+        }
         const db = getDatabase()
         
         if (req.method === 'GET') {
@@ -89,7 +93,9 @@ export default async function (context: any, req: any): Promise<void> {
                 };
             } else {
                 // Get all user data
-                const allData = await db.getAllUserData(userId);
+                const stored = await db.getAllUserData(userId);
+                // Return only the public planner dataset names; ignore unexpected stored fields.
+                const allData = Object.fromEntries(validDataTypes.filter(key => Object.prototype.hasOwnProperty.call(stored, key)).map(key => [key, stored[key]]));
                 context.log(`Retrieved all data: ${Object.keys(allData).length} types`);
                 
                 context.res = {

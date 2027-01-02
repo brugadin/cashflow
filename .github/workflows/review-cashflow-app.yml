@@ -1,0 +1,55 @@
+name: Cashflow application review checks
+on:
+  push:
+    branches: [review/cashflow-app]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          check-latest: false
+          package-manager-cache: false
+      - name: Install locked public dependencies
+        run: |
+          set -euo pipefail
+          ci_home=$(mktemp -d)
+          echo "CASHFLOW_CI_HOME=$ci_home" >> "$GITHUB_ENV"
+          for package in . api shared; do
+            env -i PATH="$PATH" HOME="$ci_home" TZ=UTC CI=true npm_config_cache="$ci_home/npm-cache" \
+              npm --prefix "$package" ci --ignore-scripts --include=dev --no-audit --no-fund --registry=https://registry.npmjs.org/
+          done
+      - name: Generic application tests and build, no external networking
+        run: |
+          set -euo pipefail
+          sudo unshare --net --fork /bin/bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip route show default)"
+            test -z "$(ip -6 route show default)"
+            exec setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs env -i \
+              PATH="$3" HOME="$4" TZ=UTC CI=true npm_config_cache="$4/npm-cache" npm_config_offline=true \
+              npm_config_audit=false npm_config_fund=false /bin/bash -c '\''
+                set -euo pipefail
+                for package in . api shared; do npm --prefix "$package" rebuild --offline; done
+                node scripts/scan-secrets.cjs
+                npm --prefix shared run build
+                node_modules/.bin/vite build
+                npm --prefix api run build
+                node --test scripts/security-checks.cjs scripts/test-userdata-batch.cjs
+                npm test -- --maxWorkers=2 --minWorkers=1
+              '\''
+          ' _ "$(id -u)" "$(id -g)" "$PATH" "$CASHFLOW_CI_HOME"
+      - name: Remove disposable dependency cache
+        if: always()
+        run: |
+          if [ -n "${CASHFLOW_CI_HOME:-}" ]; then rm -rf -- "$CASHFLOW_CI_HOME"; fi
+# This review branch neither deploys nor connects to banking providers.

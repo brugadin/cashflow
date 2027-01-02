@@ -164,3 +164,46 @@ it('records just one administrator load and only anonymous event names on intent
   act(()=>{window.dispatchEvent(new Event('focus'))})
   expect(host.querySelector('[aria-label="Cash until payday"]')?.textContent).toContain('19 Jan 2027')
 })
+
+it('pauses projections and edits for a legacy booked/estimated ID conflict and exports both original rows', async () => {
+  vi.setSystemTime(new Date(2027, 0, 18, 12))
+  const booked = { id:'bank-legacy-conflict', type:'income', account:'personal', date:'2027-01-20', amount:300, label:'Repayment', source:'bank' }
+  const estimated = { ...booked, label:'Expected repayment', source:'estimate' }
+  const saved = { ...fixture, oneoffs:[booked,estimated] }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,320,240))
+  vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}})
+  const requests=vi.fn(async(url:string,init?:RequestInit)=>{
+    if((init?.method??'GET')!=='GET') return Response.json({}, {status:405})
+    if(url==='/.auth/me') return Response.json({clientPrincipal:{userDetails:'Fixture',userRoles:['authenticated']}})
+    const key=url.replace(/^\/api\/userdata\//,'')
+    return Object.prototype.hasOwnProperty.call(saved,key) ? Response.json({data:saved[key]}) : Response.json({}, {status:404})
+  })
+  vi.stubGlobal('fetch',requests)
+  let exported = ''
+  vi.stubGlobal('Blob',class extends Blob {
+    constructor(parts?:BlobPart[],options?:BlobPropertyBag){super(parts,options);exported=String(parts?.[0]??'')}
+  })
+  vi.stubGlobal('URL',class extends URL {
+    static createObjectURL(){return 'blob:fixture-recovery'}
+    static revokeObjectURL(){}
+  })
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{})
+  document.body.appendChild(host)
+  root=createRoot(host)
+  await act(async()=>root.render(<React.StrictMode><Planner/></React.StrictMode>))
+  await act(async()=>{await vi.advanceTimersByTimeAsync(600)})
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('Two saved entries share a transaction ID but disagree')
+  expect(host.querySelector('[aria-label="Daily balance projection"]')).toBeNull()
+  expect(host.querySelector('[aria-label="Planner views"]')).toBeNull()
+  const recovery=Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Download recovery JSON')!
+  expect(recovery.disabled).toBe(false)
+  act(()=>recovery.click())
+  const recovered=JSON.parse(exported.replace(/^\uFEFF/,''))
+  expect(recovered.oneOffs).toEqual([booked,estimated])
+  const { readBackup }=await import('./backup')
+  expect(()=>readBackup(exported)).toThrow('Conflicting entry ID')
+  await act(async()=>{await vi.advanceTimersByTimeAsync(5100)})
+  expect(requests.mock.calls.filter(([,init])=>(init?.method??'GET')!=='GET')).toEqual([])
+  expect(saved.oneoffs).toEqual([booked,estimated])
+})

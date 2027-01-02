@@ -2,7 +2,9 @@ import type { AccountsMap, OneOff, Planned } from './model'
 
 export const cents = (amount: number) => Math.round(amount * 100)
 export const euros = (amount: number) => amount / 100
-export const isPosted = (t: OneOff) => t.source === 'bank' || /^bank(?:\d{2,4})?[-_:]/i.test(t.id)
+// Older imports have no source. Never let a legacy ID override an explicit source.
+export const isPosted = (t: OneOff) => t.source === 'bank' ||
+  (t.source === undefined && /^bank(?:\d{2,4})?[-_:]/i.test(t.id))
 export const accountsOf = (t: OneOff) => (t.type === 'transfer' ? [t.from, t.to] : [t.account]).filter(Boolean) as string[]
 
 export type Actual = {
@@ -79,14 +81,23 @@ export function uniqueEntries(entries: OneOff[]) {
   const seen = new Map<string, OneOff>()
   for (const t of entries) {
     const previous = seen.get(t.id)
-    if (previous && JSON.stringify(previous) !== JSON.stringify(t)) throw new Error('Conflicting entry ID')
-    seen.set(t.id, t)
+    if (!previous) {
+      seen.set(t.id, t)
+      continue
+    }
+    // OneOff fields are scalar. Compare both sets of fields regardless of wire order.
+    const fields = new Set([...Object.keys(previous), ...Object.keys(t)] as (keyof OneOff)[])
+    for (const field of fields) {
+      if (previous[field] !== t[field]) throw new Error('Conflicting entry ID')
+    }
   }
   return Array.from(seen.values())
 }
 
 export function ledger(entries: OneOff[], manual: Actual[], planned: Planned[], anchor: string) {
-  const bank = uniqueEntries(entries.filter(isPosted)).map(classify)
+  // Validate IDs before partitioning so a status conflict cannot bypass detection.
+  const unique = uniqueEntries(entries)
+  const bank = unique.filter(isPosted).map(classify)
   const coverage = coverageOf(bank)
   const postedIds = new Set(bank.map(t => t.id))
   const actuals: Actual[] = []
@@ -97,7 +108,7 @@ export function ledger(entries: OneOff[], manual: Actual[], planned: Planned[], 
     actuals.push({ id: t.id, date: t.date, account: t.account, amount: t.amount,
       category: t.budgetCategory || 'Unclassified', label: t.label, posted: true })
   }
-  for (const t of entries.filter(t => !isPosted(t))) {
+  for (const t of unique.filter(t => !isPosted(t))) {
     if (t.matchedBankId && postedIds.has(t.matchedBankId)) continue
     if (covered(t, coverage, anchor)) superseded.push(t)
     else transactions.push(t)

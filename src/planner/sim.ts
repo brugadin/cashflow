@@ -22,6 +22,12 @@ export function classifyPlanned(pl: Planned) {
 // would shift a month-end payment back a day in positive-offset time zones.
 export function expandPlanned(p: Planned, start: Date, end: Date, _settings: SettingsState,
   actuals: Pick<Actual, 'category' | 'amount' | 'date' | 'account'>[] = [], anchor = iso(new Date())): OneOff[] {
+  return expandPlannedCashOnly(p,start,end,actuals,anchor)
+}
+// Cash occurrence expansion has no SettingsState input. Settings affect UI
+// guidance and other projections, never the existing saved payment rules.
+export function expandPlannedCashOnly(p: Planned, start: Date, end: Date,
+  actuals: Pick<Actual, 'category' | 'amount' | 'date' | 'account'>[] = [], anchor = iso(new Date())): OneOff[] {
   if (!p.active) return []
   const rec = p.recurrence ?? { kind: 'none' }
   const lower = [p.start, iso(start)].sort()[1]
@@ -74,7 +80,14 @@ export function expandPlanned(p: Planned, start: Date, end: Date, _settings: Set
 
 export function simulate(
   accounts: AccountsMap, planned: Planned[], oneOffs: OneOff[], start: Date, end: Date,
-  settings: SettingsState, budgetActuals: Actual[] = [], anchorDate: Date = start
+  _settings: SettingsState, budgetActuals: Actual[] = [], anchorDate: Date = start
+) {
+  return simulateCashOnly(accounts,planned,oneOffs,start,end,budgetActuals,anchorDate)
+}
+// Explicit settings-independent booked/forecast cash calculation.
+export function simulateCashOnly(
+ accounts:AccountsMap,planned:Planned[],oneOffs:OneOff[],start:Date,end:Date,
+ budgetActuals:Actual[]=[],anchorDate:Date=start
 ) {
   const anchor = iso(anchorDate)
   const book = ledger(oneOffs, budgetActuals, planned, anchor)
@@ -104,7 +117,7 @@ export function simulate(
       }
       ruleStart = ruleStart.slice(0, 7) + '-01'
     }
-    for (const t of expandPlanned(p, new Date(ruleStart), new Date(upper), settings, [], anchor)) {
+    for (const t of expandPlannedCashOnly(p, new Date(ruleStart), new Date(upper), [], anchor)) {
       // An imported account may first post later than its counterpart.
       // A scheduled item is not evidence that it moved before that posting.
       if (t.date < anchor && accountsOf(t).some(key => book.coverage[key]?.first < anchor)) continue

@@ -11,9 +11,21 @@ function validAmount(n: unknown) {
 // those keys undefined preserves the user's existing values on older restores.
 export function readBackup(json: string) {
   const b = JSON.parse(json.replace(/^\uFEFF/, ''))
+  if(!b?.settings)invalid()
+  validateCashBackup(b)
+  const extended=b.version==='tacp.v3'
+  return {
+    accounts: b.accounts, planned: sanitizePlanned(b.planned), oneOffs: uniqueEntries(b.oneOffs),
+    goals: b.goals, settings: ensureSettings(b.settings),
+    extra: extended ? { balancesStart: b.balancesStart, dateRange: b.dateRange,
+      budgetActuals: b.budgetActuals, uiPrefs: b.uiPrefs } : undefined
+  }
+}
+// Validation of exact stored cash rows does not read or require settings.
+export function validateCashBackup(b:any){
   if (!b || !['tacp.v2', 'tacp.v3'].includes(b.version) || !b.accounts || Array.isArray(b.accounts)
     || typeof b.accounts !== 'object' || !Object.keys(b.accounts).length || !Object.values(b.accounts).every(validAmount)
-    || !Array.isArray(b.planned) || !Array.isArray(b.oneOffs) || !Array.isArray(b.goals) || !b.settings) invalid()
+    || !Array.isArray(b.planned) || !Array.isArray(b.oneOffs) || !Array.isArray(b.goals)) invalid()
 
   for (const t of [...b.oneOffs, ...b.planned]) {
     const has = (id: string) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(b.accounts, id)
@@ -52,10 +64,5 @@ export function readBackup(json: string) {
     for (const a of b.budgetActuals) checkLink(a)
     for (const a of b.budgetActuals) if (!a.id || !a.category || !isIsoDate(a.date) || !validAmount(a.amount) || a.amount < 0) invalid()
   }
-  return {
-    accounts: b.accounts, planned: sanitizePlanned(b.planned), oneOffs: uniqueEntries(b.oneOffs),
-    goals: b.goals, settings: ensureSettings(b.settings),
-    extra: extended ? { balancesStart: b.balancesStart, dateRange: b.dateRange,
-      budgetActuals: b.budgetActuals, uiPrefs: b.uiPrefs } : undefined
-  }
+  uniqueEntries(b.oneOffs)
 }

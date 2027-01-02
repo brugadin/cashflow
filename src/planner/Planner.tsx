@@ -45,7 +45,7 @@ import { sameJSON } from '@/lib/equality'
 import { getDataSync, type Snapshot } from '@/lib/dataSync'
 import { CashSummary } from './CashSummary'
 import { FundBudgets } from './FundBudgets'
-import { Actual, bankHistoryStart, cents, euros, ledger, rangeFlow, status } from './ledger'
+import { Actual, bankHistoryStart, cents, euros, ledger, rangeFlow, status, uniqueEntries } from './ledger'
 import { readBackup } from './backup'
 import { simulate, expandPlanned, computeProfitSeries } from '@/planner/sim'
 import { extractSimulationData } from '@/planner/simulation-extractor'
@@ -201,6 +201,16 @@ export default function Planner(){
     emptyOneOffs
   )
 
+  // A legacy saved plan may contain same-ID rows that the old ledger tolerated.
+  // Never project an ambiguous balance or silently delete either saved row.
+  const entryConflict = useMemo(() => {
+    try { uniqueEntries(oneOffs); return false }
+    catch (error) {
+      if (error instanceof Error && error.message === 'Conflicting entry ID') return true
+      throw error
+    }
+  }, [oneOffs])
+
   // Manual actuals are separate from imported bank entries.
   type BudgetActual = Actual
   const { data: budgetActuals, setData: setBudgetActuals, isLoading: budgetActualsLoading, error: budgetActualsError, isOffline: budgetActualsOffline } = usePersistedState<BudgetActual[]>(
@@ -293,7 +303,7 @@ export default function Planner(){
     const dt = new Date().toISOString().slice(0,10)
     a.href = url; a.download = `cashflow-plan-${dt}.json`; a.click()
   URL.revokeObjectURL(url)
-  sendTelemetry({ event:'plan_backup_downloaded' })
+  if (!entryConflict) sendTelemetry({ event:'plan_backup_downloaded' })
   }
   type Backup=ReturnType<typeof readBackup>
   const [incoming,setIncoming]=useState<Backup>()
@@ -379,7 +389,7 @@ export default function Planner(){
   const stableGoals = useMemo(() => goals, [JSON.stringify(goals)])
   useEffect(()=>{
     try{
-      if (goalsLoading || plannedLoading || balancesStartLoading || goalsError || plannedError || balancesStartError) return
+      if (entryConflict || oneOffsLoading || oneOffsError || goalsLoading || plannedLoading || balancesStartLoading || goalsError || plannedError || balancesStartError) return
       const adaptedPlanned = sanitizePlanned(planned) as unknown as GoalPlanned[]
       const adaptedGoals = (stableGoals||[]) as unknown as GoalModel[]
       const next = syncGoalsIntoPlanned(adaptedPlanned, adaptedGoals, balancesStart) as unknown as Planned[]
@@ -387,7 +397,7 @@ export default function Planner(){
          setPlanned(next)
        }
      }catch{}
-   }, [stableGoals, balancesStart, goalsLoading, plannedLoading, balancesStartLoading, goalsError, plannedError, balancesStartError])
+   }, [stableGoals, balancesStart, goalsLoading, plannedLoading, balancesStartLoading, goalsError, plannedError, balancesStartError, entryConflict, oneOffsLoading, oneOffsError])
 
   // Global settings and telemetry belong to the administrator interface.
   useEffect(() => {
@@ -429,7 +439,7 @@ export default function Planner(){
 
   // Persist overdraft settings server-side so they survive devices/sessions
   useEffect(()=>{
-    if (!isAdmin || !serverConfigWritable || !settingsEdited.current) return
+    if (entryConflict || !isAdmin || !serverConfigWritable || !settingsEdited.current) return
 
     const payload = {
       overdraftLimit: settings.overdraftLimit,
@@ -447,10 +457,10 @@ export default function Planner(){
       }catch{}
     }, 300)
     return ()=>{ clearTimeout(t); ctrl.abort() }
-  }, [isAdmin, serverConfigWritable, settings.overdraftLimit, settings.guardrailFloor])
+  }, [isAdmin, serverConfigWritable, settings.overdraftLimit, settings.guardrailFloor, entryConflict])
 
-  const book = useMemo(() => ledger(oneOffs, budgetActuals, planned, balancesStart),
-    [oneOffs, budgetActuals, planned, balancesStart])
+  const book = useMemo(() => entryConflict ? ledger([], [], [], balancesStart) : ledger(oneOffs, budgetActuals, planned, balancesStart),
+    [oneOffs, budgetActuals, planned, balancesStart, entryConflict])
   const firstPosting = bankHistoryStart(book.coverage, balancesStart)
   const unavailable = firstPosting && end < firstPosting
   const historyNotice = firstPosting && start < firstPosting
@@ -462,10 +472,10 @@ export default function Planner(){
   // KPI projection: independent 12-month horizon from balancesStart (decoupled from the view filter)
   const kpiEndDate = useMemo(()=> addMonths(new Date(balancesStart), 12), [balancesStart])
   const kpiProjection = useMemo(()=> {
-    if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
+    if (entryConflict || !accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
     const safeSettings = ensureSettings(settings);
     return simulate(accounts, planned, oneOffs, new Date(balancesStart), new Date(kpiEndDate), safeSettings, budgetActuals);
-  }, [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings, budgetActuals])
+  }, [accounts, planned, oneOffs, balancesStart, kpiEndDate, settings, budgetActuals, entryConflict])
 
   // Retain the longer horizon used by Goals. Charts and Flow select the view only.
   const projectionEnd = useMemo(() => addMonths(new Date(end), 6), [end]);
@@ -473,14 +483,14 @@ export default function Planner(){
 
   // Main projection: larger simulation window for charts and analysis
   const projection = useMemo(()=> {
-    if (!accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
+    if (entryConflict || !accounts || !planned) return { days: [], txs: [], etfInflowsByDate: {} };
     const safeSettings = ensureSettings(settings);
     return simulate(accounts, planned, oneOffs, new Date(projectionStart), projectionEnd, safeSettings, budgetActuals, new Date(balancesStart));
-  }, [accounts, planned, oneOffs, projectionStart, projectionEnd, settings, budgetActuals, balancesStart])
+  }, [accounts, planned, oneOffs, projectionStart, projectionEnd, settings, budgetActuals, balancesStart, entryConflict])
 
   // Extracted simulation data for structured access
   const extractedSimulation = useMemo(() => {
-    if (!accounts || !planned) return null;
+    if (entryConflict || !accounts || !planned) return null;
     return extractSimulationData(
       accounts,
       planned,
@@ -494,7 +504,7 @@ export default function Planner(){
         anchorDate: balancesStart
       }
     );
-  }, [accounts, planned, oneOffs, settings, goals, budgetActuals, balancesStart, start, end])
+  }, [accounts, planned, oneOffs, settings, goals, budgetActuals, balancesStart, start, end, entryConflict])
 
   // Window the view to the selected filter dates for display-only components
   const viewDays = useMemo(()=> projection.days.filter((d:any)=> d.date >= start && d.date <= end), [projection.days, start, end])
@@ -520,7 +530,7 @@ export default function Planner(){
   const activityStarted=React.useRef(false)
   const lastSettings=React.useRef(settings)
   useEffect(()=>{
-    if(isInitialLoad || !isAdmin || dateRangeError || uiPrefsError || accountsError || plannedError ||
+    if(entryConflict || isInitialLoad || !isAdmin || dateRangeError || uiPrefsError || accountsError || plannedError ||
       oneOffsError || goalsError || balancesStartError || budgetActualsError) return
     if(!activityStarted.current){
       activityStarted.current=true
@@ -542,7 +552,7 @@ export default function Planner(){
       }
       void sendTelemetry({event:'plan_verified'})
     })
-  },[isInitialLoad,isAdmin,settings,dateRangeError,uiPrefsError,accountsError,plannedError,oneOffsError,goalsError,balancesStartError,budgetActualsError])
+  },[isInitialLoad,isAdmin,settings,dateRangeError,uiPrefsError,accountsError,plannedError,oneOffsError,goalsError,balancesStartError,budgetActualsError,entryConflict])
 
   function addOneOff(o: Partial<OneOff>){
     const id = `oo-${Date.now()}`
@@ -602,7 +612,7 @@ export default function Planner(){
     [accounts,planned,oneOffs,budgetActuals,settings,balancesStart])
   const [cutoff,setCutoff]=useState('')
   useEffect(()=>{if(cutoff&&cutoff<=day)setCutoff('')},[day,cutoff])
-  const pay=useMemo(()=>paydayWindow(plan,day,cutoff),[plan,day,cutoff])
+  const pay=useMemo(()=>entryConflict ? null : paydayWindow(plan,day,cutoff),[plan,day,cutoff,entryConflict])
   function openView(tab:'planned'|'editor'|'goals'){
     setMainTab(tab)
     if(tab==='editor')setPanel('balances')
@@ -615,10 +625,22 @@ export default function Planner(){
     })
   }
   const loadFailure=!!(accountsError || plannedError || oneOffsError || budgetActualsError || balancesStartError || goalsError)
-  const planBlocked = isInitialLoad || hasPendingSync || reload || !!(dateRangeError || uiPrefsError || accountsError || plannedError || oneOffsError || budgetActualsError || balancesStartError || goalsError)
+  const planBlocked = entryConflict || isInitialLoad || hasPendingSync || reload || !!(dateRangeError || uiPrefsError || accountsError || plannedError || oneOffsError || budgetActualsError || balancesStartError || goalsError)
   async function saveReview(next: Plan) {
     if (planBlocked) throw Error('Wait for sync before saving.')
     await getDataSync().commit({planned:sanitizePlanned(next.planned),oneoffs:next.oneOffs,budget_actuals:next.budgetActuals})
+  }
+  if (entryConflict || !pay) {
+    const recoveryReady = !isInitialLoad && !hasPendingSync && !reload && !loadFailure && !dateRangeError && !uiPrefsError
+    return <main className="mx-auto max-w-xl p-4 sm:p-6">
+      <h1 className="text-xl font-semibold">Cashflow plan needs review</h1>
+      <div role="alert" className="mt-3 rounded border border-amber-500 p-4">
+        <p>Two saved entries share a transaction ID but disagree. Balances, forecasts and editing are paused because showing a total could be misleading.</p>
+        <p className="mt-2">Both entries are preserved. Download a recovery copy for review; do not restore it until the conflict has been resolved.</p>
+      </div>
+      <Button className="mt-4" disabled={!recoveryReady} onClick={exportPlanJson}>Download recovery JSON</Button>
+      {!recoveryReady && <p role="status" className="mt-2 text-sm">Wait for a fully loaded plan before exporting.</p>}
+    </main>
   }
   return (
     <div className="cashflow-planner content-start min-h-screen grid-cols-1 bg-white text-gray-900 p-2 sm:p-4 md:p-6 grid gap-3 sm:gap-6">
